@@ -442,13 +442,13 @@ h.check(ac === 6 && sh.grid[1][ac] === 'SHIENSHITSU' && sh.grid[2][ac] === 'Y240
   '★account 列を新しく足し、「@より前」の大文字を入れる（空行は空のまま）');
 h.check(sh.grid[0][2] === 'email' && sh.grid[2][2] === 'Y240001@Mail.Ryukoku.ac.jp',
   '★email 列は書き換えない（前の版がそのまま動き、前の版へ戻しても入れる・PR #59 のレビュー）');
-h.check(sh.grid[0].slice(7).join() === 'dm_space,dm_error,dm_error_at', '★DM の列を足す');
+h.check(sh.grid[0].slice(7).join() === 'dm_space,dm_joined_at,dm_error,dm_error_at', '★DM の列を足す（承認を確かめた日時 dm_joined_at も）');
 h.check(sh.grid[2][4] === HOOK && sh.grid[2][3] === '090-0000-0001', 'ほかの列（電話・通知先）はそのまま');
 // 2回目：前の版に戻していた間に email だけで登録された人がいれば、その行だけ埋める
-sh.grid.push(['S2', '戻し中 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '2026-01-02', '', '', '', '']);
+sh.grid.push(['S2', '戻し中 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '2026-01-02', '', '', '', '', '']);
 logs.length = 0;
 G.migrateContactsToAccount();
-h.check(sh.grid[0].length === 10 && sh.grid[4][ac] === 'Y240002' && sh.grid[2][ac] === 'Y240001',
+h.check(sh.grid[0].length === 11 && sh.grid[4][ac] === 'Y240002' && sh.grid[2][ac] === 'Y240001',
   '★もう一度実行すると、account が空で email がある行だけを埋める（列は増やさない）');
 logs.length = 0;
 G.migrateContactsToAccount();
@@ -509,12 +509,12 @@ h.check(G.getMyProfile().isStudent === true, '確認のあとは今まで通り�
 
 h.section('16) 学籍番号を直したら、覚えていた DM の宛先と Webhook の通知先も消す');
 setup(); asStaff();
-Object.assign(contactOf('Y240001'), { dm_space: 'spaces/OLD', dm_error: '前の失敗', dm_error_at: '2026-11-01 10:00' });
+Object.assign(contactOf('Y240001'), { dm_space: 'spaces/OLD', dm_joined_at: '2026-11-01 09:00', dm_error: '前の失敗', dm_error_at: '2026-11-01 10:00' });
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', family_name: '既存', given_name: '学生', phone: '' });
 h.check(contactOf('Y240001').dm_space === 'spaces/OLD' && contactOf('Y240001').webhook_url === HOOK, '学籍番号を変えなければ、DM の宛先も通知先もそのまま');
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240009', family_name: '既存', given_name: '学生', phone: '' });
 const moved = contactOf('Y240009');
-h.check(moved.dm_space === '' && moved.dm_error === '' && moved.dm_error_at === '' && moved.confirmed_at === '',
+h.check(moved.dm_space === '' && moved.dm_joined_at === '' && moved.dm_error === '' && moved.dm_error_at === '' && moved.confirmed_at === '',
   '★学籍番号を変えたら、DM の宛先と送れなかった記録を消し、確認もやり直す（前の人に届き続けない・PR #59 のレビュー）');
 h.check(moved.webhook_url === '', '★Webhook の通知先も消す（Webhook に切り替えても、前の人の通知先に届かない・PR #59 のレビュー）');
 asEmail('y240009@mail.ryukoku.ac.jp');

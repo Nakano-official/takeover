@@ -10,7 +10,7 @@
  *   1. **申請の入口（getSignupContext / submitRegistration）が無い。** 画面が無くても google.script.run から
  *      申請を作れてしまわないように
  *   2. **承認するまで staffs / contacts に一切書かない。** 却下しても何も作らない
- *   3. **role は承認時に職員が決める（既定は学生）。** 未知の区分は学生に倒す
+ *   3. **区分はいつも学生**（承認する職員も選べない・2026-11-30）。職員は支援室の共用アカウント1つだけ
  *   4. 承認した人は**本人の確認済み**（本人が自分のアカウントで申請したので、メールアドレスは本人のもの）
  */
 const { Harness } = require('./gas-harness');
@@ -89,12 +89,13 @@ h.check(h.notifiesOf('post')[0].text.indexOf('準備中のため、使えるの�
 setup(); pending(); asStaff();
 h.props.STUDENT_ACCESS = 'closed';
 G.approveRegistration(reg().registration_id, { role: '職員' });
-h.check(h.notifiesOf('post')[0].text.indexOf('準備中') === -1, '職員として承認したら付けない（職員は止めない）');
+h.check(h.notifiesOf('post')[0].text.indexOf('準備中のため') !== -1, '★「職員」を送られても学生として承認するので、準備中の案内を付ける');
 
-h.section('3b) 区分とスキルは職員が決める');
+h.section('3b) 区分はいつも学生・スキルは職員が決める');
 setup(); pending({ skills: 'テイク' }); asStaff();
 res = G.approveRegistration(reg().registration_id, { role: '職員', skills: 'テイク,介助' });
-h.check(h.row('staffs', 'staff_id', res.staff_id).role === '職員', '職員として承認できる');
+h.check(h.row('staffs', 'staff_id', res.staff_id).role === '学生',
+  '★「職員」を送られても学生として登録する（学生が職員限定の名簿を開けないように・PR #59 のレビュー）');
 h.check(h.row('staffs', 'staff_id', res.staff_id).skills === 'テイク,介助', 'スキルを職員が上書きできる');
 setup(); pending(); asStaff();
 res = G.approveRegistration(reg().registration_id, { role: 'なりすまし管理者' });

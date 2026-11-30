@@ -51,7 +51,7 @@ const DEFAULT_HEADERS = {
   terms: ['term_id', 'system', 'start_date', 'end_date'],
   no_class_days: ['no_class_id', 'start_date', 'end_date', 'from_period', 'reason'],
   cancellations: ['cancellation_id', 'course_id', 'date', 'reason', 'created_by', 'created_at'],
-  contacts: ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at', 'dm_space', 'dm_error', 'dm_error_at'],
+  contacts: ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at', 'dm_space', 'dm_joined_at', 'dm_error', 'dm_error_at'],
   registrations: ['registration_id', 'email', 'name', 'phone', 'webhook_url', 'skills', 'slots',
     'note', 'status', 'applied_at', 'decided_at', 'decided_by', 'staff_id', 'reject_reason', 'assist_slots'],
 };

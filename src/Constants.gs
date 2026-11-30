@@ -152,5 +152,7 @@ const CONFIRMED_COL = 'confirmed_at';
 const UNIVERSITY_MAIL_DOMAIN = 'mail.ryukoku.ac.jp';
 const ACCOUNT_COL = 'account';
 // DM（D65）。dm_space＝支援室アカウントとその人の DM の場所（送る側のアカウントごとに違う）。
-// dm_error / dm_error_at＝最後に送れなかった理由と日時（送れたら消す）
-const DM_COLS = ['dm_space', 'dm_error', 'dm_error_at'];
+// dm_joined_at＝本人が DM を承認したのを確かめた日時（空＝まだ。Chat API に聞くのは空の人だけ）。
+// dm_error / dm_error_at＝最後に送れなかった理由と日時（送れたら消す）。
+// **宛先が変わったら全部消す**（学籍番号の訂正・DM の場所の差し替え。新しい宛先で承認を確かめ直すため）
+const DM_COLS = ['dm_space', 'dm_joined_at', 'dm_error', 'dm_error_at'];

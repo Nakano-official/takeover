@@ -361,10 +361,6 @@
         (warn.length ? '<div class="warnline">⚠️ ' + warn.map(escapeHtml).join('<br>⚠️ ') + '</div>' : '') +
         '<div class="decide">' +
           '<div class="row">' +
-            '<div><label>区分</label>' +
-              '<select id="role-' + escapeAttr(r.registration_id) + '">' +
-              '<option value="学生">学生（既定）</option>' +
-              '<option value="職員">職員</option></select></div>' +
             '<div><label>対応できる業務</label><div class="checks">' +
               skillBox(r, 'テイク') + skillBox(r, '介助') +
             '</div></div>' +
@@ -391,11 +387,10 @@
     }
 
     function approve(id, btn) {
-      var role = document.getElementById('role-' + id).value;
       var skills = pickedAppSkills(id);
       askConfirm({
         title: 'この申請を承認しますか？',
-        message: '区分: ' + role + '\n対応できる業務: ' + (skills || '（空欄＝未選択。どの依頼も届きません）') +
+        message: '学生スタッフとして登録します。\n対応できる業務: ' + (skills || '（空欄＝未選択。どの依頼も届きません）') +
           '\n\n名簿（staffs・contacts）に行が作られ、本人が全画面を使えるようになります。',
         ok: '承認する',
       }, function (yes) {
@@ -408,7 +403,7 @@
             loadKnown();
           })
           .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadApps(); })
-          .approveRegistration(id, { role: role, skills: skills });
+          .approveRegistration(id, { skills: skills });   // 区分はいつも学生（サーバーも受け取らない）
       });
     }
 

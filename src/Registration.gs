@@ -16,8 +16,8 @@
  * ■ 押さえている点
  *   - **メールは必ず Session から取る**。画面から送られてきた値は使わない。
  *   - **承認まで staffs / contacts には一切書かない**。申請は registrations に溜まるだけ。
- *   - **role は申請者に選ばせない**。承認時に職員が決める（既定は学生）。
- *     ここを入力項目にすると自己申告で職員権限が取れ、連絡先DB全体が見える画面に入れてしまう。
+ *   - **role は申請者にも、承認する職員にも選ばせない。いつも学生**（2026-11-30・PR #59 のレビュー）。
+ *     職員のアカウントは支援室の共用アカウント1つだけ（D64）。学生を誤って職員にすると、連絡先DB全体が見える画面に入れてしまう。
  *   - 申請は1メール1件（再申請は同じ行を上書き）。却下された人も出し直せる。
  *
  * ■ アクセス範囲の注意（D28）
@@ -76,11 +76,10 @@ function getRegistrations() {
 /**
  * 申請を承認して名簿に入れる（職員限定）。
  *
- * **ここが staffs / contacts に行を作る唯一の経路**。`role` と `skills` は職員が決める
- * （申請者の申告はあくまで参考値として画面に出す）。
+ * `skills` は職員が決める（申請者の申告はあくまで参考値として画面に出す）。**区分はいつも学生**（opts.role は受け取らない）。
  *
  * @param {string} registrationId
- * @param {{role:string, skills:string}} [opts] 省略時は role=学生・skills=申請どおり
+ * @param {{skills:string}} [opts] 省略時は skills=申請どおり
  */
 function approveRegistration(registrationId, opts) {
   const me = requireStaff_();
@@ -107,7 +106,7 @@ function approveRegistration(registrationId, opts) {
   const phone = validatePhone_(reg.phone);
 
   const o = opts || {};
-  const role = String(o.role || '').trim() === ROLE_STAFF ? ROLE_STAFF : '学生';
+  const role = '学生';   // 職員は増えない（D64）。opts.role を送られても使わない
   const skills = splitSkills_(o.skills === undefined ? reg.skills : o.skills).join(',');
 
   // staffs に採番して作り、その staff_id で contacts を作る。
