@@ -5,9 +5,10 @@
   次からの代行の依頼に気づけない。そこで、**承認するまで**画面を開くたびに帯を出す。
 
   - 画面を出したあとで、裏で getMyDmStatus を呼ぶ（画面が開くのを待たせない）。まだ DM が無い人には、そこで1通届く
-  - 承認済み（joined）と分かったら、このブラウザに覚えて、次からは聞かない（Chat API を毎回呼ばない）。
+  - 承認済み（joined）と分かったら、このブラウザに**7日間**覚えて、そのあいだは聞かない（Chat API を毎回呼ばない）。
+    覚えるのは**ログインしているアカウント（メール）ごと**。学籍番号の訂正で宛先が変わると別のアカウントになるので、覚えた値は使われない（PR #59 のレビュー）。
     覚えるのはこの端末だけの目安で、名簿の「DM の承認を確かめる」はいつも Chat API に聞く
-  - 使い方：<?!= include('shared-dm') ?> を置き、画面の読み込みのあとで dmBannerCheck('<?= user.staff_id ?>') を呼ぶ
+  - 使い方：<?!= include('shared-dm') ?> を置き、画面の読み込みのあとで dmBannerCheck('<?= user.email ?>') を呼ぶ
 -->
 <style>
   .dm-banner { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
@@ -21,15 +22,19 @@
   <a class="btn primary sm" id="dmBannerOpen" href="#" target="_blank" rel="noopener">DM を開く</a>
 </div>
 <script>
-  function dmBannerCheck(staffId) {
-    var key = 'dmJoined:' + staffId;
-    try { if (localStorage.getItem(key) === '1') return; } catch (e) { /* 覚えられなくても動く */ }
+  var DM_REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
+  function dmBannerCheck(account) {
+    var key = 'dmJoined:' + String(account || '').toLowerCase();
+    try {
+      var at = Number(localStorage.getItem(key) || 0);
+      if (at && Date.now() - at < DM_REMEMBER_MS) return;
+    } catch (e) { /* 覚えられなくても動く */ }
     if (!(window.google && google.script && google.script.run)) return;
     google.script.run
       .withSuccessHandler(function (res) {
         if (!res) return;
         if (res.state === 'joined') {
-          try { localStorage.setItem(key, '1'); } catch (e) { /* 覚えられなくても動く */ }
+          try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* 覚えられなくても動く */ }
           return;
         }
         if (res.state !== 'invited' || !res.url) return;   // 職員・確認がまだ・聞けなかったときは出さない

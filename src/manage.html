@@ -69,7 +69,10 @@
 
     function render(list) {
       var content = document.getElementById('content');
+      LAST_LIST = list || [];
       if (!list || list.length === 0) {
+        SHOWN = {};   // 空になったときも表示データを入れ替える（遅れて返った DM の答えで、古い欠員を描き直さない）
+        askDmStates([]);   // 照会の世代も進め、前の一覧の照会の答えを捨てる
         content.className = 'state';
         content.textContent = '欠員はありません。';
         return;
@@ -90,6 +93,8 @@
     // 同じ候補の組み合わせなら聞き直さない（画面は古い内容と最新の内容で2回描かれる・D49）
     var DMSTATE = null;
     var DM_ASKED = '';
+    var DM_GEN = 0;       // 照会の世代。今の一覧に対応する照会の答えだけを使う（古い一覧の答えが遅れて返っても上書きしない）
+    var LAST_LIST = [];
     function askDmStates(list) {
       var ids = {};
       list.forEach(function (v) {
@@ -98,12 +103,15 @@
       });
       var keys = Object.keys(ids).sort();
       var key = keys.join(',');
-      if (!keys.length || key === DM_ASKED) return;
+      if (key === DM_ASKED) return;
       DM_ASKED = key;
+      var gen = ++DM_GEN;
+      if (!keys.length) { DMSTATE = null; return; }
       google.script.run
         .withSuccessHandler(function (res) {
+          if (gen !== DM_GEN) return;   // その間に一覧が変わった（もっと新しい照会がある）
           DMSTATE = res || {};
-          render(Object.keys(SHOWN).map(function (k) { return SHOWN[k]; }));
+          render(LAST_LIST);
         })
         .withFailureHandler(function () { /* 聞けなくても画面は使える（DM の表示が出ないだけ） */ })
         .getDmStates(keys);

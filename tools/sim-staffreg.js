@@ -742,6 +742,44 @@ h.check(G.getMyDmStatus().state === 'staff', '職員には帯を出さない');
     '★DM を承認していない候補に「DM 未承認・電話などで連絡」を出す（承認済みの人には出さない）');
   h.check(mp.calls.filter((c) => c.name === 'getDmStates').length === 1, '描き直しても、同じ候補なら聞き直さない');
 }
+// 前回の表示（キャッシュ）と最新の表示で候補が変わったとき、古い照会の答えで上書きしない（PR #59 のレビュー）
+{
+  const mp = loadPage('manage', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  const mk = (id, cands) => ({ vacancy_id: id, date: '2026-12-01', day: '月', period: '1', absentName: 'x', result: '', notify_status: '通知済',
+    candidates: cands.map((c) => ({ staff_id: c, name: '候補 ' + c, phone: '090', answer: '' })), settleOptions: ['職員対応'] });
+  mp.ctx.render([mk('V1', ['S1'])]);          // 前回の表示
+  const oldAsk = mp.calls.filter((c) => c.name === 'getDmStates').pop();
+  mp.ctx.render([mk('V2', ['S2'])]);          // 最新の表示（候補が変わった）
+  const newAsk = mp.calls.filter((c) => c.name === 'getDmStates').pop();
+  mp.reply(mp.calls.indexOf(newAsk), { S2: { state: 'invited' } });
+  mp.reply(mp.calls.indexOf(oldAsk), { S1: { state: 'joined' } });   // 古い照会が遅れて返る
+  h.check(/DM 未承認/.test(mp.el('content').innerHTML) && mp.el('content').innerHTML.indexOf('V2') !== -1,
+    '★古い一覧の照会が遅れて返っても、最新の候補の「DM 未承認」を消さない');
+  const mp2 = loadPage('manage', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  mp2.ctx.render([mk('V1', ['S1'])]);
+  const ask1 = mp2.calls.filter((c) => c.name === 'getDmStates').pop();
+  mp2.ctx.render([]);                          // 最新では欠員が無くなった
+  mp2.reply(mp2.calls.indexOf(ask1), { S1: { state: 'invited' } });
+  h.check(mp2.ctx.DMSTATE === null && /欠員はありません/.test(mp2.el('content').textContent),
+    '★最新の一覧が空なら、遅れて返った答えを捨て、古い欠員を描き直さない');
+}
+// 帯の覚え：ログインしているアカウントごと（学籍番号を直すと別のアカウントになり、覚えた値は使われない）
+{
+  const store = {};
+  const ls = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  const hp = loadPage('mypage', { include: ['shared-dm', 'shared-contact', 'shared-slots'], globals: { localStorage: ls } });
+  const first = hp.calls.filter((c) => c.name === 'getMyDmStatus')[0];
+  hp.reply(hp.calls.indexOf(first), { state: 'joined', url: 'x' });
+  const keys = Object.keys(store);
+  h.check(keys.length === 1 && /^dmJoined:/.test(keys[0]) && Number(store[keys[0]]) > 0,
+    '承認済みと分かったら、ログインしているアカウントのキーで、日時を覚える（期限を付けるため）');
+  const before = hp.calls.filter((c) => c.name === 'getMyDmStatus').length;
+  hp.ctx.dmBannerCheck('other@mail.ryukoku.ac.jp');
+  h.check(hp.calls.filter((c) => c.name === 'getMyDmStatus').length === before + 1, '★別のアカウント（学籍番号を直したあとなど）なら、覚えた値を使わずに聞く');
+  store[keys[0]] = String(Date.now() - 8 * 24 * 60 * 60 * 1000);
+  hp.ctx.dmBannerCheck(keys[0].slice('dmJoined:'.length));
+  h.check(hp.calls.filter((c) => c.name === 'getMyDmStatus').length === before + 2, '★覚えてから7日を過ぎたら、もう一度聞く');
+}
 
 h.section('17) ロック：入れ子にしても、一番外側でだけ取って外す（Sheets.gs の withLock_）');
 {

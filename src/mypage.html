@@ -157,7 +157,7 @@
       })
       .getMyProfile();
     // 支援室からの DM を承認してもらう帯（D65）。職員にはサーバーが出さない答えを返す
-    if (typeof dmBannerCheck === 'function') dmBannerCheck('<?= user.staff_id ?>');
+    if (typeof dmBannerCheck === 'function') dmBannerCheck('<?= user.email ?>');
   </script>
 </body>
 </html>
