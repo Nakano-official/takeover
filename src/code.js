@@ -55,7 +55,6 @@ const HELP_TOPICS = {
   absence:    { file: 'help-absence',    title: '欠勤を連絡する' },
   substitute: { file: 'help-substitute', title: '代行に入る' },
   mypage:     { file: 'help-mypage',     title: 'マイページの使い方' },
-  webhook:    { file: 'help-webhook',    title: '通知先URLの作り方' },
   staff:      { file: 'help-staff',      title: '職員の操作', staffOnly: true },
   cancel:     { file: 'help-cancel',     title: '休講を登録する', staffOnly: true },
   roster:     { file: 'help-roster',     title: 'スタッフ名簿の見方', staffOnly: true },

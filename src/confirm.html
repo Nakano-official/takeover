@@ -203,7 +203,7 @@
           btn.textContent = 'この内容で登録する';
           setupMsg('err', err.message);
         })
-        // 通知先（webhook_url）は送らない＝今の値のまま（Profile.gs）。電話番号・業務・空きコマを登録する
+        // 電話番号・業務・空きコマを登録する（通知は DM なので通知先は送らない・D65）
         .updateMyProfile({ phone: phone, skills: skills, slotsByType: slots });
     }
 

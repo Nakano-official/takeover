@@ -57,7 +57,8 @@ asStudent();
 let p = G.getMyProfile();
 h.check(p.staff_id === 'S101', '自分の staff_id');
 h.check(p.name === '学生 太郎' && p.role === '学生', '氏名・区分を返す（表示は読み取り専用）');
-h.check(p.phone === '090-1111-1111' && p.webhook_url === OK_HOOK, '連絡先を返す');
+h.check(p.phone === '090-1111-1111', '電話番号を返す');
+h.check(!('webhook_url' in p), '★通知先URL（Webhook）は返さない（学生への通知は DM・D65）');
 h.check(JSON.stringify(p.slotsByType['テイク']) === JSON.stringify(['月1', '火2']),
   'テイクの空きコマを配列で返す');
 h.check(JSON.stringify(p.slotsByType['介助']) === JSON.stringify(['水3']),
@@ -137,16 +138,8 @@ h.check(res.warnings.some(function (w) { return /候補に出ません/.test(w);
 // ── 4) Webhook の検証 ──────────────────────────────────────
 h.section('4) Webhook は形式が合うときだけ受け付ける');
 setup(); asStudent();
-threw = '';
-try { G.updateMyProfile({ phone: '090-1111-1111', webhook_url: 'https://example.com/hook', slots: [] }); }
-catch (e) { threw = e.message; }
-h.check(/Webhook/.test(threw), '★Chat 以外のURLは弾く（他人のスペースへ飛ぶ事故を防ぐ）');
-h.check(contactRow('S101').webhook_url === OK_HOOK, '弾かれたときは元の値が残る');
-
-setup(); asStudent();
-res = G.updateMyProfile({ phone: '090-1111-1111', webhook_url: '', slots: ['月1'] });
-h.check(contactRow('S101').webhook_url === '', '空は「登録しない」として受け付ける');
-h.check(res.warnings.some(function (w) { return /通知が届きません/.test(w); }), '空なら注意を返す');
+G.updateMyProfile({ phone: '090-1111-1111', webhook_url: 'https://example.com/hook', slots: ['月1'] });
+h.check(contactRow('S101').webhook_url === OK_HOOK, '★通知先URL（Webhook）を送られても書かない（D65。移行のあいだ残る列には触らない）');
 
 // ── 5) 更新日時（D28：未更新者を職員が見分けるため）──────────
 h.section('5) slots_updated_at は保存のたびに入る');
@@ -167,7 +160,7 @@ h.check(typeof before === 'string', '（前回値は文字列）');
 h.section('5b) 職員の保存では空きコマに触らない');
 setup(); asStaff();
 G.updateMyProfile({ phone: '06-1111-2222', webhook_url: OK_HOOK, slots: ['月1'] });
-h.check(contactRow('T1').phone === '06-1111-2222' && contactRow('T1').webhook_url === OK_HOOK, '職員も電話番号と通知先は更新できる');
+h.check(contactRow('T1').phone === '06-1111-2222', '職員も電話番号は更新できる');
 h.check(!staffRow('T1').available_slots, '★職員の available_slots は書かない（意味を持たないため）');
 h.check(!staffRow('T1').slots_updated_at, '職員には更新日時も入らない');
 

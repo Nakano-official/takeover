@@ -16,7 +16,7 @@
  * ■ 名簿の登録と修正（2026-11-21・D64）
  *   ここ（getStaffRoster）は読むだけ。名簿の画面から、職員が学生を登録し（registerStaff）、
  *   氏名・電話・メールを直す（updateStaffContact）。どちらも StaffAdmin.gs にある。
- *   空きコマ・通知先・対応できる業務は今まで通り本人がマイページで直す（Profile.gs）。
+ *   空きコマ・電話番号・対応できる業務は本人がマイページで直す（Profile.gs）。通知は DM（D65）
  *   以前（D28）は、名簿を作るのは承認だけ・連絡先を直すのはマイページだけとしていた。
  *
  * ■ 個人コード（personal_code）は出さない
@@ -86,7 +86,7 @@ function getStaffRoster() {
       else if (missingSlotTypes.length) issues.push('slots');
       // 空きコマはあるが本人の更新履歴が無い＝職員が入れたまま。学期をまたぐと古い値のまま残る。
       else if (!updatedAt) issues.push('slotsStale');
-      // 連絡先の行ごと無い人に「通知先が無い」「電話が無い」まで並べても、直す手順は
+      // 連絡先の行ごと無い人に「電話が無い」まで並べても、直す手順は
       // 「行を作る」の1つしかない。根本の contact だけを出して重ねない。
       if (contact && !phone) issues.push('phone');
     }

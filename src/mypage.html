@@ -75,14 +75,9 @@
       var contact =
         '<div class="card">' +
         '<h2>連絡先</h2>' +
-        '<p class="lead">この2つは自分で変更できます。</p>' +
+        '<p class="lead">電話番号は自分で変更できます。代行の依頼などは、支援室から Google Chat の DM で届きます（D65）。</p>' +
         // 電話番号は本人が入れる（支援室の名簿に電話番号は無い・D65）
         phoneFieldHtml(p.phone, '返信が無いときに職員から連絡することがあります。') +
-        '<div class="field"><label for="webhook">Google Chat の通知先URL</label>' +
-          webhookHelpButton() +
-          '<input id="webhook" type="url" placeholder="https://chat.googleapis.com/..." value="'
-            + escapeAttr(p.webhook_url) + '">' +
-          '<p class="hint">代行依頼はここへ届きます。空にすると通知が届きません。</p></div>' +
         '</div>';
 
       // ── 対応できる業務・空きコマ（学生のみ）──
@@ -116,7 +111,6 @@
         })
         .updateMyProfile({
           phone: phoneValue(),
-          webhook_url: val('webhook'),
           skills: pickedSkills(),
           slotsByType: pickedSlotsByType(P),
         });

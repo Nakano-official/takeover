@@ -7,7 +7,7 @@
  * ■ 本人が変更できるもの / できないもの（D28 の線引き。ここが本ファイルの肝）
  *
  *   ✅ contacts.phone         … 自分の電話番号。支援室の名簿に電話番号は無いので、本人が入れる（D65。D64 で一度職員の管理にしたのを戻した）
- *   ✅ contacts.webhook_url   … 自分の Chat スペース。形式は isChatWebhook_ で検証する
+ *   ❌ contacts.webhook_url   … 2026-11 から学生への通知は DM（D65）。受け取らず、返さない（列は移行のあいだ残るだけ）
  *   ✅ staffs.available_slots / assist_slots … 本命。学期ごとの空きコマ更新（業務ごと・D32）
  *   ✅ staffs.skills          … 対応できる業務（テイク / 介助）。D28 では職員管理にしていたが、
  *                               承認後に直す画面が無く職員がシートを開くしかなかったため開放した（D31）。
@@ -66,7 +66,6 @@ function getMyProfile() {
     // 電話番号は職員が管理する（D64）。画面では読み取り専用で見せる
     phone: contact ? String(contact.phone || '').trim() : '',
     // ── 本人が変更できる項目 ──
-    webhook_url: contact ? String(contact.webhook_url || '').trim() : '',
     skillList: staff ? splitSkills_(staff.skills) : [],
     supportTypes: SUPPORT_TYPES.slice(),
     // 業務ごとの空きコマ。画面はこれを切り替えて出す（1ページ内でタブ・D32）
@@ -81,11 +80,11 @@ function getMyProfile() {
 }
 
 /**
- * マイページからの更新。受け付けるのは phone / webhook_url / slots / skills の4つだけ
+ * マイページからの更新。受け付けるのは phone / slots / skills の3つだけ（webhook_url は D65 で受け取らなくなった）
  * （D28 の3つ＋ D31 で skills を追加。phone は D64 で職員の管理にしたが、名簿に電話番号が無いので D65 で本人に戻した）。
- * phone と webhook_url は、**送られてきたときだけ**書く（確認の画面の初めての登録などで、送らない項目を空にしない）。
+ * phone は、**送られてきたときだけ**書く（確認の画面の初めての登録などで、送らない項目を空にしない）。
  *
- * @param {{phone:string, webhook_url:string, slots:Array<string>, skills:Array<string>}} payload
+ * @param {{phone:string, slots:Array<string>, skills:Array<string>}} payload
  * @return {{ok:boolean, slots:string, skills:string, slots_updated_at:string, warnings:Array<string>}}
  */
 function updateMyProfile(payload) {
@@ -107,18 +106,7 @@ function updateMyProfile(payload) {
     if (!contactUpdates.phone) warnings.push('電話番号が未登録です。返信が無いときに職員が連絡できません。');
   }
 
-  // 通知先は、送られてきたときだけ書く。確認の画面の初めての登録（D64）は業務と空きコマだけを送るので、
-  // そこで空にして消さないため
-  if (Object.prototype.hasOwnProperty.call(p, 'webhook_url')) {
-    const webhook = String(p.webhook_url || '').trim();
-    // Webhook は宛先を間違えると他人のスペースへ通知が飛ぶので、形式が合うときだけ受け付ける。
-    // 空は「登録しない」の意思表示として受け付ける（通知が届かなくなる旨は画面で警告する）。
-    if (webhook && !isChatWebhook_(webhook)) {
-      throw new Error('Chat の Webhook URL の形式が違います（https://chat.googleapis.com/ で始まる必要があります）。');
-    }
-    if (!webhook) warnings.push('Webhook URL が未登録です。代行依頼の通知が届きません。');
-    contactUpdates.webhook_url = webhook;
-  }
+  // 通知先URL（webhook_url）は受け取らない。学生への通知は DM（D65）。送られてきても書かない
 
   // 空きコマと対応できる業務は学生のみ。職員は代行候補にならない（findCandidates_ が
   // role='学生' で絞る）ので、どちらも職員の行では意味を持たない。

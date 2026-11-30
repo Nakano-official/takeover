@@ -124,8 +124,8 @@ const SHOTS = [
   // ── マイページ（スマホ・学生）──
   // 電話番号は職員が名簿から入れるので、マイページには通知先だけ（D64）
   { id: 'mypage-1', page: 'student-mypage', device: 'phone',
-    clip: ['.card:has(#webhook)'],
-    marks: [{ sel: '#webhookHelp', n: 1 }, { sel: '#webhook', n: 2 }] },
+    clip: ['#dmBanner'],
+    marks: [{ sel: '#dmBanner .dm-text b', n: 1 }, { sel: '#dmBannerOpen', n: 2 }] },
   { id: 'mypage-2', page: 'student-mypage', device: 'phone',
     clip: ['.card:has(.skills)'], marks: [{ sel: '.skills' }] },
   { id: 'mypage-3', page: 'student-mypage', device: 'phone',
@@ -331,7 +331,7 @@ async function shoot(browser, shot) {
  * 何度実行しても同じ結果になる（img にも data-shot と data-alt を残す）。
  */
 function embed(ids) {
-  const files = fs.readdirSync(SRC).filter((f) => /^help-.*\.html$/.test(f) && f !== 'help-webhook.html');
+  const files = fs.readdirSync(SRC).filter((f) => /^help-.*\.html$/.test(f));
   const sizes = {};
   const done = {};
   files.forEach(function (f) {
