@@ -403,17 +403,19 @@ function migrateAddContactConfirmedAt() {
 }
 
 /** 新しく作る連絡先DBの contacts の列（D65 の移行のあとと同じ並び。email は持たない） */
-const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at'].concat(DM_COLS);
+// DM の状態は持たない（その都度 Chat API に聞く・D65）。webhook_url は DM に切り替えたら消す
+const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at'];
 
 /**
- * 既存の連絡先DBの contacts に、学籍番号（account）の列と DM の列を足す（D65）。GAS エディタから1回実行する。
+ * 既存の連絡先DBの contacts に、学籍番号（account）の列を足す（D65）。GAS エディタから1回実行する。
  *
  *  - **email 列は書き換えず、そのまま残す**。account は新しい列に作る（PR #59 のレビュー）。
  *    push してから移行するまでの間も、今の版（email で本人を引く）が動き続ける。
  *    email 列は、DM がうまく回りだしてから webhook_url と一緒に消す（backlog 16）
  *  - **全部の行を確かめてから、見出しと値を1回の書き込みで入れる**。大学のメール（@mail.ryukoku.ac.jp）でない行や、
  *    同じ学籍番号になる行が1つでもあれば、何も書かずに止まる（直してからもう一度実行する）
- *  - 2回目以降は、account が空で email がある行（前の版に戻していた間に登録された人など）だけを埋める。DM の列も足りなければ足す
+ *  - 2回目以降は、account が空で email がある行（移行のあとに前の版で承認された人など）だけを埋める。
+ *    **公開の直前にもう一度実行して、空欄が無いことを確かめる**（backlog 16「本番に入れるとき」）
  *
  * この関数を実行するまで、名簿からの登録・修正は止めてある（本人の特定は email 列のまま動く）。
  */
@@ -462,8 +464,6 @@ function migrateContactsToAccount() {
     const col = lastCol + 1;
     sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
     sheet.getRange(1, col, n + 1, 1).setValues([[ACCOUNT_COL]].concat(values));
-    headers.push(ACCOUNT_COL);
-    lastCol = col;
     Logger.log('✅ account 列（学籍番号）を足しました：' + Object.keys(seen).length + ' 人（D65）。email 列はそのまま残しています。');
   } else if (filled) {
     sheet.getRange(2, accIdx + 1, n, 1).setValues(values);
@@ -472,13 +472,6 @@ function migrateContactsToAccount() {
     Logger.log('✅ contacts には既に account 列があり、埋める行もありません（書き換えなし）。');
   }
 
-  // DM の列を足す（無いものだけ）
-  const missing = DM_COLS.filter(function (c) { return headers.indexOf(c) === -1; });
-  if (missing.length) {
-    sheet.getRange(2, lastCol + 1, Math.max(sheet.getMaxRows() - 1, 1), missing.length).setNumberFormat('@');
-    sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
-    Logger.log('✅ DM の列を足しました：' + missing.join('・') + '（D65）。');
-  }
   invalidateSheetCache_('contacts'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
   advanceIdentityGen_();             // 本人の特定の引き方が変わったので、キャッシュを捨てる（D48）
   Logger.log('   これで、スタッフ名簿から学籍番号で登録・修正できるようになります。');

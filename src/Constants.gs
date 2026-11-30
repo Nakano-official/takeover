@@ -151,8 +151,5 @@ const CONFIRMED_COL = 'confirmed_at';
 // 移行前のDB（account 列が無く email 列がある）は、本人の特定だけ email で引く（hasAccountColumn_）。
 const UNIVERSITY_MAIL_DOMAIN = 'mail.ryukoku.ac.jp';
 const ACCOUNT_COL = 'account';
-// DM（D65）。dm_space＝支援室アカウントとその人の DM の場所（送る側のアカウントごとに違う）。
-// dm_joined_at＝本人が DM を承認したのを確かめた日時（空＝まだ。Chat API に聞くのは空の人だけ）。
-// dm_error / dm_error_at＝最後に送れなかった理由と日時（送れたら消す）。
-// **宛先が変わったら全部消す**（学籍番号の訂正・DM の場所の差し替え。新しい宛先で承認を確かめ直すため）
-const DM_COLS = ['dm_space', 'dm_joined_at', 'dm_error', 'dm_error_at'];
+// DM（D65）の状態（DM の場所・承認したか・送れたか）は**シートに持たない**（2026-11-30・ユーザー）。
+// その都度 Chat API に聞く（findDirectMessage・参加者の状態）。覚えた値が古くなって食い違うのを防ぐため。

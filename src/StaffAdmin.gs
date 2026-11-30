@@ -232,10 +232,9 @@ function updateStaffContact(p) {
       // 学籍番号は、変えるときだけ書く（変えないときは書かない＝ほかの画面の訂正を書き戻さない）
       updates[ACCOUNT_COL] = e.account;
       if (hasConfirmedColumn_()) updates[CONFIRMED_COL] = '';   // 確認をやり直す
-      // 覚えていた通知先は、前の学籍番号の人のもの。そのままだと直したあとも前の人に届くので消す（PR #59 のレビュー）。
-      // DM の宛先に加えて、Webhook の通知先も消す（DM で困ったときに Webhook へ切り替えても、前の人に届かないように）
-      const heads = getHeaders_(SHEET.CONTACTS).map(function (x) { return String(x).trim(); });
-      DM_COLS.concat(['webhook_url']).forEach(function (c) { if (heads.indexOf(c) !== -1) updates[c] = ''; });
+      // 覚えていた通知先（Webhook）は、前の学籍番号の人のもの。そのままだと直したあとも前の人に届くので消す（PR #59 のレビュー）。
+      // DM は宛先をシートに持たず、送るたびに今の学籍番号で探すので、消すものは無い（D65）
+      updates.webhook_url = '';
     }
     updateRow_(SHEET.CONTACTS, 'staff_id', staffId, updates);
     return { name: e.name, accountChanged: accountChanged };

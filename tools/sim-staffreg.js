@@ -442,13 +442,13 @@ h.check(ac === 6 && sh.grid[1][ac] === 'SHIENSHITSU' && sh.grid[2][ac] === 'Y240
   '★account 列を新しく足し、「@より前」の大文字を入れる（空行は空のまま）');
 h.check(sh.grid[0][2] === 'email' && sh.grid[2][2] === 'Y240001@Mail.Ryukoku.ac.jp',
   '★email 列は書き換えない（前の版がそのまま動き、前の版へ戻しても入れる・PR #59 のレビュー）');
-h.check(sh.grid[0].slice(7).join() === 'dm_space,dm_joined_at,dm_error,dm_error_at', '★DM の列を足す（承認を確かめた日時 dm_joined_at も）');
+h.check(sh.grid[0].length === 7, '★DM の列は足さない（DM の状態はシートに持たず、その都度 Chat API に聞く・D65）');
 h.check(sh.grid[2][4] === HOOK && sh.grid[2][3] === '090-0000-0001', 'ほかの列（電話・通知先）はそのまま');
 // 2回目：前の版に戻していた間に email だけで登録された人がいれば、その行だけ埋める
-sh.grid.push(['S2', '戻し中 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '2026-01-02', '', '', '', '', '']);
+sh.grid.push(['S2', '戻し中 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '2026-01-02', '']);   // 移行のあとに前の版で承認された人
 logs.length = 0;
 G.migrateContactsToAccount();
-h.check(sh.grid[0].length === 11 && sh.grid[4][ac] === 'Y240002' && sh.grid[2][ac] === 'Y240001',
+h.check(sh.grid[0].length === 7 && sh.grid[4][ac] === 'Y240002' && sh.grid[2][ac] === 'Y240001',
   '★もう一度実行すると、account が空で email がある行だけを埋める（列は増やさない）');
 logs.length = 0;
 G.migrateContactsToAccount();
@@ -507,15 +507,13 @@ h.check(/本人の確認/.test(errOf(() => G.getMyProfile())), '★確認がま�
 G.confirmMyIdentity(true);
 h.check(G.getMyProfile().isStudent === true, '確認のあとは今まで通り返す');
 
-h.section('16) 学籍番号を直したら、覚えていた DM の宛先と Webhook の通知先も消す');
+h.section('16) 学籍番号を直したら、Webhook の通知先も消し、確認をやり直す');
 setup(); asStaff();
-Object.assign(contactOf('Y240001'), { dm_space: 'spaces/OLD', dm_joined_at: '2026-11-01 09:00', dm_error: '前の失敗', dm_error_at: '2026-11-01 10:00' });
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', family_name: '既存', given_name: '学生', phone: '' });
-h.check(contactOf('Y240001').dm_space === 'spaces/OLD' && contactOf('Y240001').webhook_url === HOOK, '学籍番号を変えなければ、DM の宛先も通知先もそのまま');
+h.check(contactOf('Y240001').webhook_url === HOOK, '学籍番号を変えなければ、通知先はそのまま');
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240009', family_name: '既存', given_name: '学生', phone: '' });
 const moved = contactOf('Y240009');
-h.check(moved.dm_space === '' && moved.dm_joined_at === '' && moved.dm_error === '' && moved.dm_error_at === '' && moved.confirmed_at === '',
-  '★学籍番号を変えたら、DM の宛先と送れなかった記録を消し、確認もやり直す（前の人に届き続けない・PR #59 のレビュー）');
+h.check(moved.confirmed_at === '', '★学籍番号を変えたら、確認をやり直す');
 h.check(moved.webhook_url === '', '★Webhook の通知先も消す（Webhook に切り替えても、前の人の通知先に届かない・PR #59 のレビュー）');
 asEmail('y240009@mail.ryukoku.ac.jp');
 G.confirmMyIdentity(true);
@@ -532,10 +530,10 @@ h.check(!!okB && okB.confirmed_at === '', '画面Bの訂正は通り、確認を
 const errA = errOf(() => G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', account_before: 'Y240001', family_name: '既存', given_name: '次郎', phone: '' }));
 h.check(/ほかの画面で Y240009 に直されています/.test(errA) && contactOf('Y240009') && !contactOf('Y240001') && h.row('staffs', 'staff_id', 'S1').name === '既存 学生',
   '★開いたときの学籍番号が今と違えば止め、古い番号を書き戻さない（氏名も書かない・PR #59 のレビュー）');
-okB.confirmed_at = '2026-11-25 10:00'; okB.dm_space = 'spaces/NEW';
+okB.confirmed_at = '2026-11-25 10:00';
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240009', account_before: 'Y240009', family_name: '既存', given_name: '次郎', phone: '' });
-h.check(contactOf('Y240009').confirmed_at === '2026-11-25 10:00' && contactOf('Y240009').dm_space === 'spaces/NEW' && h.row('staffs', 'staff_id', 'S1').name === '既存 次郎',
-  '読み直してから氏名だけを直せば、確認と DM の宛先はそのまま');
+h.check(contactOf('Y240009').confirmed_at === '2026-11-25 10:00' && h.row('staffs', 'staff_id', 'S1').name === '既存 次郎',
+  '読み直してから氏名だけを直せば、確認はそのまま');
 // 画面：直す窓は、開いたときの学籍番号を送る
 {
   const pg = loadPage('roster', { include: ['shared-contact'], globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
