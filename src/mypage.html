@@ -31,6 +31,7 @@
   <?!= chrome ?>
 
   <main>
+    <?!= include('shared-dm') ?>
     <div id="body" class="state">読み込み中…</div>
   </main>
 
@@ -155,6 +156,8 @@
         host.textContent = 'エラー: ' + err.message;
       })
       .getMyProfile();
+    // 支援室からの DM を承認してもらう帯（D65）。職員にはサーバーが出さない答えを返す
+    if (typeof dmBannerCheck === 'function') dmBannerCheck('<?= user.staff_id ?>');
   </script>
 </body>
 </html>

@@ -155,10 +155,11 @@ class Harness {
    * DM の場所を探し・作り・送る。送った DM は this.chat.log に {email, space, text} で残る。
    *   this.chat.fail[email] = true … その人への送信を失敗させる（403）
    *   this.chat.down = true         … 通信ごと失敗させる（例外）
+   *   this.chat.accepted[email] = true … その人が DM を承認した（参加者の状態が JOINED になる）
    * 宛先のメールは「学籍番号を小文字にしたもの＋@mail.ryukoku.ac.jp」。dmOf('S1') で取り出せる
    */
   fakeChat() {
-    const chat = { log: [], spaces: {}, fail: {}, down: false, calls: 0 };
+    const chat = { log: [], spaces: {}, fail: {}, accepted: {}, down: false, calls: 0 };
     this.chat = chat;
     this.context.chatApiFetchAll_ = function (reqs) {
       if (!reqs.length) return [];   // 本物と同じく、空なら呼ばない
@@ -175,6 +176,15 @@ class Harness {
           const email = r.body.memberships[0].member.name.replace(/^users\//, '');
           chat.spaces[email] = 'spaces/DM-' + email.split('@')[0];
           return ok({ name: chat.spaces[email] });
+        }
+        // 参加者の状態：送る側はいつも JOINED。相手は chat.accepted[email] が true なら JOINED、そうでなければ INVITED
+        const mm = /^(spaces\/[^/]+)\/members\?/.exec(r.path);
+        if (mm) {
+          const email = Object.keys(chat.spaces).filter(function (e) { return chat.spaces[e] === mm[1]; })[0];
+          return ok({ memberships: [
+            { member: { name: 'users/sender' }, state: 'JOINED' },
+            { member: { name: 'users/' + email }, state: chat.accepted[email] ? 'JOINED' : 'INVITED' },
+          ] });
         }
         const m = /^(spaces\/[^/]+)\/messages$/.exec(r.path);
         if (m) {

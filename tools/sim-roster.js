@@ -144,7 +144,6 @@ const s101 = rowOf(res, 'S101');
 h.check(s101.name === '完備 太郎' && s101.role === '学生', '氏名と区分を返す');
 h.check(s101.account === 'S101' && s101.phone === '090-1111-1111',
   '連絡先DBの学籍番号・電話を突き合わせて返す');
-h.check(s101.hasWebhook === true, 'Webhook は「あるか」だけを返す');
 h.check(JSON.stringify(res.rows).indexOf(OK_HOOK) === -1,
   'Webhook URL そのものは絶対に返さない（知っていれば誰でも投稿できる値のため）');
 h.check(JSON.stringify(s101.slotsByType['テイク']) === JSON.stringify(['月1', '火2']),
@@ -164,7 +163,7 @@ h.check(res.rows[res.rows.length - 1].staff_id === 'T1', '学生を先に、職�
 h.section('3) 欠けていることの検出');
 const has = (id, code) => rowOf(res, id).issues.indexOf(code) !== -1;
 
-h.check(has('S102', 'webhook'), '通知先が無ければ webhook（代行依頼が届かない）');
+h.check(!has('S102', 'webhook'), '★通知は DM なので、Webhook が無くても「通知先なし」にしない（D65）');
 h.check(has('S102', 'phone'), '電話が無ければ phone');
 h.check(!has('S102', 'slots') && !has('S102', 'slotsStale'),
   '両方の業務に空きコマがあり本人の更新記録もあるなら空きコマ系の不足は出ない');
@@ -178,8 +177,8 @@ h.check(!has('S104', 'slotsStale'), 'slots が出ているときに slotsStale �
 
 h.check(has('S105', 'contact'), '連絡先DBに行が無ければ contact（ログインできない）');
 h.check(rowOf(res, 'S105').hasContact === false, 'hasContact=false で行の強調に使える');
-h.check(!has('S105', 'webhook') && !has('S105', 'phone'),
-  '連絡先の行ごと無い人に「通知先なし」「電話なし」を重ねない（直す手順は行を作る1つだけ）');
+h.check(!has('S105', 'phone'),
+  '連絡先の行ごと無い人に「電話なし」を重ねない（直す手順は行を作る1つだけ）');
 h.check(rowOf(res, 'S105').slotCount === 1,
   '名簿（staffs）側の項目は連絡先の有無と無関係に見る');
 
@@ -188,7 +187,6 @@ h.section('4) サマリー');
 const sum = res.summary;
 h.check(sum.total === 6 && sum.students === 5 && sum.staffMembers === 1, '人数の内訳');
 h.check(sum.needsAction === 4, '不足がある学生は4人（S102・S103・S104・S105）');
-h.check(sum.noWebhook === 1, '通知先なしは1人');
 h.check(sum.noPhone === 1, '電話なしは1人');
 h.check(sum.noSlots === 1, '空きコマ未登録は1人');
 h.check(sum.slotsStale === 1, '本人未更新は1人');

@@ -105,6 +105,10 @@
         <div id="rosterMsg" class="smsg"></div>
         <div id="summary" class="summary"></div>
         <p class="hint" id="scope"></p>
+        <p class="hint" style="margin-top:8px">
+          <button type="button" class="btn sm" id="dmCheck" onclick="checkDm(this)">DM の承認を確かめる</button>
+          学生が支援室からの DM を承認したかを Chat に聞きます（数秒かかります）。未承認の人には声をかけてください。
+        </p>
       </div>
 
       <div class="card">
@@ -173,7 +177,6 @@
       skills:     { label: '業務が未選択',         why: '対応できる業務を本人がまだ選んでいません。選ぶまで、どの代行依頼も届きません。マイページから選んでもらってください。' },
       slots:      { label: '空きコマが未登録',     why: '対応する業務の空きコマが入っていません。その業務の代行依頼の候補に一度も出てきません。マイページから登録してもらってください。' },
       slotsStale: { label: '本人が更新していない', why: '空きコマは入っていますが、本人がマイページで出し直した記録がありません。学期が変わっていれば古い値のままです。' },
-      webhook:    { label: '通知先URLが未登録',    why: '代行依頼の通知が届きません。マイページから登録してもらってください。' },
       phone:      { label: '電話番号が未登録',     why: '返信が無いときに職員から連絡できません。この画面の「氏名・電話・学籍番号を直す」から入れられます。' },
       unconfirmed: { label: '本人の確認がまだ',    why: 'まだ一度も開いていないか、「あなたは〇〇さんですか？」に答えていません。確かめるまで通知は届きません。「違う」と答えた場合は、学籍番号を確かめてください。' }
     };
@@ -204,7 +207,10 @@
       chips.push(chip('skills', s.noSkills ? 'warn' : 'zero', '業務未選択 ' + s.noSkills));
       chips.push(chip('slots', s.noSlots ? 'warn' : 'zero', '空きコマ未登録 ' + s.noSlots));
       chips.push(chip('slotsStale', s.slotsStale ? 'warn' : 'zero', '本人未更新 ' + s.slotsStale));
-      chips.push(chip('webhook', s.noWebhook ? 'warn' : 'zero', '通知先なし ' + s.noWebhook));
+      if (DMSTATE) {
+        var notJoined = DATA.rows.filter(function (r) { return r.isStudent && r.confirmed && DMSTATE[r.staff_id] && DMSTATE[r.staff_id].state !== 'joined'; }).length;
+        chips.push('<span class="chip ' + (notJoined ? 'warn' : 'zero') + '">DM 未承認 ' + notJoined + '</span>');
+      }
       chips.push(chip('phone', s.noPhone ? 'warn' : 'zero', '電話なし ' + s.noPhone));
       if (s.noContact) chips.push(chip('contact', 'warn', 'ログイン不可 ' + s.noContact));
       if (s.unconfirmed) chips.push(chip('unconfirmed', 'warn', '確認まだ ' + s.unconfirmed));
@@ -311,13 +317,46 @@
         (r.isStudent ? kv('更新', updated) : '') +
         kv('担当', r.courseCount + ' コマ') +
         kv('電話', (r.isStudent || r.phone) ? mark(!!r.phone, escapeHtml(r.phone), '未登録') : '<span class="na">—</span>') +
-        (r.isStudent ? kv('通知', mark(r.hasWebhook, '届く', '届かない')) : '') +
+        (r.isStudent ? kv('DM', dmLabel(r)) : '') +
         '</div>';
       return '<div class="' + cls + '" data-id="' + escapeAttr(r.staff_id) + '">' +
         '<div class="top"><span class="nm">' + escapeHtml(r.name || '（氏名なし）') + '</span>' +
           '<span class="sid">' + escapeHtml(r.studentNo || r.staff_id) + '</span>' +
           (r.isStudent ? '' : '<span class="role staff">' + escapeHtml(r.role || '職員') + '</span>') + '</div>' +
         body + '</div>';
+    }
+
+    // DM を承認したか（D65）。「DM の承認を確かめる」を押すまでは聞いていないので「—」
+    function dmLabel(r) {
+      if (!r.confirmed) return '<span class="na">確認まだ</span>';
+      var st = DMSTATE && DMSTATE[r.staff_id];
+      if (!st) return '<span class="na">—</span>';
+      if (st.state === 'joined') return '<span class="yes">承認済み</span>';
+      if (st.state === 'invited') return '<span class="no">未承認</span>';
+      if (st.state === 'none') return '<span class="no">まだ送っていない</span>';
+      return '<span class="no" title="' + escapeAttr(st.reason || '') + '">確かめられない</span>';
+    }
+
+    // 職員が押したときだけ、確認済みの学生全員の DM の状態を Chat API に聞く（D65。開くたびには聞かない）
+    var DMSTATE = null;
+    function checkDm(btn) {
+      if (!DATA) return;
+      var ids = DATA.rows.filter(function (r) { return r.isStudent && r.confirmed; }).map(function (r) { return r.staff_id; });
+      btn.disabled = true;
+      btn.textContent = '確かめています…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          DMSTATE = res || {};
+          btn.disabled = false;
+          btn.textContent = 'DM の承認をもう一度確かめる';
+          render();
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'DM の承認を確かめる';
+          setRosterMsg('err', 'DM の承認を確かめられませんでした：' + err.message);
+        })
+        .getDmStates(ids);
     }
 
     // 業務ごとの空きコマ件数。対応しない業務は薄く、対応するのに0件なら赤で出す。
@@ -357,9 +396,7 @@
           kv('スタッフID', r.staff_id) +
           kv('学籍番号', r.account) +
           kv('電話番号', r.phone) +
-          '<dt>通知先URL</dt><dd' + (r.hasWebhook ? '' : ' class="empty"') + '>' +
-            (r.hasWebhook ? '登録あり（URL は表示しません）' : '（未登録・代行依頼が届きません）') +
-          '</dd>' +
+          (r.isStudent ? '<dt>DM</dt><dd>' + dmLabel(r) + '</dd>' : '') +
           slots +
           kv('空きコマ更新', r.slots_updated_at) +
         '</dl>' + todo +

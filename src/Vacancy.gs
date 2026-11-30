@@ -907,6 +907,8 @@ function getVacanciesForManage() {
       room: String(course.room || '').trim(),
       responses: responsesByVacancy[vid] || [],
       candidates: candidates,
+      // 通知の状態（通知済／一部通知／通知失敗）。一部未達・失敗は画面で目立たせ、返事の無い候補へ電話する目安にする（D65）
+      notify_status: String(v.notify_status || '').trim(),
     };
   });
 }

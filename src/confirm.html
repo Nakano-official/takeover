@@ -79,9 +79,13 @@
       <?!= include('shared-chat-install') ?>
       <ol>
         <li>スマホに <b>Google Chat</b> のアプリを入れて、大学のアカウントでログインしてください（代行のお願いが届きます）</li>
-        <!-- 通知を Chat API に替えたら（職員アカウントから DM で送る形）、この行は要らなくなる -->
-        <li><b>マイページ</b>で、Google Chat の<b>通知先URL</b>を登録してください（作り方はマイページの「詳細はこちら」）</li>
+        <li>支援室から Chat の <b>DM</b> が届きます。<b>「メッセージのリクエスト」として届いたら、開いて「承認」を押してください</b>。
+          承認しないと、次からの代行のお願いに気づけないことがあります（D65）</li>
       </ol>
+      <div id="dmOpenBox" class="notice info" hidden>
+        支援室からの DM を送りました。下のボタンで開いて、「<b>承認</b>」を押してください。
+        <div class="btns" style="margin-top:8px"><a class="btn primary" id="dmOpen" href="#" target="_blank" rel="noopener">支援室からの DM を開く</a></div>
+      </div>
       <div class="btns">
         <a class="btn primary" href="<?= appUrl ?>?page=mypage">マイページを開く</a>
         <a class="btn" href="<?= appUrl ?>?page=home">シフト確認を開く</a>
@@ -219,6 +223,15 @@
       var chat = document.getElementById('chatInstall');
       if (chat) chat.hidden = false;
       window.scrollTo(0, 0);
+      // 支援室から DM を1通送り（まだ無ければ）、開くボタンを出す（D65）。承認済みならボタンは出さない
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!res || res.state !== 'invited' || !res.url) return;
+          document.getElementById('dmOpen').href = res.url;
+          document.getElementById('dmOpenBox').hidden = false;
+        })
+        .withFailureHandler(function () { /* 送れなくても、確認は済んでいる。DM は職員の一括送信で届く */ })
+        .getMyDmStatus();
     }
   </script>
 </body>

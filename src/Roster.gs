@@ -7,7 +7,7 @@
  *
  * ■ この画面が答える問い
  *   - 学生スタッフは今何人登録されているか
- *   - **その人は代行依頼が届くか**（webhook_url）・**職員から電話できるか**（phone）
+ *   - **その人は代行依頼が届くか**（DM を承認したか。画面の「DM の承認を確かめる」で Chat API に聞く・D65）・**職員から電話できるか**（phone）
  *   - **代行候補に出られるか**（空きコマ。空だと構造的に永久に出てこない・backlog 10-5）。
  *     空きコマは**業務ごと**に持つので、テイクは埋まっているのに介助が空、も見分けられる（D32）
  *   - **本人が今学期の空きコマを出し直したか**（slots_updated_at。空＝職員が入れたまま・D28）
@@ -70,7 +70,6 @@ function getStaffRoster() {
       return n + slotsByType[t].length;
     }, 0);
     const phone = contact ? String(contact.phone || '').trim() : '';
-    const webhook = contact ? String(contact.webhook_url || '').trim() : '';
     const updatedAt = rosterTimestamp_(s.slots_updated_at);
 
     // 「欠けていること」をコードで返す。文言は画面側に置く（ここはデータだけ返す）。
@@ -89,7 +88,6 @@ function getStaffRoster() {
       else if (!updatedAt) issues.push('slotsStale');
       // 連絡先の行ごと無い人に「通知先が無い」「電話が無い」まで並べても、直す手順は
       // 「行を作る」の1つしかない。根本の contact だけを出して重ねない。
-      if (contact && !webhook) issues.push('webhook');
       if (contact && !phone) issues.push('phone');
     }
 
@@ -107,9 +105,8 @@ function getStaffRoster() {
       skills: String(s.skills || '').trim(),   // 空欄は「まだ選んでいない」（どの依頼も届かない・D65）
       account: account,   // 学籍番号（ログインの識別子・D65）
       phone: phone,
-      // Webhook URL そのものは出さない。届くかどうかが分かれば足りるうえ、
-      // URL は**それを知っている人なら誰でも投稿できる**秘密に近い値なので画面に晒さない。
-      hasWebhook: !!webhook,
+      // 通知は DM（D65）。届くか（DM を承認したか）は、画面の「DM の承認を確かめる」で Chat API に聞く。
+      // Webhook URL（知っていれば誰でも投稿できる値）は、移行のあいだ列に残っていても返さない
       hasContact: !!contact,
       confirmed: !!contact && !unconfirmed,
       slotsByType: slotsByType,
@@ -215,7 +212,6 @@ function rosterSummary_(rows) {
     noSkills: count('skills'),
     noSlots: count('slots'),
     slotsStale: count('slotsStale'),
-    noWebhook: count('webhook'),
     noPhone: count('phone'),
     unconfirmed: count('unconfirmed'),
   };

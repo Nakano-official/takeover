@@ -42,7 +42,7 @@ h.stub({
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://example.invalid/app'; } }; } },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js']);
+  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js', 'DmStatus.gs']);
 const G = h.G;
 const HOOK = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t';
 // Notify.gs を読み込んだので、Chat への送信の一番下だけ記録にする
@@ -684,6 +684,64 @@ res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
 h.check(!res19.S1.sent && /migrateContactsToAccount/.test(res19.S1.reason) && h.chat.log.length === 0,
   '★移行の前（account 列が無い）は DM を送らない（PR #59 のレビュー）');
 h.headers.contacts = HEADERS.slice();
+
+h.section('20) DM を承認したか（D65）：その都度 Chat API に聞く・帯・名簿・欠員補充管理');
+setup(); asStaff();
+h.add('staffs', { staff_id: 'S2', name: '別の 学生', role: '学生' });
+h.add('contacts', { staff_id: 'S2', name: '別の 学生', account: 'Y240002', phone: '090-0000-0002' });
+h.add('staffs', { staff_id: 'S3', name: '確認まだ 学生', role: '学生' });
+h.add('contacts', { staff_id: 'S3', name: '確認まだ 学生', account: 'Y240003', confirmed_at: '' });
+h.chat.log.length = 0; h.chat.spaces = {}; h.chat.accepted = {}; h.chat.fail = {};
+G.sendDms_([{ key: 'S1', text: 'x' }]);        // S1 には DM がある（まだ承認していない）
+let st20 = G.getDmStates(['S1', 'S2', 'S3']);
+h.check(st20.S1.state === 'invited' && /^https:\/\/chat\.google\.com\/dm\//.test(st20.S1.url),
+  '★DM を送っただけの人は「未承認」（相手が INVITED）。DM を開く URL も返す');
+h.check(st20.S2.state === 'none', 'まだ DM を送っていない人は「まだ送っていない」');
+h.check(st20.S3.state === 'unconfirmed', '本人の確認がまだの人には聞かない（業務の DM は送らない・D64）');
+h.chat.accepted['y240001@mail.ryukoku.ac.jp'] = true;
+h.check(G.getDmStates(['S1']).S1.state === 'joined', '★承認したら「承認済み」（相手が JOINED）');
+h.check(h.db.contacts.every((c) => !('dm_space' in c) && !('dm_joined_at' in c)), '★DM の状態はシートに書かない（その都度聞く）');
+h.setUser({ staff_id: 'S1', name: '既存 学生', role: '学生', email: 'y240001@mail.ryukoku.ac.jp' });
+h.check(/職員/.test(errOf(() => G.getDmStates(['S1']))), '★学生はほかの人の DM の状態を聞けない（職員だけ）');
+// 本人の帯：まだ DM が無ければ1通送って作り、「未承認」と開く URL を返す
+h.setUser(null); h.setEmail('y240002@mail.ryukoku.ac.jp');
+h.chat.log.length = 0;
+const mine = G.getMyDmStatus();
+h.check(mine.state === 'invited' && !!mine.url && h.dmOf('Y240002') && /代行の依頼などの連絡は、この DM に届きます/.test(h.dmOf('Y240002').text),
+  '★本人の帯：DM がまだ無ければ、あいさつを1通送って作り、「未承認」と DM を開く URL を返す（承認のお願いも付く）');
+h.chat.log.length = 0;
+G.getMyDmStatus();
+h.check(h.chat.log.length === 0, '2回目からは、あいさつを送り直さない');
+asStaff();
+h.check(G.getMyDmStatus().state === 'staff', '職員には帯を出さない');
+// 画面：帯の部品
+{
+  const hp = loadPage('mypage', { include: ['shared-dm', 'shared-contact', 'shared-slots'] });
+  const dmCall = hp.calls.filter((c) => c.name === 'getMyDmStatus')[0];
+  h.check(!!dmCall, 'マイページを開くと、DM の状態を裏で聞く');
+  hp.reply(hp.calls.indexOf(dmCall), { state: 'invited', url: 'https://chat.google.com/dm/X' });
+  h.check(hp.el('dmBanner').hidden === false && hp.el('dmBannerOpen').href === 'https://chat.google.com/dm/X',
+    '★まだ承認していなければ、帯と「DM を開く」ボタンを出す');
+  const hp2 = loadPage('mypage', { include: ['shared-dm', 'shared-contact', 'shared-slots'] });
+  hp2.reply(hp2.calls.indexOf(hp2.calls.filter((c) => c.name === 'getMyDmStatus')[0]), { state: 'joined', url: 'x' });
+  h.check(hp2.el('dmBannerOpen').href !== 'x', '承認済みなら帯を出さない（ボタンに DM の URL を入れない。この試験の DOM は hidden 属性を読まないため）');
+}
+// 欠員補充管理：DM 未承認の候補と、一部未達の欠員
+{
+  const mp = loadPage('manage', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  const v = { vacancy_id: 'V1', date: '2026-12-01', day: '月', period: '1', absentName: '欠勤 太郎', result: '', notify_status: '一部通知',
+    candidates: [{ staff_id: 'S1', name: '候補 一', phone: '090-1', answer: '' }, { staff_id: 'S2', name: '候補 二', phone: '090-2', answer: '' }],
+    settleOptions: ['職員対応'] };
+  mp.ctx.render([v]);
+  h.check(/一部の人に届きませんでした/.test(mp.el('content').innerHTML), '★通知が一部届かなかった欠員を目立たせる（返事の無い候補へ電話する目安）');
+  const ask = mp.calls.filter((c) => c.name === 'getDmStates')[0];
+  h.check(!!ask && ask.args[0].join() === 'S1,S2', '候補の人数分だけ DM の状態を聞く');
+  mp.reply(mp.calls.indexOf(ask), { S1: { state: 'invited' }, S2: { state: 'joined' } });
+  const html = mp.el('content').innerHTML;
+  h.check((html.match(/DM 未承認・電話などで連絡/g) || []).length === 1 && html.indexOf('候補 一') < html.indexOf('DM 未承認'),
+    '★DM を承認していない候補に「DM 未承認・電話などで連絡」を出す（承認済みの人には出さない）');
+  h.check(mp.calls.filter((c) => c.name === 'getDmStates').length === 1, '描き直しても、同じ候補なら聞き直さない');
+}
 
 h.section('17) ロック：入れ子にしても、一番外側でだけ取って外す（Sheets.gs の withLock_）');
 {

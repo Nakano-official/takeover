@@ -107,6 +107,19 @@ function precompute(pages, params, opts) {
   tryPut('getStaffRoster', function () { return G.getStaffRoster(); });
   tryPut('getRegistrations', function () { return G.getRegistrations(); });
   tryPut('getRegisteredAccounts', function () { return G.getRegisteredAccounts(); });
+  // DM を承認したか（D65）。デモには Chat が無いので架空の答えを入れる（先に入れておかないと「保存されません」と出る）。
+  // 学生は「まだ承認していない」として帯を見せる。職員の名簿・欠員補充管理では、学生を交互に承認済み・未承認にする
+  (function () {
+    const me = G.getCurrentUser_();
+    // 確認の画面（確認がまだの人）は「はい」のあとに聞くので、確認がまだでも学生なら「未承認」で書き出す
+    out.getMyDmStatus = (me && me.role !== '職員')
+      ? { state: 'invited', url: 'https://chat.google.com/' } : { state: 'staff', url: '' };
+    const states = {};
+    h.db.staffs.filter(function (x) { return String(x.role).trim() === '学生'; }).forEach(function (x, i) {
+      states[x.staff_id] = { state: i % 3 === 1 ? 'invited' : 'joined', url: 'https://chat.google.com/', reason: '' };
+    });
+    out.getDmStates = states;
+  })();
   tryPut('getStudentAccess', function () { return G.getStudentAccess(); });
   // スイッチを押した後の返事（書き込みはしない。押せば表示が切り替わるのを見るため）
   out['setStudentAccess|true'] = { open: true };

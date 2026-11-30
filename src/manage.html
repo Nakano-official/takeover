@@ -43,6 +43,10 @@
     .tel { font-size: .9rem; color: var(--brand-ink); text-decoration: none; white-space: nowrap; }
     .tel:hover { text-decoration: underline; }
     .nophone { font-size: .8rem; color: var(--warn); }
+    /* DM を承認していない候補・通知が届かなかった欠員（D65） */
+    .dm-warn { margin-left: 8px; font-size: .78rem; font-weight: 600; color: var(--warn); }
+    .notify-warn { margin: 6px 0 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--warn-bg);
+                   color: var(--warn); font-size: .85rem; font-weight: 600; }
     .alt { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
     .none { font-size: .85rem; color: var(--text-faint); padding: 6px 0; }
     .done-line { font-size: .9rem; color: var(--brand-ink); font-weight: 700; }
@@ -78,6 +82,31 @@
 
       content.className = '';
       content.innerHTML = list.map(renderVacancy).join('');
+      askDmStates(list);
+    }
+
+    // 代行候補が DM を承認しているかを Chat に聞く（D65）。DM は承認していなくても API では送れるが、
+    // 本人は「メッセージのリクエスト」のままで気づかない。聞いた結果で「DM 未承認・電話などで連絡」を出す。
+    // 同じ候補の組み合わせなら聞き直さない（画面は古い内容と最新の内容で2回描かれる・D49）
+    var DMSTATE = null;
+    var DM_ASKED = '';
+    function askDmStates(list) {
+      var ids = {};
+      list.forEach(function (v) {
+        if (v.result) return;
+        (v.candidates || []).forEach(function (c) { if (c.answer !== '辞退') ids[c.staff_id] = true; });
+      });
+      var keys = Object.keys(ids).sort();
+      var key = keys.join(',');
+      if (!keys.length || key === DM_ASKED) return;
+      DM_ASKED = key;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          DMSTATE = res || {};
+          render(Object.keys(SHOWN).map(function (k) { return SHOWN[k]; }));
+        })
+        .withFailureHandler(function () { /* 聞けなくても画面は使える（DM の表示が出ないだけ） */ })
+        .getDmStates(keys);
     }
 
     // コマの情報（業務の種類・利用者・科目・教室・issue #53）。空欄は「未設定」と出す
@@ -121,10 +150,15 @@
       // 未解決：代行候補（空きコマ学生）を電話番号・回答状況つきで一覧。
       // 返信が来ないときは職員がこの番号に電話し、口頭でOKなら「確定」する。
       var respHtml;
+      // 通知が一部届かなかった・届かなかった欠員（D65）。返事の無い候補へ電話する目安
+      var notifyWarn = (v.notify_status === '一部通知' || v.notify_status === '通知失敗')
+        ? '<div class="notify-warn">⚠️ 代行の依頼が' + (v.notify_status === '通知失敗' ? '届きませんでした' : '一部の人に届きませんでした') +
+          '。返事の無い候補へ電話などで連絡してください。</div>'
+        : '';
       if (!v.candidates || v.candidates.length === 0) {
         respHtml = '<div class="none">空きのある代行候補がいません。下のボタンで決着してください。</div>';
       } else {
-        respHtml = '<div class="resp-h">代行候補（空きコマ・電話）</div>' +
+        respHtml = notifyWarn + '<div class="resp-h">代行候補（空きコマ・電話）</div>' +
           v.candidates.map(function (c) {
             var st = c.answer === '承諾' ? '承諾' : (c.answer === '辞退' ? '辞退' : '未回答');
             var stCls = c.answer === '承諾' ? 'ans-ok' : (c.answer === '辞退' ? 'ans-no' : 'ans-wait');
@@ -138,8 +172,12 @@
             } else {
               phone = '<span class="nophone">電話未登録</span>';
             }
+            // DM を承認していない候補（D65）。DM は届いていても本人が気づかないので、電話などで連絡する
+            var dmSt = DMSTATE && DMSTATE[c.staff_id];
+            var dmWarn = (c.answer !== '辞退' && dmSt && dmSt.state !== 'joined')
+              ? '<span class="dm-warn">DM 未承認・電話などで連絡</span>' : '';
             return '<div class="resp-row">' +
-              '<div>' + escapeHtml(c.name) + '<span class="ans ' + stCls + '">' + st + '</span></div>' +
+              '<div>' + escapeHtml(c.name) + '<span class="ans ' + stCls + '">' + st + '</span>' + dmWarn + '</div>' +
               '<div class="cand-right">' + phone +
                 '<button class="btn sm ok" onclick="confirmSub(\'' + v.vacancy_id + '\',\'' +
                   c.staff_id + '\',this)">確定</button>' +

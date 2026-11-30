@@ -227,6 +227,7 @@
   <?!= chrome ?>
 
   <main>
+    <?!= include('shared-dm') ?>
     <div class="filters">
       <!-- 常に見えている行。スマホでは「絞り込み」ボタンで下の toolbar を開閉する。
            マイビューは1タップで切り替えたいので、折りたたみの外に置く。 -->
@@ -1237,6 +1238,8 @@
     }
 
     load(null);
+    // 支援室からの DM を承認してもらう帯（D65）。画面を出したあとで裏で確かめる（職員にはサーバーが出さない答えを返す）
+    if (typeof dmBannerCheck === 'function') dmBannerCheck('<?= user.staff_id ?>');
   </script>
 </body>
 </html>
