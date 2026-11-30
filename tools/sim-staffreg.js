@@ -781,6 +781,46 @@ h.check(G.getMyDmStatus().state === 'staff', '職員には帯を出さない');
   h.check(hp.calls.filter((c) => c.name === 'getMyDmStatus').length === before + 2, '★覚えてから7日を過ぎたら、もう一度聞く');
 }
 
+h.section('21) 一括の DM（D65）：初回は全員・再送は未承認と業務未選択・確認がまだの人には登録のお知らせ');
+setup(); asStaff();
+h.row('staffs', 'staff_id', 'S1').skills = 'テイク';                                            // S1：確認済み・業務あり
+h.add('staffs', { staff_id: 'S2', name: '業務なし 学生', role: '学生', skills: '' });             // S2：確認済み・業務が空欄
+h.add('contacts', { staff_id: 'S2', name: '業務なし 学生', account: 'Y240002', phone: '090-0000-0002' });
+h.add('staffs', { staff_id: 'S3', name: '新人 三郎', role: '学生' });                             // S3：確認がまだ
+h.add('contacts', { staff_id: 'S3', name: '新人 三郎', account: 'Y250003', confirmed_at: '' });
+h.chat.log.length = 0; h.chat.spaces = {}; h.chat.accepted = {}; h.chat.fail = {};
+let bulk = G.sendDmAnnouncement();
+h.check(!!h.dmOf('Y240001') && !!h.dmOf('Y240002') && !!h.dmOf('Y250003') && !h.dmOf('SHIENSHITSU'),
+  '★初回は、確認済みの学生全員と確認がまだの学生全員に送る（職員には送らない）');
+h.check(/これからこの DM に届きます/.test(h.dmOf('Y240001').text) && /業務と空きコマを確かめて/.test(h.dmOf('Y240001').text),
+  '確認済みの人へは、切り替えのお知らせ（業務と空きコマの確認）');
+h.check(/登録しました/.test(h.dmOf('Y250003').text) && h.dmOf('Y250003').text.indexOf('新人') === -1 &&
+  h.dmOf('Y250003').text.indexOf('業務') === -1,
+  '★確認がまだの人へは「登録のお知らせ」。氏名や業務の中身は書かない（打ち間違いで別の人に届いても漏れない・D64 の例外）');
+h.check(bulk.sent === 3 && bulk.failed.length === 0, '何人に送ったかを返す');
+// 再送：S1 は承認済みで業務もある → 送らない。S2 は業務が空欄 → 送る。S3 は確認がまだ → 登録のお知らせ
+h.chat.accepted['y240001@mail.ryukoku.ac.jp'] = true;
+h.chat.accepted['y240002@mail.ryukoku.ac.jp'] = true;
+h.chat.accepted['y250003@mail.ryukoku.ac.jp'] = true;   // 確認がまだの人が Chat では承認済みでも
+h.chat.log.length = 0;
+bulk = G.sendDmReminder();
+h.check(!h.dmOf('Y240001') && !!h.dmOf('Y240002'), '★再送は、承認済みで業務も選んだ人には送らず、業務が空欄の人には送る');
+h.check(!!h.dmOf('Y250003') && /登録しました/.test(h.dmOf('Y250003').text),
+  '★確認がまだの人には、Chat で承認済みでも登録のお知らせを送る（相手の選び方は本人の確認が先・PR #59 のレビュー）');
+h.row('staffs', 'staff_id', 'S2').skills = '介助';
+h.chat.accepted['y240002@mail.ryukoku.ac.jp'] = false;
+h.chat.log.length = 0;
+G.sendDmReminder();
+h.check(!!h.dmOf('Y240002'), '再送は、DM をまだ承認していない人にも送る');
+// 送れなかった人は結果の一覧に、氏名と電話番号で出す
+h.chat.fail['y240002@mail.ryukoku.ac.jp'] = true;
+bulk = G.sendDmReminder();
+h.check(bulk.failed.length === 1 && bulk.failed[0].name === '業務なし 学生' && bulk.failed[0].phone === '090-0000-0002',
+  '★送れなかった人を、氏名と電話番号で返す（職員が個別に連絡する）');
+h.deployerEmail = 'deployer@mail.ryukoku.ac.jp';
+h.check(/スクリプトエディタ/.test(errOf(() => G.sendDmAnnouncement())), '画面からは実行できない（GAS エディタから実行する）');
+h.deployerEmail = '';
+
 h.section('17) ロック：入れ子にしても、一番外側でだけ取って外す（Sheets.gs の withLock_）');
 {
   const vm = require('vm');

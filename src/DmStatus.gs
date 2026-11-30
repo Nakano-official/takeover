@@ -114,3 +114,83 @@ function getDmStates(staffIds) {
   if (ids.length > DM_STATES_MAX) throw new Error('1回に確かめられるのは ' + DM_STATES_MAX + ' 人までです。');
   return dmStatesOf_(ids);
 }
+
+// ─── 一括の DM（GAS エディタから実行・D65）──────────────────────
+//
+// 本番に入れたら1回 sendDmAnnouncement()、声をかけるときは sendDmReminder() を実行する（backlog 16「本番に入れるとき」）。
+// 相手の選び方は、①本人の確認 → ②初回か再送か → ③（再送だけ）Chat の承認・業務の空欄、の順（PR #59 のレビュー）:
+//   - 確認がまだの人 … Chat の承認の状態にかかわらず、いつも「登録のお知らせ」（業務の中身は書かず、リンクだけ・D64 の例外）
+//   - 確認済みの人   … 初回は全員に「切り替えのお知らせ」。再送は、Chat でまだ承認していない人と、業務が空欄の人にだけ
+// 送れなかった人は、ログの一覧を見て職員が個別に連絡する（再送の仕組みは作らない・backlog 16）。
+
+/** 初回（切り替えのとき）。確認済みの学生全員と、確認がまだの学生全員に送る */
+function sendDmAnnouncement() {
+  requireEditorRun_();
+  return sendDmBulk_(false);
+}
+
+/** 再送（声かけ）。確認がまだの人と、確認済みでも DM をまだ承認していない人・業務が空欄の人にだけ送る */
+function sendDmReminder() {
+  requireEditorRun_();
+  return sendDmBulk_(true);
+}
+
+function sendDmBulk_(reminder) {
+  const appUrl = getPublicAppUrl_();
+  const staffById = {};
+  readRows_(SHEET.STAFFS).forEach(function (s) { staffById[String(s.staff_id || '').trim()] = s; });
+  const unconfirmed = [];
+  const confirmed = [];
+  readRows_(SHEET.CONTACTS).forEach(function (c) {
+    const id = String(c.staff_id || '').trim();
+    const s = staffById[id];
+    if (!id || !s || String(s.role || '').trim() !== '学生') return;   // 送るのは学生スタッフだけ
+    (isUnconfirmedContact_(c) ? unconfirmed : confirmed).push({ id: id, name: String(s.name || '').trim(), skills: splitSkills_(s.skills) });
+  });
+
+  // ① 確認がまだの人：いつも「登録のお知らせ」。業務の中身（氏名・時間割・代行の依頼など）は書かない
+  const notice = sendDms_(unconfirmed.map(function (p) {
+    return {
+      key: p.id,
+      text: '支援室シフト管理に登録しました。\n' +
+        '次のリンクを開いて、本人の確認をしてください（「あなたは〇〇さんですか？」に答えます）。\n' + appUrl,
+    };
+  }), { allowUnconfirmed: true });
+
+  // ② 確認済みの人：初回は全員。再送は、DM をまだ承認していない人と、業務が空欄の人だけ
+  var targets = confirmed;
+  if (reminder) {
+    const states = dmStatesOf_(confirmed.map(function (p) { return p.id; }));
+    targets = confirmed.filter(function (p) {
+      const st = states[p.id];
+      return !p.skills.length || !st || st.state !== DM_STATE.JOINED;
+    });
+  }
+  const announce = sendDms_(targets.map(function (p) {
+    return {
+      key: p.id,
+      text: p.name + ' さん\n' +
+        '支援室シフト管理からのお知らせです。代行の依頼などの連絡は、これからこの DM に届きます。\n' +
+        'マイページで、対応できる業務と空きコマを確かめてください（業務を選んでいないと、代行の依頼が届きません）。\n' +
+        appUrl + '?page=mypage',
+    };
+  }));
+
+  // 結果をログに出す（送れなかった人は、職員が個別に連絡する）
+  const nameById = {};
+  unconfirmed.concat(confirmed).forEach(function (p) { nameById[p.id] = p.name; });
+  const all = {};
+  Object.keys(notice).forEach(function (k) { all[k] = notice[k]; });
+  Object.keys(announce).forEach(function (k) { all[k] = announce[k]; });
+  const sentCount = Object.keys(all).filter(function (k) { return all[k].sent; }).length;
+  const failed = Object.keys(all).filter(function (k) { return !all[k].sent; }).map(function (k) {
+    return { staff_id: k, name: nameById[k] || k, phone: all[k].phone || '', reason: all[k].reason };
+  });
+  Logger.log((reminder ? '【再送】' : '【初回】') + '登録のお知らせ ' + Object.keys(notice).length + ' 人・' +
+    (reminder ? '声かけ ' : '切り替えのお知らせ ') + Object.keys(announce).length + ' 人に送りました（届いた ' + sentCount + ' 人）。');
+  if (failed.length) {
+    Logger.log('❗ 送れなかった ' + failed.length + ' 人（電話などで個別に連絡してください）：');
+    failed.forEach(function (f) { Logger.log('   ' + f.name + '（' + f.staff_id + '・電話: ' + (f.phone || '未登録') + '）… ' + f.reason); });
+  }
+  return { notice: Object.keys(notice).length, announce: Object.keys(announce).length, sent: sentCount, failed: failed };
+}
