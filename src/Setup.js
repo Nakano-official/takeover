@@ -325,7 +325,7 @@ function migrateAddRegistrationsSheet() {
   applyHeaderStyle_([sheet], '#cc0000');
   invalidateSheetCache_('registrations'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
   Logger.log('✅ 連絡先DBに registrations シートを追加しました。');
-  Logger.log('   未登録アカウントで開くと申請画面が出ます。承認は「利用登録の承認」画面から。');
+  Logger.log('   スタッフは「スタッフの登録」画面から、支援室の名簿を貼って登録します。');
 }
 
 /**

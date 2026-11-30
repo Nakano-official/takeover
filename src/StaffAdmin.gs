@@ -36,7 +36,8 @@
  *   （PR #66 のレビュー）。空きコマ・通知先は今まで通り本人がマイページで直す。
  *
  * 公開関数（google.script.run から呼ぶ）:
- *  - registerStaff(items)       … 職員だけ。1人でも、名簿から貼った何人分でも
+ *  - registerStaff(items)       … 職員だけ。1人でも、名簿から貼った何人分でも（「スタッフの登録」の画面・staffreg.html）
+ *  - getRegisteredAccounts()    … 職員だけ。登録済みの学籍番号と氏名（貼った名簿に「登録済み」の印を付けるため）
  *  - updateStaffContact(p)      … 職員だけ
  *  - confirmMyIdentity(isMe)    … 本人（確認がまだの人）
  */
@@ -176,6 +177,18 @@ function registerScreened_(normalized) {
   });
   if (registered.length) advanceIdentityGen_();   // 新しい人がログインしたときに、名簿に無い扱いのキャッシュが残らないように
   return { ok: true, registered: registered, skipped: skipped };
+}
+
+/**
+ * 登録済みの学籍番号と氏名（「スタッフの登録」の画面で、貼った名簿に「登録済み」の印を付けるため）。
+ * 印は目安で、最後は registerStaff が学籍番号で見分ける（画面を開いたあとに登録された人もいるため）。
+ * @return {Array<{account:string, name:string}>}
+ */
+function getRegisteredAccounts() {
+  requireStaff_();
+  return readRows_(SHEET.CONTACTS).map(function (c) {
+    return { account: contactAccount_(c), name: String(c.name || '').trim() };
+  }).filter(function (x) { return x.account; });
 }
 
 /**

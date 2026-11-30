@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <?!= include('shared-styles') ?>
+  <style>
+    :root { --main-max: 760px; }
+
+    /* 学生への公開の切り替え（D56）。準備中のあいだは目立たせる */
+    .access { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+    .access .now { flex: 1 1 260px; }
+    .access .now b { font-size: 1rem; }
+    .access .now .hint { margin: 4px 0 0; }
+    .access.closed { border-left: 6px solid var(--warn); background: var(--warn-bg); }
+    .access.open { border-left: 6px solid var(--ok); }
+
+    /* スタッフを登録する（D64・D65） */
+    .stabs { display: flex; gap: 6px; margin: 0 0 12px; }
+    .stabs button { flex: 1 1 0; }
+    .stabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .sform .field { margin-bottom: 12px; }
+    .sform input[type=text], .sform textarea { width: 100%; font-size: .95rem; padding: 8px 10px; }
+    .sform textarea { min-height: 160px; font-family: inherit; }
+    .sform .name2 { display: flex; gap: 8px; }
+    .sform .name2 input { flex: 1 1 0; min-width: 0; }
+    .ptable { width: 100%; border-collapse: collapse; font-size: .82rem; margin: 8px 0; }
+    .ptable th, .ptable td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+    .ptable td:nth-child(2), .ptable td:nth-child(3), .ptable td:nth-child(4) { white-space: nowrap; }   /* 学籍番号・姓・名は1行 */
+    .ptable tr.bad td { background: var(--danger-bg); }
+    .ptable tr.skip td { color: var(--text-muted); }
+    .ptable td.why { color: var(--danger); }
+    .ptable td.st { font-size: .78rem; }
+    .ptable td.st.warn { color: var(--warn); font-weight: 600; }
+    .regfoot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .smsg:empty { display: none; }
+    .smsg { margin: 10px 0 0; }
+
+    /* 昔の申請（D28）。D64 で新しい申請は来ない。残っているあいだだけ出す */
+    .apps-head { font-size: 1.05rem; margin: 22px 0 4px; }
+    .rg { background: var(--warn-bg); border: 1px solid var(--border);
+          border-left: 6px solid var(--warn); border-radius: var(--radius);
+          padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow-1); }
+    .rg h3 { font-size: 1.02rem; margin: 0 0 2px; }
+    .rg .mail { font-size: .85rem; color: var(--text-muted); margin-bottom: 10px; }
+    .dl { display: grid; grid-template-columns: 100px 1fr; gap: 7px 12px; margin: 0 0 12px; font-size: .92rem; }
+    .dl dt { color: var(--text-muted); font-size: .82rem; }
+    .dl dd { margin: 0; }
+    .dl dd.empty { color: var(--text-faint); }
+    .decide { border-top: 1px solid var(--border); padding-top: 12px; }
+    .decide .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+    .decide label { display: block; font-size: .8rem; font-weight: 700; margin: 0 0 4px; }
+    .decide select { min-width: 130px; }
+    .checks { display: flex; gap: 14px; align-items: center; }
+    .checks label { font-weight: normal; display: inline-flex; align-items: center; gap: 5px; margin: 0; }
+    .ops { display: flex; gap: 8px; flex-wrap: wrap; }
+    .warnline { font-size: .82rem; color: var(--warn); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <?!= chrome ?>
+
+  <main>
+    <div id="access" class="card access" hidden></div>
+
+    <!-- スタッフを登録する（D64・D65）。支援室の名簿（Excel）を貼るのが主な使い方 -->
+    <div class="card sform" id="reg">
+      <h2>スタッフを登録する</h2>
+      <div class="stabs" role="tablist">
+        <button type="button" class="btn sm on" id="tabBulk" onclick="showTab('bulk')">名簿から貼る</button>
+        <button type="button" class="btn sm" id="tabOne" onclick="showTab('one')">1人ずつ</button>
+      </div>
+
+      <div id="paneBulk">
+        <p class="hint">支援室の名簿（Excel）を、<b>見出しの行ごと、まるごと</b>コピーして貼ってください。
+          <b>学籍</b>と<b>氏名</b>の列だけを読みます（学部・備考などほかの列は読みません）。
+          <b>もう登録されている人は飛ばして、新しい人だけを登録します</b>（学籍番号で見分けます）。
+          氏名は姓と名の間に空白（全角でもよい）を入れてください。</p>
+        <div class="field"><label for="bulkText">名簿を貼る</label>
+          <textarea id="bulkText" placeholder="学部&#9;学籍&#9;氏名&#9;備考&#10;理工学部&#9;Y259999&#9;山田　太郎&#9;"></textarea></div>
+        <button type="button" class="btn sm" onclick="bulkPreview()">読み取って確かめる</button>
+        <div id="bulkPreview"></div>
+        <div class="regfoot">
+          <button type="button" class="btn primary" id="bulkGo" onclick="registerBulk()" disabled>登録する</button>
+        </div>
+      </div>
+
+      <div id="paneOne" hidden>
+        <div class="field"><label for="sAccount">学籍番号</label>
+          <input id="sAccount" type="text" autocomplete="off" placeholder="例：Y259999">
+          <p class="hint">大学のメールアドレスを貼ってもかまいません（「@」より前を使います）。</p></div>
+        <div class="field"><label for="sFamily">氏名（姓と名）</label><div class="name2">
+          <input id="sFamily" type="text" placeholder="姓">
+          <input id="sGiven" type="text" placeholder="名"></div></div>
+        <div class="regfoot">
+          <button type="button" class="btn primary" id="oneGo" onclick="registerOne()">登録する</button>
+        </div>
+      </div>
+
+      <div id="regMsg" class="smsg"></div>
+      <p class="hint">学生スタッフとして登録します。電話番号・対応できる業務・空きコマは、本人が初めて開いたときに入れます。
+        登録した人は、初めて開いたときに「あなたは〇〇さんですか？」と確かめます。確かめるまで通知は届きません。
+        登録した人の状態は「スタッフ名簿」で見られます。</p>
+    </div>
+
+    <!-- 昔の申請（D28）。残っているあいだだけ出す -->
+    <div id="apps" hidden>
+      <h2 class="apps-head">残っている利用登録の申請</h2>
+      <p class="hint">以前は学生が自分で申請していました（今は新しい申請は来ません）。残っている申請を承認または却下してください。</p>
+      <div id="appList"></div>
+    </div>
+  </main>
+
+  <script>
+    var KNOWN = {};     // 登録済みの学籍番号 → 氏名（貼った名簿の「登録済み」の印に使う。最後はサーバーが見分ける）
+    var PARSED = [];    // 読み取った名簿
+    var APPS = [];      // 承認待ちの申請
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;');
+    }
+    function setRegMsg(kind, html) {
+      document.getElementById('regMsg').innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
+    }
+    function splitName(name) {
+      var s = String(name || '').trim();
+      var i = s.search(/[\s　]/);
+      return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i).trim()];
+    }
+    function nameKey(n) { return String(n || '').replace(/[\s　]+/g, ''); }
+
+    function showTab(tab) {
+      document.getElementById('paneBulk').hidden = tab !== 'bulk';
+      document.getElementById('paneOne').hidden = tab !== 'one';
+      document.getElementById('tabBulk').className = 'btn sm' + (tab === 'bulk' ? ' on' : '');
+      document.getElementById('tabOne').className = 'btn sm' + (tab === 'one' ? ' on' : '');
+      setRegMsg('', '');
+    }
+
+    // ── 名簿から貼った内容を読む（支援室の Excel：学部・学籍・氏名・備考・D65）──
+    // 見出しの行があれば「学籍」「氏名」の列を使う。無ければ、学籍番号の形のセルと、その右のセルを氏名として読む。
+    var STUDENT_NO_RE = /^[A-Za-z]{0,3}\d{2}(\d{3,}|[A-Za-z][A-Za-z0-9]{1,})$/;   // Util.gs の studentNoOfEmail_ と同じ形
+    var MAIL_DOMAIN = '@mail.ryukoku.ac.jp';
+    function toAccount(c) {
+      var v = String(c || '').trim().replace(/[０-９Ａ-Ｚａ-ｚ＠．]/g, function (x) { return String.fromCharCode(x.charCodeAt(0) - 0xFEE0); });
+      if (v.indexOf('@') !== -1) {
+        if (v.toLowerCase().slice(-MAIL_DOMAIN.length) !== MAIL_DOMAIN) return '';
+        v = v.slice(0, v.indexOf('@'));
+      }
+      return STUDENT_NO_RE.test(v) ? v.toUpperCase() : '';
+    }
+    function headerIndex(cells, words) {
+      for (var i = 0; i < cells.length; i++) {
+        for (var k = 0; k < words.length; k++) if (cells[i].indexOf(words[k]) !== -1) return i;
+      }
+      return -1;
+    }
+    function parseBulk(text) {
+      var lines = String(text || '').split(/\r?\n/);
+      var head = null;   // { acc, name, phone }（見出しの行の列の位置）
+      var out = [];
+      lines.forEach(function (line, i) {
+        if (!line.trim()) return;
+        var cells = (line.indexOf('\t') !== -1 ? line.split('\t') : line.split(',')).map(function (c) { return c.trim(); });
+        if (!out.length && !head) {
+          var hAcc = headerIndex(cells, ['学籍', '学生番号', '学生証']);
+          var hName = headerIndex(cells, ['氏名', '名前']);
+          if (hAcc !== -1 && hName !== -1) { head = { acc: hAcc, name: hName, phone: headerIndex(cells, ['電話']) }; return; }
+        }
+        var acc = '', rawAcc = '', name = '', phone = '', noAcc = false;
+        if (head) {
+          rawAcc = cells[head.acc] || '';
+          acc = toAccount(rawAcc);
+          name = cells[head.name] || '';
+          phone = head.phone !== -1 ? (cells[head.phone] || '') : '';
+        } else {
+          // 見出しの行が無い（または読めない）とき：学籍番号の形のセルと、その右のセルを氏名として読む。
+          // どの行も捨てない（1行目を見出しとみなして黙って捨てると、おかしい1行目に気づけない）。電話は読まない
+          var ai = -1;
+          for (var j = 0; j < cells.length; j++) if (toAccount(cells[j])) { ai = j; break; }
+          if (ai !== -1) {
+            rawAcc = cells[ai]; acc = toAccount(rawAcc);
+            for (var k = ai + 1; k < cells.length; k++) if (cells[k]) { name = cells[k]; break; }
+          } else {
+            noAcc = true;
+          }
+        }
+        var nm = splitName(name.replace(/　/g, ' '));
+        var why = noAcc ? '学籍番号が見つかりません（見出しの行なら「学籍」と「氏名」の列があるか確かめてください）'
+          : !rawAcc && !acc ? '学籍番号がありません'
+          : !acc ? '学籍番号の形が違います（' + rawAcc + '）'
+          : !name ? '氏名がありません'
+          : (!nm[0] || !nm[1]) ? '姓と名が分けられません（姓と名の間に空白を入れてください）' : '';
+        out.push({ line: i + 1, account: acc || rawAcc || (noAcc ? cells.filter(Boolean)[0] || '' : ''),
+          family_name: nm[0], given_name: nm[1], phone: phone, why: why });
+      });
+      // 登録済み・同じ貼り付けの中で2回目、の印（サーバーでも同じように見分ける）
+      var seen = {};
+      out.forEach(function (r) {
+        if (r.why) return;
+        var now = KNOWN[r.account];
+        var full = r.family_name + ' ' + r.given_name;
+        if (now !== undefined) { r.state = 'registered'; r.current = now; r.nameDiffers = nameKey(now) !== nameKey(full); return; }
+        if (seen[r.account]) {
+          if (nameKey(seen[r.account]) !== nameKey(full)) r.why = '同じ学籍番号が上の行にもあり、氏名が違います';
+          else r.state = 'duplicate';
+          return;
+        }
+        seen[r.account] = full;
+        r.state = 'new';
+      });
+      return out;
+    }
+
+    function bulkPreview() {
+      var rows = parseBulk(document.getElementById('bulkText').value);
+      PARSED = rows;
+      var bad = rows.filter(function (r) { return r.why; }).length;
+      var fresh = rows.filter(function (r) { return r.state === 'new'; }).length;
+      var skip = rows.filter(function (r) { return r.state === 'registered' || r.state === 'duplicate'; }).length;
+      var differs = rows.filter(function (r) { return r.nameDiffers; }).length;
+      var stateText = function (r) {
+        if (r.why) return '<td class="why">' + escapeHtml(r.why) + '</td>';
+        if (r.state === 'new') return '<td class="st">新しく登録</td>';
+        if (r.state === 'duplicate') return '<td class="st">上の行と同じ人（飛ばす）</td>';
+        return r.nameDiffers
+          ? '<td class="st warn">登録済み・名簿の名前が違う（今の名簿：' + escapeHtml(r.current) + '）</td>'
+          : '<td class="st">登録済み（飛ばす）</td>';
+      };
+      var table = rows.length
+        ? '<table class="ptable"><thead><tr><th>行</th><th>学籍番号</th><th>姓</th><th>名</th><th></th></tr></thead><tbody>' +
+          rows.map(function (r) {
+            var cls = r.why ? ' class="bad"' : (r.state === 'new' ? '' : ' class="skip"');
+            return '<tr' + cls + '><td>' + r.line + '</td><td>' + escapeHtml(r.account) + '</td>' +
+              '<td>' + escapeHtml(r.family_name) + '</td><td>' + escapeHtml(r.given_name) + '</td>' + stateText(r) + '</tr>';
+          }).join('') + '</tbody></table>'
+        : '';
+      document.getElementById('bulkPreview').innerHTML = table +
+        '<p class="hint">' + (rows.length
+          ? rows.length + ' 人を読み取りました。<b>新しく登録するのは ' + fresh + ' 人</b>' +
+            (skip ? '（登録済みなどで飛ばすのが ' + skip + ' 人）' : '') + '。'
+          : '読み取れる行がありません。見出しの行に「学籍」と「氏名」があるか確かめてください。') +
+        (differs ? ' 名前が今の名簿と違う人が ' + differs + ' 人います（書き換えません。直すときは「スタッフ名簿」のその人の詳細から）。' : '') +
+        (bad ? ' <b>赤い行を直してから、もう一度「読み取って確かめる」を押してください。</b>' : '') + '</p>';
+      var go = document.getElementById('bulkGo');
+      go.disabled = !fresh || bad > 0;
+      go.textContent = fresh ? fresh + ' 人を登録する' : '登録する';
+      setRegMsg('', '');
+    }
+
+    function registerBulk() {
+      // 登録済みの人も含めて全部送る（サーバーが学籍番号で見分けて飛ばす。この画面を開いたあとに登録された人もいるため）
+      var payload = PARSED.map(function (r) {
+        return { account: r.account, family_name: r.family_name, given_name: r.given_name, phone: r.phone };
+      });
+      send(payload, 'bulk', document.getElementById('bulkGo'));
+    }
+
+    function registerOne() {
+      var payload = [{
+        account: document.getElementById('sAccount').value.trim(),
+        family_name: document.getElementById('sFamily').value.trim(),
+        given_name: document.getElementById('sGiven').value.trim(),
+      }];
+      send(payload, 'one', document.getElementById('oneGo'));
+    }
+
+    function send(payload, mode, go) {
+      var label = go.textContent;
+      go.disabled = true;
+      go.textContent = '登録しています…';
+      var done = function (res) {
+        go.textContent = label;
+        go.disabled = false;
+        if (res && res.ok === false) {
+          // 形のおかしい行が1つでもあれば、誰も登録していない。何行目の何かを出す
+          var lineOf = function (i) { return mode === 'bulk' && PARSED[i - 1] ? PARSED[i - 1].line : i; };
+          setRegMsg('err', 'まだ誰も登録していません。次を直してください：<br>' + res.errors.map(function (e) {
+            return (mode === 'bulk' ? lineOf(e.line) + '行目 ' : '') + escapeHtml(e.account ? e.account + '：' : '') + escapeHtml(e.message);
+          }).join('<br>'));
+          return;
+        }
+        var reg = (res && res.registered) || [];
+        var skipped = (res && res.skipped) || [];
+        if (mode === 'one' && !reg.length && skipped.length) {
+          setRegMsg('err', escapeHtml('この学籍番号は、もう登録されています（' + (skipped[0].current || skipped[0].name) + 'さん）。'));
+          return;
+        }
+        var differs = skipped.filter(function (x) { return x.nameDiffers; });
+        setRegMsg(differs.length ? 'warn' : 'ok', escapeHtml(
+          (reg.length
+            ? reg.length + ' 人を登録しました（' + reg.map(function (x) { return x.name; }).join('・') + '）。本人が初めて開いたときに確認が出ます。'
+            : '新しく登録する人はいませんでした。') +
+          (skipped.length ? '　登録済みなどの ' + skipped.length + ' 人は飛ばしました。' : '') +
+          (differs.length ? '　名前が今の名簿と違う人：' + differs.map(function (x) {
+            return x.account + '（貼った名前：' + x.name + '／今の名簿：' + x.current + '）';
+          }).join('・') + '。書き換えていません。直すときは「スタッフ名簿」のその人の詳細から直してください。' : '')));
+        if (reg.length) {
+          if (mode === 'bulk') {
+            document.getElementById('bulkText').value = '';
+            document.getElementById('bulkPreview').innerHTML = '';
+            go.disabled = true;
+            go.textContent = '登録する';
+          } else {
+            ['sAccount', 'sFamily', 'sGiven'].forEach(function (id) { document.getElementById(id).value = ''; });
+          }
+        }
+        loadKnown();
+      };
+      google.script.run
+        .withSuccessHandler(done)
+        .withFailureHandler(function (e) {
+          go.disabled = false;
+          go.textContent = label;
+          setRegMsg('err', escapeHtml(e.message));
+        })
+        .registerStaff(payload);
+    }
+
+    function loadKnown() {
+      google.script.run
+        .withSuccessHandler(function (list) {
+          KNOWN = {};
+          (list || []).forEach(function (x) { KNOWN[x.account] = x.name; });
+        })
+        .withFailureHandler(function () { /* 読めなくても登録はできる（最後はサーバーが見分ける） */ })
+        .getRegisteredAccounts();
+    }
+
+    // ===== 残っている利用登録の申請（D28。D64 で新しい申請は来ない）=====
+    function renderApps(rows) {
+      APPS = (rows || []).filter(function (r) { return r.status === '申請中'; });
+      document.getElementById('apps').hidden = APPS.length === 0;
+      document.getElementById('appList').innerHTML = APPS.map(appCard).join('');
+    }
+
+    function appCard(r) {
+      var kv = function (k, v, note) {
+        var empty = !v;
+        return '<dt>' + k + '</dt><dd' + (empty ? ' class="empty"' : '') + '>' +
+          (empty ? '（未入力' + (note ? '・' + note : '') + '）' : escapeHtml(v)) + '</dd>';
+      };
+      var warn = [];
+      if (!r.slots && !r.assist_slots) warn.push('空きコマが未選択です（このままだと代行候補に出ません）');
+      return '<div class="rg"><h3>' + escapeHtml(r.name) + '</h3>' +
+        '<div class="mail">' + escapeHtml(r.email) + '</div>' +
+        '<dl class="dl">' +
+          kv('電話番号', r.phone, '職員から連絡できません') +
+          kv('申告スキル', r.skills, '空欄は未選択（どの依頼も届かない）') +
+          kv('テイクの空き', r.slots, 'テイクの代行候補に出ません') +
+          kv('介助の空き', r.assist_slots, '介助の代行候補に出ません') +
+          kv('連絡事項', r.note) +
+          kv('申請日時', r.applied_at) +
+        '</dl>' +
+        (warn.length ? '<div class="warnline">⚠️ ' + warn.map(escapeHtml).join('<br>⚠️ ') + '</div>' : '') +
+        '<div class="decide">' +
+          '<div class="row">' +
+            '<div><label>区分</label>' +
+              '<select id="role-' + escapeAttr(r.registration_id) + '">' +
+              '<option value="学生">学生（既定）</option>' +
+              '<option value="職員">職員</option></select></div>' +
+            '<div><label>対応できる業務</label><div class="checks">' +
+              skillBox(r, 'テイク') + skillBox(r, '介助') +
+            '</div></div>' +
+          '</div>' +
+          '<div class="ops">' +
+            '<button class="btn primary sm" onclick="approve(\'' + escapeAttr(r.registration_id) + '\',this)">承認して名簿に追加</button>' +
+            '<button class="btn danger sm" onclick="reject(\'' + escapeAttr(r.registration_id) + '\',this)">却下</button>' +
+          '</div>' +
+        '</div></div>';
+    }
+
+    function skillBox(r, name) {
+      var on = String(r.skills || '').indexOf(name) !== -1;
+      return '<label><input type="checkbox" data-skill-of="' + escapeAttr(r.registration_id) + '"' +
+        ' value="' + escapeAttr(name) + '"' + (on ? ' checked' : '') + '>' + escapeHtml(name) + '</label>';
+    }
+
+    function pickedAppSkills(id) {
+      var out = [];
+      document.querySelectorAll('input[data-skill-of="' + id + '"]').forEach(function (b) {
+        if (b.checked) out.push(b.value);
+      });
+      return out.join(',');
+    }
+
+    function approve(id, btn) {
+      var role = document.getElementById('role-' + id).value;
+      var skills = pickedAppSkills(id);
+      askConfirm({
+        title: 'この申請を承認しますか？',
+        message: '区分: ' + role + '\n対応できる業務: ' + (skills || '（空欄＝未選択。どの依頼も届きません）') +
+          '\n\n名簿（staffs・contacts）に行が作られ、本人が全画面を使えるようになります。',
+        ok: '承認する',
+      }, function (yes) {
+        if (!yes) return;
+        disableApps(btn);
+        google.script.run
+          .withSuccessHandler(function (res) {
+            showNotice({ title: '承認しました', message: '承認しました（スタッフID: ' + res.staff_id + '）。' });
+            loadApps();
+            loadKnown();
+          })
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadApps(); })
+          .approveRegistration(id, { role: role, skills: skills });
+      });
+    }
+
+    function reject(id, btn) {
+      askText({
+        title: 'この申請を却下しますか？',
+        message: '却下の理由を入力してください（本人の申請画面に表示されます）。',
+        placeholder: '例：在籍が確認できません',
+        ok: '却下する',
+        danger: true,
+      }, function (reason) {
+        if (reason === null) return;
+        disableApps(btn);
+        google.script.run
+          .withSuccessHandler(loadApps)
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadApps(); })
+          .rejectRegistration(id, reason);
+      });
+    }
+
+    function disableApps(btn) {
+      document.querySelectorAll('#appList button').forEach(function (b) { b.disabled = true; });
+      if (btn) btn.textContent = '処理中…';
+    }
+
+    function loadApps() {
+      google.script.run
+        .withSuccessHandler(renderApps)
+        .withFailureHandler(function () { /* 申請のシートが無い（移行前）などは出さない */ })
+        .getRegistrations();
+    }
+
+    // ===== 学生への公開（D56）=====
+    function renderAccess(res) {
+      var box = document.getElementById('access');
+      var open = !!(res && res.open);
+      box.hidden = false;
+      box.className = 'card access ' + (open ? 'open' : 'closed');
+      box.innerHTML = open
+        ? '<div class="now"><b>学生への公開：公開中</b><p class="hint">学生は全部の画面を使えます。</p></div>' +
+          '<button class="btn sm" onclick="setAccess(false,this)">準備中にする</button>'
+        : '<div class="now"><b>学生への公開：準備中</b><p class="hint">学生はマイページだけ使えます。ほかの画面は「準備中です」と出ます。' +
+          '職員はいつも通りです。シフトを入れ終えたら公開してください。</p></div>' +
+          '<button class="btn primary sm" onclick="setAccess(true,this)">公開する</button>';
+    }
+
+    function setAccess(open, btn) {
+      var msg = open
+        ? '学生がシフト確認・欠勤連絡・欠員一覧・代行への回答を使えるようになります。\n（学生への通知は送りません）'
+        : '学生はマイページしか使えなくなります（欠勤連絡や代行への回答もできなくなります）。';
+      askConfirm({
+        title: open ? '学生に公開しますか？' : '「準備中」にしますか？',
+        message: msg,
+        ok: open ? '公開する' : '準備中にする',
+      }, function (yes) {
+        if (!yes) return;
+        btn.disabled = true;
+        btn.textContent = '処理中…';
+        google.script.run
+          .withSuccessHandler(renderAccess)
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadAccess(); })
+          .setStudentAccess(open);
+      });
+    }
+
+    function loadAccess() {
+      google.script.run
+        .withSuccessHandler(renderAccess)
+        .withFailureHandler(function () { /* 読めなくても登録はできる */ })
+        .getStudentAccess();
+    }
+
+    loadAccess();
+    loadKnown();
+    loadApps();
+  </script>
+</body>
+</html>

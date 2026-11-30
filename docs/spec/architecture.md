@@ -23,8 +23,8 @@
 | 欠員一覧 | `vacancies` | 全体 | 今日以降の未決着の欠員。学生はここから自分で代行に入れる（先着・D50）。職員は確認のみ |
 | シフト入力 | `input` | 職員 | 時間割（コマ）の登録・修正 |
 | 欠員補充管理 | `manage` | 職員 | 回答状況の確認・代行確定・決着 |
-| スタッフ名簿 | `roster` | 職員 | 登録済みスタッフが**使える状態か**の確認（D30）。**職員がスタッフを登録し、氏名・電話・学籍番号を直す**（D64・D65） |
-| 利用登録の承認 | `approvals` | 職員 | すでに出ていた申請の承認／却下（D28）。新しい申請は来ない（D64）。学生への公開のスイッチ（D56） |
+| スタッフ名簿 | `roster` | 職員 | 登録済みスタッフが**使える状態か**の確認（D30）。職員が氏名・電話・学籍番号を直す（D64・D65） |
+| スタッフの登録 | `staffreg` | 職員 | **支援室の名簿（Excel）を貼ってスタッフを登録する**（登録済みの人は学籍番号で飛ばす・D65）。1人ずつも。学生への公開のスイッチ（D56）。残っている昔の申請の承認／却下（D28）。以前の「利用登録の承認」（`approvals`）を 2026-11-30 に切り替えた |
 | 学期設定 | `terms` | 職員 | 年度ごとの学期の開始日・終了日（D19） |
 | 代行依頼への回答 | `respond` | 学生スタッフ | 承諾／辞退（通知のリンクから開く） |
 | マイページ | `mypage` | 全体 | 本人が連絡先・対応できる業務・空きコマを直す（D28/D31/D32） |
@@ -53,7 +53,7 @@ flowchart LR
   Vl["欠員一覧・シフト確認<br/>（自分から代行に入る）"] -->|書き込み| Sheets
   Mg["欠員補充管理"] -->|書き込み| Sheets
   My["マイページ"] -->|書き込み| Sheets
-  Ap["利用登録の承認"] -->|書き込み| Sheets
+  Ap["スタッフの登録"] -->|書き込み| Sheets
   Tm["学期設定"] -->|書き込み| Sheets
   Sheets -->|読み込み| Home["シフト確認"]
   Sheets -->|読み込み| Ro["スタッフ名簿"]
@@ -199,10 +199,10 @@ flowchart LR
 
 名簿に無いアカウントは `signup` へ回される（**未登録でも開ける唯一の画面**）。2026-11-21 から、ここは
 **支援室へ連絡するよう案内するだけ**で、申請は受け付けない（申請の関数 `submitRegistration` は消した・D64）。
-すでに出ていた申請は `approvals` で承認・却下できる。承認するまで `staffs` / `contacts` には一切書かない（D28）。
+すでに出ていた申請は「スタッフの登録」の画面（`staffreg`）の下で承認・却下できる（残っているあいだだけ出る）。承認するまで `staffs` / `contacts` には一切書かない（D28）。
 `role` は承認時に職員が決める。承認した人は確認済み（本人が自分のアカウントで申請したため）。
 
-承認画面の上には**学生への公開**のスイッチがある（D56）。「準備中」のあいだ、学生はマイページだけを使え、
+「スタッフの登録」の画面の上には**学生への公開**のスイッチがある（D56）。「準備中」のあいだ、学生はマイページだけを使え、
 ほかの画面は `closed.html` になる。導入期に、全員の登録とシフトの入力が済むまで学生に見せないため。
 
 ---
@@ -219,9 +219,9 @@ flowchart LR
 | 欠勤連絡 | メインDB（courses・periods・**staffs**）／**連絡先DB（webhook_url・通知用）** | メインDB（vacancies） |
 | 代行依頼への回答 | メインDB（vacancies・courses・responses・**staffs**）／**連絡先DB（webhook_url・通知用）** | メインDB（responses・vacancies） |
 | 欠員補充管理 | メインDB（vacancies・responses・courses・staffs）／連絡先DB（phone・webhook_url） | メインDB（vacancies） |
-| スタッフ名簿 | メインDB（staffs・courses）／連絡先DB（contacts・registrations） | メインDB（staffs）／連絡先DB（contacts）※登録・修正のとき（D64） |
+| スタッフ名簿 | メインDB（staffs・courses）／連絡先DB（contacts・registrations） | メインDB（staffs）／連絡先DB（contacts）※直すとき（D64） |
 | マイページ | メインDB（staffs・periods・**courses**）／連絡先DB（contacts） | メインDB（staffs）／連絡先DB（contacts） |
-| 利用登録の承認 | 連絡先DB（registrations） | メインDB（staffs）／連絡先DB（contacts・registrations） |
+| スタッフの登録 | 連絡先DB（contacts の学籍番号と氏名・registrations） | メインDB（staffs）／連絡先DB（contacts・registrations） |
 | 学期設定 | メインDB（terms・courses） | メインDB（terms） |
 | 時間トリガー（10分ごと） | メインDB（vacancies・courses・periods・staffs）／**連絡先DB（webhook_url・通知用）** | メインDB（vacancies） |
 
@@ -494,7 +494,7 @@ Chat API（Bot構築・GCP設定）は不要。
 
 > **職員がスタッフごとにスペースを作る運用ではない**（初期の設計メモにはそう書いてあった）。
 > スペースの所有者が本人でないと、本人が入れ替わるたび職員の作業が増える。
-> いまは `staffs` / `contacts` に行を作るのは承認画面だけ、Webhook を入れるのは本人だけ、
+> いまは `staffs` / `contacts` に行を作るのは「スタッフの登録」の画面だけ（名簿の Excel・1人ずつ・残っている申請の承認）、Webhook を入れるのは本人だけ、
 > という経路に揃えてある（D28）。
 
 **未登録は静かな未達になる。** `webhook_url` が空の候補者は通知がスキップされるが、
@@ -565,7 +565,7 @@ Web App のURLは1本のみ（`/exec`）。`page` パラメータで `doGet` 内
 | `?page=input` | シフト入力 | 職員のみ |
 | `?page=manage` | 欠員補充管理 | 職員のみ |
 | `?page=roster` | スタッフ名簿 | 職員のみ |
-| `?page=approvals` | 利用登録の承認 | 職員のみ |
+| `?page=staffreg` | スタッフの登録 | 職員のみ |
 | `?page=terms` | 学期設定 | 職員のみ |
 | `?page=respond&vacancy=<ID>` | 代行依頼への回答 | 全体（回答者は Session で特定） |
 | `?page=mypage` | マイページ | 全体（右上のユーザー名から） |

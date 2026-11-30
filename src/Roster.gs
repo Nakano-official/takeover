@@ -221,7 +221,7 @@ function rosterSummary_(rows) {
   };
 }
 
-/** 未処理の利用登録申請の件数（承認画面への導線に出す）。registrations が無くても落とさない */
+/** 未処理の利用登録申請の件数（「スタッフの登録」の画面への導線に出す）。registrations が無くても落とさない */
 function rosterPendingCount_() {
   try {
     return readRows_(SHEET.REGISTRATIONS).filter(function (r) {

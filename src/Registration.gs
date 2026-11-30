@@ -10,7 +10,7 @@
  *
  * ■ 流れ
  *   未登録アカウントで開く → 申請画面（signup）→ registrations に「申請中」で溜まる
- *   → 職員が承認画面（approvals）で内容を見て承認 → staffs と contacts に行ができる
+ *   → 職員が「スタッフの登録」の画面（staffreg・残っている申請）で内容を見て承認 → staffs と contacts に行ができる
  *   → 以後は通常の画面が使える
  *
  * ■ 押さえている点

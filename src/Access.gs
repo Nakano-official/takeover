@@ -43,7 +43,7 @@ function getOpenUser_() {
   return user;
 }
 
-/** 職員の画面（利用登録の承認）が、いまの公開の状態を読む */
+/** 職員の画面（スタッフの登録）が、いまの公開の状態を読む */
 function getStudentAccess() {
   requireStaff_();
   return { open: !isClosedForStudents_() };

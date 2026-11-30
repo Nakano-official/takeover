@@ -45,7 +45,7 @@ const PERSONAS = {
   },
   staff: {
     label: '職員（支援室 職員）', viewer: 'staff',
-    pages: ['home', 'input', 'manage', 'vacancies', 'roster', 'approvals', 'terms', 'respond', 'mypage'],
+    pages: ['home', 'input', 'manage', 'vacancies', 'roster', 'staffreg', 'terms', 'respond', 'mypage'],
   },
   newcomer: {
     label: 'まだ登録していない人', viewer: 'newcomer',
@@ -77,7 +77,7 @@ const INDEX = [
     ['staff', 'input', '', 'シフト入力'],
     ['staff', 'vacancies', '', '欠員一覧（学生から見えている状態）'],
     ['staff', 'roster', '', 'スタッフ名簿'],
-    ['staff', 'approvals', '', '利用登録の承認（承認待ち1件）'],
+    ['staff', 'staffreg', '', 'スタッフの登録（名簿を貼って登録・残っている申請1件）'],
     ['staff', 'terms', '', '学期設定'],
   ]],
   ['そのほか', [

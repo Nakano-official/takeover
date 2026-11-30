@@ -106,6 +106,7 @@ function precompute(pages, params, opts) {
   });
   tryPut('getStaffRoster', function () { return G.getStaffRoster(); });
   tryPut('getRegistrations', function () { return G.getRegistrations(); });
+  tryPut('getRegisteredAccounts', function () { return G.getRegisteredAccounts(); });
   tryPut('getStudentAccess', function () { return G.getStudentAccess(); });
   // スイッチを押した後の返事（書き込みはしない。押せば表示が切り替わるのを見るため）
   out['setStudentAccess|true'] = { open: true };
@@ -226,7 +227,7 @@ const SHOTS = {
   'student-mypage': ['student', 'mypage', {}],
   'newcomer-signup': ['newcomer', 'signup', {}],
   'staff-roster': ['staff', 'roster', {}],
-  'staff-approvals': ['staff', 'approvals', { closed: true }],   // 準備中のスイッチも写す（D56）
+  'staff-staffreg': ['staff', 'staffreg', { closed: true }],     // 準備中のスイッチと、残っている申請も写す（D56・D65）
   'student-closed': ['student', 'closed', { closed: true }],       // 準備中に学生が開いたとき
   'fresh-confirm': ['fresh', 'confirm', {}],                        // 職員が登録した人が初めて開いたとき（D64）
   'staff-terms': ['staff', 'terms', {}],

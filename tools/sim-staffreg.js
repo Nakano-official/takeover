@@ -275,12 +275,10 @@ setup(); h.setUser({ staff_id: 'S1', name: '既存 学生', role: '学生', emai
 G.updateMyProfile({ phone: '080-9999-9999', webhook_url: HOOK, skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } });
 h.check(contactOf('Y240001').phone === '080-9999-9999', '★マイページから電話番号を直せる（支援室の名簿に電話番号は無いので）');
 
-h.section('12) 名簿の画面：支援室の Excel を貼って読む');
-const page = loadPage('roster', { include: ['shared-contact'], globals: {
-  viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {},
-} });
+h.section('12) 「スタッフの登録」の画面：支援室の Excel を貼って読む（D65・2026-11-30 に名簿の画面から移した）');
+const page = loadPage('staffreg');
 const parse = (t) => page.ctx.parseBulk(t);
-page.ctx.DATA = { rows: [] };
+page.ctx.KNOWN = {};
 let p = parse('学部\t学籍\t氏名\t備考\n理工学部\tY250001\t新人　太郎\t\n文学部\ty250002\t新人 次郎\t2回生から\n\n');
 h.check(p.length === 2 && p[0].account === 'Y250001' && p[0].family_name === '新人' && p[0].given_name === '太郎' && p[0].line === 2 && !p[0].why,
   '★見出しの行で「学籍」「氏名」の列を見つけ、全角スペースの氏名を姓と名に分ける（何行目かも覚える）');
@@ -299,44 +297,63 @@ h.check(/学籍番号が見つかりません/.test(p[0].why) && !p[1].why, '読
 p = parse('学籍\t氏名\nABC\t新人　太郎\nY250003\t新人三郎\n\t新人　四郎');
 h.check(/学籍番号の形/.test(p[0].why) && /姓と名/.test(p[1].why) && /学籍番号がありません/.test(p[2].why),
   '直すところのある行を見分ける（学籍番号の形・姓と名が分けられない・学籍番号が無い）');
-// 登録済みの人に印を付ける（いま表示している名簿で）
-page.ctx.DATA = { rows: [{ staff_id: 'S1', account: 'Y240001', name: '既存 学生' }, { staff_id: 'S2', account: 'Y240002', name: '既存 花子' }] };
+// 登録済みの人に印を付ける（getRegisteredAccounts で読んだ学籍番号と氏名で）
+page.ctx.KNOWN = { Y240001: '既存 学生', Y240002: '既存 花子' };
 p = parse('学籍\t氏名\nY240001\t既存　学生\nY240002\t既存　桃子\nY250001\t新人　太郎\nY250001\t新人　太郎\nY250009\t新人　五郎\nY250009\t別人　六郎');
 h.check(p[0].state === 'registered' && !p[0].nameDiffers, '★登録済みの人に印を付ける');
 h.check(p[1].state === 'registered' && p[1].nameDiffers && p[1].current === '既存 花子', '★登録済みで名前が違えば、今の名簿の名前と並べる');
 h.check(p[2].state === 'new' && p[3].state === 'duplicate', '新しい人と、同じ貼り付けの中の2回目');
 h.check(/氏名が違います/.test(p[5].why), '同じ学籍番号で氏名が違えば直してもらう');
-// 窓：読み取ったあと、登録を押すと registerStaff に読み取った内容を送る
-page.ctx.openStaffDialog('bulk');
+// 読み取ったあと、登録を押すと registerStaff に読み取った内容を送る
 page.el('bulkText').value = '学籍\t氏名\nY240001\t既存　学生\nY250001\t新人　太郎\nY250002\t新人　次郎';
 page.ctx.bulkPreview();
-h.check(page.el('staffDialogGo').disabled === false && page.el('staffDialogGo').textContent === '2 人を登録する',
+h.check(page.el('bulkGo').disabled === false && page.el('bulkGo').textContent === '2 人を登録する',
   '★新しい人の人数をボタンに出す（登録済みは数えない）');
 h.check(/新しく登録するのは 2 人/.test(page.el('bulkPreview').innerHTML) && /登録済み（飛ばす）/.test(page.el('bulkPreview').innerHTML),
   '読み取りの結果に、登録済みで飛ばす人を出す');
-page.ctx.staffDialogGo();
+page.ctx.registerBulk();
 const call = page.calls.filter((c) => c.name === 'registerStaff')[0];
 h.check(call && call.args[0].length === 3 && call.args[0][2].given_name === '次郎' && call.args[0][0].account === 'Y240001',
   '★登録済みの人も含めて送る（最後はサーバーが学籍番号で見分ける）');
 page.reply(page.calls.indexOf(call), { ok: true, registered: [{ line: 2, name: '新人 太郎' }, { line: 3, name: '新人 次郎' }],
   skipped: [{ line: 1, account: 'Y240001', name: '既存 学生', current: '既存 学生', nameDiffers: false, reason: 'registered' }] });
-h.check(/2 人を登録しました/.test(page.el('rosterMsg').innerHTML) && /1 人は飛ばしました/.test(page.el('rosterMsg').innerHTML),
+h.check(/2 人を登録しました/.test(page.el('regMsg').innerHTML) && /1 人は飛ばしました/.test(page.el('regMsg').innerHTML),
   '登録した人数と、飛ばした人数を出す');
-page.ctx.openStaffDialog('bulk');
+h.check(page.calls.some((c) => c.name === 'getRegisteredAccounts' && page.calls.indexOf(c) > page.calls.indexOf(call)),
+  '登録したあと、登録済みの学籍番号を読み直す（続けて貼っても印が合う）');
 page.el('bulkText').value = '学籍\t氏名\nY240001\t既存　学生';
 page.ctx.bulkPreview();
-h.check(page.el('staffDialogGo').disabled === true, '新しい人がいなければ登録を押せない');
+h.check(page.el('bulkGo').disabled === true, '新しい人がいなければ登録を押せない');
 page.el('bulkText').value = '学籍\t氏名\nABC\t新人　太郎\nY250001\t新人　太郎';
 page.ctx.bulkPreview();
-h.check(page.el('staffDialogGo').disabled === true, '直すところがあれば登録を押せない');
+h.check(page.el('bulkGo').disabled === true, '直すところがあれば登録を押せない');
+// 1人ずつ：学籍番号と氏名だけを送る（電話・業務は本人が入れる・D65）
+page.ctx.showTab('one');
+page.el('sAccount').value = 'y250005'; page.el('sFamily').value = '新人'; page.el('sGiven').value = '五郎';
+page.ctx.registerOne();
+const one = page.calls.filter((c) => c.name === 'registerStaff').pop();
+h.check(one && one.args[0].length === 1 && one.args[0][0].account === 'y250005' && one.args[0][0].given_name === '五郎' &&
+  !('phone' in one.args[0][0]) && !('skills' in one.args[0][0]), '1人ずつ：学籍番号と氏名だけを送る（電話・業務は本人が入れる）');
+// サーバー：登録済みの学籍番号と氏名を返す（職員だけ）
+setup(); asStaff();
+const known = G.getRegisteredAccounts();
+h.check(known.some((x) => x.account === 'Y240001' && x.name === '既存 学生') && known.some((x) => x.account === 'SHIENSHITSU'),
+  'getRegisteredAccounts：登録済みの学籍番号と氏名を返す');
+h.setUser({ staff_id: 'S1', name: '既存 学生', role: '学生', email: 'y240001@mail.ryukoku.ac.jp' });
+h.check(/職員/.test(errOf(() => G.getRegisteredAccounts())), '★学生は名簿の学籍番号を読めない');
+// 名簿の画面：直す窓だけ残す（登録は「スタッフの登録」の画面へ移した）
+const page2 = loadPage('roster', { include: ['shared-contact'], globals: {
+  viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {},
+} });
+h.check(typeof page2.ctx.parseBulk === 'undefined', '名簿の画面には、貼って登録する部品を残さない（1か所にする）');
 // 職員の行を直す窓では、学籍番号を変えられない
-page.ctx.DATA = { rows: [{ staff_id: 'T1', account: 'SHIENSHITSU', name: '職員 花子', isStudent: false, phone: '' },
+page2.ctx.DATA = { rows: [{ staff_id: 'T1', account: 'SHIENSHITSU', name: '職員 花子', isStudent: false, phone: '' },
   { staff_id: 'S1', account: 'Y240001', name: '既存 学生', isStudent: true, phone: '' }] };
-page.ctx.openStaffDialog('edit', 'T1');
-h.check(/readonly/.test(page.el('staffDialogBody').innerHTML) && /変えられません/.test(page.el('staffDialogBody').innerHTML),
+page2.ctx.openStaffDialog('edit', 'T1');
+h.check(/readonly/.test(page2.el('staffDialogBody').innerHTML) && /変えられません/.test(page2.el('staffDialogBody').innerHTML),
   '★職員の行を直す窓では、学籍番号の欄を変えられない');
-page.ctx.openStaffDialog('edit', 'S1');
-h.check(!/readonly/.test(page.el('staffDialogBody').innerHTML), '学生スタッフの行は学籍番号を直せる');
+page2.ctx.openStaffDialog('edit', 'S1');
+h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタッフの行は学籍番号を直せる');
 
 h.section('13) 確認の「はい」のあと、その場で業務と空きコマを登録する');
 setup(); asStaff();

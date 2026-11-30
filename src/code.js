@@ -31,14 +31,15 @@ const PAGES = {
   // 編集できる項目はサーバー側（Profile.gs）で固定してあり、画面からは増やせない。
   mypage:  { file: 'mypage',  title: 'マイページ',         staffOnly: false },
   // 登録済みスタッフの一覧（職員限定）。連絡先を含むので staffOnly。
-  // 2026-11-21 から、職員がここで学生を登録し、氏名・電話・メールを直す（D64・StaffAdmin.gs）。
-  // 空きコマ・通知先は今まで通り本人がマイページで直す。
+  // 職員がここで氏名・電話・学籍番号を直す（D64・D65・StaffAdmin.gs）。登録は「スタッフの登録」の画面で行う。
+  // 空きコマ・業務は本人がマイページで直す。
   roster:  { file: 'roster',  title: 'スタッフ名簿',       staffOnly: true  },
   // 名簿（contacts）に無いアカウントで開いたときの案内。**名簿に無くても開ける唯一の画面**。
   // doGet が未登録者をここへ回す。以前は利用登録の申請画面だったが、職員が登録する形にしたので案内だけ（D64）。
   signup:  { file: 'signup',  title: '登録がありません',   staffOnly: false, noHelp: true },
-  // 申請の承認（D28）。2026-11-21 から新しい申請は来ない（D64）。すでに出ていた申請の片付けと、学生への公開のスイッチ（D56）。
-  approvals: { file: 'approvals', title: '利用登録の承認', staffOnly: true },
+  // スタッフの登録（D65・2026-11-30）。支援室の名簿（Excel）を貼って登録する画面。以前の「利用登録の承認」（D28）を切り替えた。
+  // 学生への公開のスイッチ（D56）と、残っている昔の申請の承認・却下もここ。
+  staffreg: { file: 'staffreg', title: 'スタッフの登録', staffOnly: true },
   // M5Stack への USB 中継用（別担当）。職員がログイン済みのPCでこの画面を開いたままにし、
   // PC側の中継プログラムが window.readShiftUsbSummary() を読んで USB で端末へ送る。
   // ナビには出さない（人が操作する画面ではなく、中継が開きっぱなしにする画面のため）。
@@ -58,7 +59,7 @@ const HELP_TOPICS = {
   staff:      { file: 'help-staff',      title: '職員の操作', staffOnly: true },
   cancel:     { file: 'help-cancel',     title: '休講を登録する', staffOnly: true },
   roster:     { file: 'help-roster',     title: 'スタッフ名簿の見方', staffOnly: true },
-  approvals:  { file: 'help-approvals',  title: '申請を承認する', staffOnly: true },
+  staffreg:   { file: 'help-staffreg',   title: 'スタッフを登録する', staffOnly: true },
   terms:      { file: 'help-terms',      title: '学期を設定する', staffOnly: true },
 };
 
@@ -75,7 +76,7 @@ const CONFIRM_PAGE = { file: 'confirm', title: 'はじめに', staffOnly: false,
 // respond は通知リンクから ?vacancy= 付きで開く画面なので、ナビには出さない。
 // ここに足せば全画面のナビに一斉に反映される（staffOnly は PAGES 側で自動判定）。
 // マイページはここに入れない。ヘッダー右上のユーザーアイコンから入る（renderChrome_）。
-const NAV_PAGES = ['home', 'absence', 'vacancies', 'input', 'manage', 'roster', 'approvals', 'terms'];
+const NAV_PAGES = ['home', 'absence', 'vacancies', 'input', 'manage', 'roster', 'staffreg', 'terms'];
 
 const DEFAULT_PAGE = 'home';
 // ROLE_STAFF（'職員'）はドメイン定数なので Constants.gs にある（関数内から参照すること）。

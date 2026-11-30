@@ -58,7 +58,7 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 | `CALENDAR_ID` | 実際の共有カレンダーのID |
 | `CHAT_WEBHOOK_URL` | 職員スペースの Incoming Webhook URL（→ 3章） |
 | `DEVICE_TOKEN` | M5Stack 端末を使う場合のみ（任意） |
-| `STUDENT_ACCESS` | 入れない。職員が「利用登録の承認」画面のスイッチで切り替える（`closed`＝準備中・D56） |
+| `STUDENT_ACCESS` | 入れない。職員が「スタッフの登録」画面のスイッチで切り替える（`closed`＝準備中・D56） |
 | `APP_URL` | 入れない。公開用の `/exec` の URL で、`/exec` で画面が開かれると自動で入る。Chat に入れるリンク（承認・代行依頼）はこれを使う。デプロイを作り直して URL が変わっても、新しい `/exec` を開けば入れ替わる |
 
 ### 1.3 連絡先DBを「職員のみ」に共有
@@ -95,7 +95,7 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 | スキル（テイク／介助）・空きコマ | **本人** | マイページ（`?page=mypage`）。テイクと介助で別々に登録 |
 | 時間割（`courses`） | 職員 | シフト入力（`?page=input`） |
 
-- **`staffs` / `contacts` に行を作るのは承認画面だけ**。ここを増やさない。
+- **`staffs` / `contacts` に行を作るのは「スタッフの登録」の画面だけ**（名簿の Excel・1人ずつ・残っている申請の承認）。ここを増やさない。
 - 本人が直せる項目は `Profile.gs` でサーバー側に固定してある。画面からは増やせない。
 - Webhook の作り方は**画面の中にある**（マイページと申請画面の「詳細はこちら」）。
   紙の案内を配る必要はない（[D46](../spec/decisions.md)）。

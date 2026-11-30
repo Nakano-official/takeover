@@ -138,19 +138,21 @@ const SHOTS = [
     marks: [{ sel: '#summary', n: 1 }, { sel: '.controls', n: 2 }] },
   { id: 'roster-2', page: 'staff-roster', device: 'pc',
     clip: ['#groups'], marks: [] },
-  // 職員がスタッフを登録する（D64）
-  { id: 'roster-3', page: 'staff-roster', device: 'pc',
-    clip: ['.card:has(.regbar)'],
-    marks: [{ sel: '.regbar .btn.primary', n: 1 }, { sel: '.regbar .btn:not(.primary)', n: 2 }] },
-  { id: 'approvals-1', page: 'staff-approvals', device: 'pc',
-    clip: ['.rg.pending'],
-    marks: [
-      { sel: '[id^="role-"]', n: 1 }, { sel: '.rg.pending .checks', n: 2 },
-      { sel: '.ops .btn.primary', n: 3 }, { sel: '.ops .btn.danger', n: 4 },
-    ] },
-  { id: 'approvals-2', page: 'staff-approvals', device: 'pc',
+  // スタッフの登録（D64・D65）。名簿を貼って読み取ったところ
+  { id: 'staffreg-1', page: 'staff-staffreg', device: 'pc',
+    steps: [{ fill: ['#bulkText', '学部\t学籍\t氏名\t備考\n理工学部\tY250101\t山田　太郎\t\n文学部\tY259901\t架空　一郎\t\n経済学部\tY259902\t架空　二郎\t2回生'] },
+      { click: 'button:has-text("読み取って確かめる")' }],
+    clip: ['#reg'],
+    marks: [{ sel: '#bulkText', n: 1 }, { sel: 'button:has-text("読み取って確かめる")', n: 2 }, { sel: '#bulkGo', n: 3 }] },
+  { id: 'staffreg-2', page: 'staff-staffreg', device: 'pc',
     clip: ['#access'],
     marks: [{ sel: '#access .now b', n: 1 }, { sel: '#access .btn', n: 2 }] },
+  { id: 'staffreg-3', page: 'staff-staffreg', device: 'pc',
+    clip: ['#apps .rg'],
+    marks: [
+      { sel: '[id^="role-"]', n: 1 }, { sel: '#apps .checks', n: 2 },
+      { sel: '#apps .ops .btn.primary', n: 3 }, { sel: '#apps .ops .btn.danger', n: 4 },
+    ] },
   // ── 休講（PC・職員・D60）──
   { id: 'cancel-1', page: 'staff-home', device: 'pc',
     steps: [{ click: card('C40') }],
@@ -290,6 +292,7 @@ async function shoot(browser, shot) {
   await page.waitForTimeout(400);
   for (const step of shot.steps || []) {
     if (step.click) await page.locator(visible(step.click)).first().click();
+    if (step.fill) await page.locator(step.fill[0]).first().fill(step.fill[1]);   // 入力欄に書く（名簿を貼る・D65）
     if (step.run) await page.evaluate(step.run);
     await page.waitForTimeout(step.wait || 350);
   }
