@@ -73,7 +73,8 @@ h.check(newStaff.available_slots === '月1,火2', 'テイクの空きコマが�
 h.check(newStaff.assist_slots === '水3', '介助の空きコマも引き継がれる（テイクの値を写さない）');
 h.check(!!newStaff.slots_updated_at, '本人の申告なので更新日時も入る（D28）');
 h.check(newStaff.personal_code === '', '個人コードは空（職員が後から入れる）');
-h.check(newContact.phone === '090-3333-3333' && newContact.webhook_url === OK_HOOK, '連絡先が入る');
+h.check(newContact.phone === '090-3333-3333', '電話番号が入る');
+h.check(newContact.webhook_url === '', '★申請の Webhook は連絡先DBへ写さない（学生への通知は DM・D65・PR #59 のレビュー）');
 h.check(!!String(newContact.confirmed_at || '').trim(), '★承認した人は本人の確認済み（自分のアカウントで申請したので・D64）');
 h.check(reg().status === '承認済' && reg().staff_id === res.staff_id, '申請に結果が記録される');
 h.check(reg().decided_by === 'S001', '誰が承認したかが残る');

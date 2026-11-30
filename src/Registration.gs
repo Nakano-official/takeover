@@ -136,7 +136,7 @@ function approveRegistration(registrationId, opts) {
         name: name,
         account: account,
         phone: phone,
-        webhook_url: String(reg.webhook_url || '').trim(),
+        webhook_url: '',   // 申請の Webhook は写さない（学生への通知は DM・D65）
         // 申請は本人が自分のアカウントでログインして出したものなので、メールアドレスは本人のもの。確認済みにする（D64）
         confirmed_at: nowString_(),
       });

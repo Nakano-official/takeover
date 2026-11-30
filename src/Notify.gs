@@ -271,14 +271,38 @@ function sendDms_(targets, opts) {
  * @param {Object} result   sendDms_ の戻り
  * @param {Object} nameById staff_id → 氏名
  */
+const DM_FAILURE_MAX_LINES = 20;    // 添える人数の上限（残りは人数だけ書く）
+const DM_FAILURE_REASON_MAX = 60;   // 理由は短く切る（権限の失敗などで長い文が全員ぶん並ばないように）
+
 function dmFailureText_(result, nameById) {
-  const lines = Object.keys(result || {}).filter(function (k) { return !result[k].sent; }).map(function (k) {
+  const failed = Object.keys(result || {}).filter(function (k) { return !result[k].sent; });
+  if (!failed.length) return '';
+  // Chat のメッセージには長さの上限がある（約32,000バイト）。全員が一斉に失敗しても、欠員の知らせそのものが
+  // 拒否されないよう、人数と理由の長さに上限を置く（PR #59 のレビュー）
+  const lines = failed.slice(0, DM_FAILURE_MAX_LINES).map(function (k) {
     const r = result[k];
-    return '・' + (nameById[k] || k) + '（電話: ' + (r.phone || '未登録') + '）… ' + r.reason;
+    const why = String(r.reason || '');
+    return '・' + (nameById[k] || k) + '（電話: ' + (r.phone || '未登録') + '）… ' +
+      (why.length > DM_FAILURE_REASON_MAX ? why.slice(0, DM_FAILURE_REASON_MAX) + '…' : why);
   });
-  return lines.length
-    ? '\n\n⚠️ *DM が届かなかった人*（電話などで直接連絡してください）\n' + lines.join('\n')
-    : '';
+  if (failed.length > DM_FAILURE_MAX_LINES) {
+    lines.push('ほか ' + (failed.length - DM_FAILURE_MAX_LINES) + ' 人（欠員補充管理の候補の一覧で確かめてください）');
+  }
+  return '\n\n⚠️ *DM が届かなかった人 ' + failed.length + ' 人*（電話などで直接連絡してください）\n' + lines.join('\n');
+}
+
+/**
+ * 通知の結果から vacancies.notify_status の値を決める（完了／一部未達／失敗）。
+ * @param {boolean} staffOk  職員スペースに届いたか
+ * @param {Array<{sent:boolean}>} people  DM を送ろうとした相手
+ * @param {Array<string>} errors
+ */
+function notifyStatusOf_(staffOk, people, errors) {
+  const sentCount = people.filter(function (c) { return c.sent; }).length;
+  if (!staffOk && sentCount === 0) return NOTIFY_STATUS.FAILED;
+  // 職員 or 一部の人には届いたが、未達（DM が送れなかった人など）が残る
+  if (errors.length > 0 || sentCount < people.length) return NOTIFY_STATUS.PARTIAL;
+  return NOTIFY_STATUS.DONE;
 }
 
 /**
@@ -472,16 +496,7 @@ function notifyNewVacancy_(vacancyId, reopened) {
   }
 
   // 3. 通知ステータスを記録
-  const sentCount = result.candidates.filter(function (c) { return c.sent; }).length;
-  var status;
-  if (!result.staff && sentCount === 0) {
-    status = NOTIFY_STATUS.FAILED;
-  } else if (result.errors.length > 0 || sentCount < result.candidates.length) {
-    // 職員 or 一部候補には届いたが、未達（DM が送れなかった人など）が残る
-    status = NOTIFY_STATUS.PARTIAL;
-  } else {
-    status = NOTIFY_STATUS.DONE;
-  }
+  const status = notifyStatusOf_(result.staff, result.candidates, result.errors);
   try {
     updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: status });
   } catch (e) {
@@ -763,10 +778,13 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
     result.errors.push('職員スペース: ' + e.message);
   }
 
+  // 3. 通知ステータスを、実際に送った結果で決める（PR #59 のレビュー。欠員補充管理の「一部未達」の目安になる）
+  const status = notifyStatusOf_(result.staff, result.others, result.errors);
   try {
-    updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: NOTIFY_STATUS.DONE });
+    updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: status });
   } catch (e) {
     result.errors.push('ステータス更新: ' + e.message);
   }
+  result.notify_status = status;
   return result;
 }

@@ -662,6 +662,16 @@ const ft = G.dmFailureText_(res19, { S2: '別の 学生' });
 h.check(/DM が届かなかった人/.test(ft) && ft.indexOf('別の 学生（電話: 090-0000-0002）') !== -1 && ft.indexOf('既存') === -1,
   '★職員スペースへの知らせに添える文：届かなかった人だけを、氏名と電話番号で並べる');
 h.check(G.dmFailureText_({ S1: { sent: true } }, {}) === '', '全員に届いたら何も添えない');
+// 全員が一斉に失敗しても、職員への知らせが長くなりすぎない（Chat の上限・PR #59 のレビュー）
+const many = {};
+for (let i = 0; i < 300; i++) many['S' + i] = { sent: false, phone: '090-0000-0000', reason: 'Chat API（HTTP 403）: ' + 'x'.repeat(500) };
+const big = G.dmFailureText_(many, {});
+h.check(big.length < 4000 && /DM が届かなかった人 300 人/.test(big) && /ほか 280 人/.test(big),
+  '★届かなかった人が多くても、人数と理由の長さに上限を置き、残りは人数だけ書く（欠員の知らせそのものが拒否されない）');
+// 締切の知らせ：notify_status を実際の結果で決める
+h.check(G.notifyStatusOf_(true, [{ sent: true }, { sent: false }], []) === '一部通知' &&
+  G.notifyStatusOf_(true, [{ sent: true }], []) === '通知済' && G.notifyStatusOf_(false, [], ['x']) === '通知失敗',
+  '★通知の状態は、職員スペースと DM の結果で決める（完了／一部未達／失敗。締切の知らせも同じ・PR #59 のレビュー）');
 h.chat.down = true;
 res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
 h.check(!res19.S1.sent && /接続できません/.test(res19.S1.reason), 'Chat API に通じないときは、全員を「送れなかった」にする（例外で止めない）');
