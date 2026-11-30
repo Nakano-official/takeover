@@ -398,7 +398,11 @@
         disableApps(btn);
         google.script.run
           .withSuccessHandler(function (res) {
-            showNotice({ title: '承認しました', message: '承認しました（スタッフID: ' + res.staff_id + '）。' });
+            var msg = '承認しました（スタッフID: ' + res.staff_id + '）。';
+            if (res.notify && !res.notify.sent) {
+              msg += '\n\n⚠️ 本人への DM は届きませんでした：' + res.notify.reason + '\n電話などで直接伝えてください。';
+            }
+            showNotice({ title: '承認しました', message: msg });
             loadApps();
             loadKnown();
           })

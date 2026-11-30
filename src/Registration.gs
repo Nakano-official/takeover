@@ -155,29 +155,27 @@ function approveRegistration(registrationId, opts) {
     return staffId;
   });
 
-  // 承認をChatで知らせる。挨拶が目的ではなく、**申請された Webhook URL が本当に届くかを
-  // この場で確かめる**ため。ここで届かないと、後日いきなり代行依頼が消える形で気づくことになる。
+  // 承認を本人へ DM で知らせる（D65）。挨拶が目的ではなく、**DM がこの場で届くかを確かめ**、
+  // 初めての相手からの DM（メッセージのリクエスト）を承認してもらうため。すべての DM に承認のお願いが付く（sendDms_）
   var notify = null;
-  const webhook = String(reg.webhook_url || '').trim();
-  if (webhook) {
-    try {
-      postToWebhook_(webhook,
+  try {
+    const r = sendDms_([{
+      key: staffId,
+      text:
         String(reg.name || '').trim() + ' さん\n' +
         '支援室シフト管理システムの利用登録が承認されました。\n' +
         // URL を探さずに済むよう、ここから開けるようにする（D54）
         'こちらから開けます：\n' + getPublicAppUrl_() + '\n' +   // `/dev` の URL を送らない（公開用の URL）
-        'このメッセージが届いていれば、代行依頼の通知も同じ場所に届きます。\n' +
+        '代行の依頼などは、この DM に届きます。\n' +
         'マイページから空きコマや連絡先をいつでも更新できます。' +
         // 準備中は開いてもマイページしか使えないので、先に伝えておく（D56）
-        (role !== ROLE_STAFF && isClosedForStudents_()
+        (isClosedForStudents_()
           ? '\n\nいまは準備中のため、使えるのはマイページだけです。準備が整ったら、シフトの確認や欠勤の連絡もできるようになります。'
-          : ''));
-      notify = { sent: true, reason: '' };
-    } catch (e) {
-      notify = { sent: false, reason: e.message };
-    }
-  } else {
-    notify = { sent: false, reason: 'Webhook未登録（代行依頼の通知が届きません）' };
+          : ''),
+    }])[staffId];
+    notify = { sent: !!(r && r.sent), reason: r ? r.reason : '' };
+  } catch (e) {
+    notify = { sent: false, reason: e.message };
   }
 
   return { ok: true, staff_id: staffId, role: role, skills: skills, notify: notify };

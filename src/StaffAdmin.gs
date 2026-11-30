@@ -14,7 +14,7 @@
  *   - 登録した人は**本人の確認がまだ**（contacts.confirmed_at が空）の状態から始まる
  *   - 初めて画面を開いたとき「あなたは〇〇 〇〇さんですか？」と出し（confirm.html）、「はい」で確認済みにする。
  *     「いいえ」なら職員スペースへ知らせる（学籍番号の登録を直してもらう）
- *   - **確認がまだの人には通知を送らない**（buildWebhookMap_）。学生が使う画面の関数も止める（getOpenUser_）
+ *   - **確認がまだの人には通知を送らない**（Notify.gs の sendDms_）。学生が使う画面の関数も止める（getOpenUser_）
  *
  * ■ すでにいる人は確認済み
  *   confirmed_at の列が無い（移行前）か、値が入っていれば確認済み。移行（migrateAddContactConfirmedAt）は

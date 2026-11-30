@@ -38,6 +38,9 @@ h.context.postToWebhooks_ = function (targets) {
 };
 // 承認の Chat は postToWebhook_（1件ずつ）で送る。これも記録だけにする
 h.context.postToWebhook_ = function (url, text) { posted.push({ key: 'single', url: url, text: text }); return true; };
+// 学生へは DM（D65）。Chat API だけ偽物にする
+h.fakeChat();
+const allSent = () => posted.concat(h.chat.log);
 
 const HOOK = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t';
 var D = T.dateIn(8);
@@ -88,16 +91,16 @@ h.check(G.getAppUrl_() === DEV, '画面の中のリンク（ナビ）は今ま�
 h.add('registrations', { registration_id: 'R001', email: 'newcomer@mail.ryukoku.ac.jp', name: '新人 太郎', phone: '090-0000-3333',
   webhook_url: HOOK, skills: 'テイク', slots: DAY + '1', assist_slots: '', note: '', status: '申請中', applied_at: '2026-11-01 10:00:00' });
 asStaff();
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 const ap = G.approveRegistration(h.db.registrations[0].registration_id);
-const approval = posted.filter((t) => /利用登録が承認されました/.test(t.text))[0];
+const approval = allSent().filter((t) => /利用登録が承認されました/.test(t.text))[0];
 h.check(ap.ok && !!approval, '前提：承認の Chat を送っている');
 h.check(approval && approval.text.indexOf(EXEC) !== -1 && approval.text.indexOf('/dev') === -1,
   '★承認の Chat の「こちらから開けます」は /exec（/dev ではない）');
 // 代行依頼の回答リンク
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 G.notifyNewVacancy_('V1', false);
-const ask = posted.filter((t) => /page=respond/.test(t.text));
+const ask = allSent().filter((t) => /page=respond/.test(t.text));
 h.check(ask.length > 0 && ask.every((t) => t.text.indexOf(EXEC + '?page=respond&vacancy=V1') !== -1 && t.text.indexOf('/dev') === -1),
   '★代行依頼の回答リンクも /exec');
 

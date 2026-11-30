@@ -144,7 +144,7 @@
 | データ保存 | SpreadsheetApp（GAS組み込み） | 大学Google管理下・職員が直接確認可能 |
 | 認証 | GAS組み込み（大学Googleアカウント自動） | OAuth設定不要 |
 | カレンダー連携 | CalendarApp（GAS組み込み） | 既存カレンダーをそのまま活用 |
-| 通知 | Google Chat Incoming Webhook（スタッフ個人スペースに個別送信） | Gmail より確実に届く・Chat API Bot 不要で個別通知できる |
+| 通知 | 学生へは支援室アカウントから **Google Chat API の DM**（D65・`Notify.gs` の `sendDms_`）。職員スペースへは Incoming Webhook | Gmail より確実に届く。学生が自分で Webhook を作らなくてよい。DM の状態はシートに持たず、その都度 Chat API に聞く |
 | ホスティング | GAS Web App（Googleサーバー） | サーバー管理・Docker・Nginx不要 |
 
 **制約**: 外部データベース（Firebase・Supabase等）は使用不可。

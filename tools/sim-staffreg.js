@@ -47,6 +47,9 @@ const G = h.G;
 const HOOK = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t';
 // Notify.gs を読み込んだので、Chat への送信の一番下だけ記録にする
 h.context.postToWebhook_ = function (url, text) { h.notifyLog.push({ kind: 'post', url: url, text: text }); return true; };
+// 学生への DM（D65）は Chat API だけ偽物にする
+h.fakeChat();
+const dmTo = (ids) => G.sendDms_(ids.map((id) => ({ key: id, text: 'テスト' })));
 const HEADERS = h.headers.contacts.slice();
 
 function setup() {
@@ -204,7 +207,12 @@ h.check(rendered[rendered.length - 1].file === 'confirm', '★どの画面を開
 G.doGet({ parameter: { page: 'mypage' } });
 h.check(rendered[rendered.length - 1].file === 'confirm', 'マイページを開いても、先に確認');
 h.check(/本人の確認/.test(errOf(() => G.getOpenUser_())), '★学生の画面の関数（getOpenUser_）も止める');
-h.check(G.buildWebhookMap_()[newId] === undefined && G.buildWebhookMap_().S1 === HOOK, '★確認がまだの人には通知を送らない（今いる人には送る）');
+let dmr = dmTo([newId, 'S1']);
+h.check(!dmr[newId].sent && /本人の確認がまだ/.test(dmr[newId].reason) && dmr.S1.sent,
+  '★確認がまだの人には DM を送らない（今いる人には送る・D64）');
+dmr = G.sendDms_([{ key: newId, text: '登録のお知らせ' }], { allowUnconfirmed: true });
+h.check(dmr[newId].sent && h.dmOf('Y250001').text.indexOf('登録のお知らせ') === 0,
+  '★「登録のお知らせ」だけは確認がまだの人にも送れる（allowUnconfirmed・D65）');
 h.check(G.renderChrome_(h.value('CONFIRM_PAGE'), 'confirm', G.getCurrentUser_()).indexOf('appnav') === -1, '確認の画面にはナビを出さない');
 
 h.section('7) 「はい」で確認済みになり、普通に使える');
@@ -213,7 +221,7 @@ h.check(r.ok && r.confirmed === true && !!contactOf('Y250001').confirmed_at, '�
 h.check(G.getCurrentUser_().confirmed === true, '★本人確認のキャッシュも新しくなる（次の操作から普通に使える）');
 G.doGet({ parameter: { page: 'mypage' } });
 h.check(rendered[rendered.length - 1].file === 'mypage', 'マイページが開く');
-h.check(G.buildWebhookMap_()[newId] === HOOK, '通知も送るようになる');
+h.check(dmTo([newId])[newId].sent, '確認のあとは DM も送るようになる');
 h.check(G.confirmMyIdentity(true).already === true, 'もう一度押しても何もしない');
 
 h.section('8) 「いいえ」なら職員スペースへ知らせ、確認済みにしない');
@@ -517,8 +525,10 @@ h.check(moved.confirmed_at === '', '★学籍番号を変えたら、確認を�
 h.check(moved.webhook_url === '', '★Webhook の通知先も消す（Webhook に切り替えても、前の人の通知先に届かない・PR #59 のレビュー）');
 asEmail('y240009@mail.ryukoku.ac.jp');
 G.confirmMyIdentity(true);
-h.check(G.buildWebhookMap_().S1 === '' || G.buildWebhookMap_().S1 === undefined,
-  '★新しいアカウントで確認し直しても、前の人の通知先は使わない（本人が入れ直すまで届かない）');
+h.chat.log.length = 0;
+dmTo(['S1']);
+h.check(!!h.dmOf('Y240009') && !h.dmOf('Y240001'),
+  '★学籍番号を直したあとの DM は、新しい学籍番号のアカウントへ届く（前の人には届かない。DM の宛先は送るたびに今の学籍番号から作る）');
 
 h.section('16b) 同時に直したとき：ほかの画面の学籍番号の訂正を書き戻さない');
 setup(); asStaff();
@@ -630,6 +640,40 @@ h.cache.clear();
 const errHalf = errOf(() => G.updateMyProfile({ phone: '080-5555-6666', skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } }));
 h.check(/名簿の行が見つかりません/.test(errHalf) && contactOf('Y240009').phone === '080-3333-4444',
   '★名簿の行が無ければ、連絡先も書かずに止める（片側だけ書かない・PR #59 のレビュー）');
+
+h.section('19) 学生への DM（D65）：探す・無ければ作る・送る・承認のお願い・送れなかった人');
+setup(); asStaff();
+h.add('staffs', { staff_id: 'S2', name: '別の 学生', role: '学生' });
+h.add('contacts', { staff_id: 'S2', name: '別の 学生', account: 'Y240002', phone: '090-0000-0002' });
+h.chat.log.length = 0; h.chat.fail = {}; h.chat.spaces = {}; h.chat.calls = 0;
+let res19 = G.sendDms_([{ key: 'S1', text: '代行のお願いです' }, { key: 'S2', text: '代行のお願いです' }]);
+h.check(res19.S1.sent && res19.S2.sent && h.chat.log.length === 2, '★DM の場所が無ければ作って送る（何人分も）');
+h.check(h.chat.calls === 3, '★何人分でも、探す・作る・送るの3回の往復で済む（まとめて送る）');
+h.check(h.dmOf('Y240001').text.indexOf('代行のお願いです') === 0 && h.dmOf('Y240001').text.indexOf('「承認」を押してください') !== -1,
+  '★すべての DM に、DM の承認のお願いを添える（D65）');
+h.chat.calls = 0;
+G.sendDms_([{ key: 'S1', text: '2通目' }]);
+h.check(h.chat.calls === 2 && h.dmOf('Y240001').text.indexOf('2通目') === 0, '2回目は、見つけた DM の場所へ送る（作り直さない）');
+h.chat.fail['y240002@mail.ryukoku.ac.jp'] = true;
+res19 = G.sendDms_([{ key: 'S1', text: 'x' }, { key: 'S2', text: 'x' }]);
+h.check(res19.S1.sent && !res19.S2.sent && /HTTP 403/.test(res19.S2.reason) && res19.S2.phone === '090-0000-0002',
+  '★送れなかった人は理由と電話番号を返す（1人の失敗で、ほかの人の送信を止めない）');
+const ft = G.dmFailureText_(res19, { S2: '別の 学生' });
+h.check(/DM が届かなかった人/.test(ft) && ft.indexOf('別の 学生（電話: 090-0000-0002）') !== -1 && ft.indexOf('既存') === -1,
+  '★職員スペースへの知らせに添える文：届かなかった人だけを、氏名と電話番号で並べる');
+h.check(G.dmFailureText_({ S1: { sent: true } }, {}) === '', '全員に届いたら何も添えない');
+h.chat.down = true;
+res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
+h.check(!res19.S1.sent && /接続できません/.test(res19.S1.reason), 'Chat API に通じないときは、全員を「送れなかった」にする（例外で止めない）');
+h.chat.down = false;
+h.check(!G.sendDms_([{ key: 'S9', text: 'x' }]).S9.sent, '連絡先DBに行の無い人には送らない');
+// 移行の前（account 列が無い）は送らない
+h.headers.contacts = ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'];
+h.chat.log.length = 0;
+res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
+h.check(!res19.S1.sent && /migrateContactsToAccount/.test(res19.S1.reason) && h.chat.log.length === 0,
+  '★移行の前（account 列が無い）は DM を送らない（PR #59 のレビュー）');
+h.headers.contacts = HEADERS.slice();
 
 h.section('17) ロック：入れ子にしても、一番外側でだけ取って外す（Sheets.gs の withLock_）');
 {

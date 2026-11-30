@@ -599,10 +599,10 @@ D64 と D65 は**1つの PR（#59）でできあがってから、一緒に本�
 - [x] **DM の状態はシートに持たない**（2026-11-30・ユーザー）。DM の場所・承認したか・送れたかは、その都度 Chat API に聞く
       （`findDirectMessage` と、参加者の状態 `Members.list` に `showInvited: true`。何人分も同時に）。いったん足した `dm_space`・`dm_joined_at`・
       `dm_error`・`dm_error_at` の列はやめた。宛先を消す決まりも要らなくなった
-- [ ] **DM を送る処理は、`account` 列が無いあいだは送らずに止める**（移行の前に DM の版が動いても、宛先の無い送信や記録の失敗で通知が欠けないように・PR #59 のレビュー）
-- [ ] **すべての DM に、DM の承認のお願いを添える**（2026-11-30 決定）。「『メッセージのリクエスト』として届いたときは『承認』を押してください。
+- [x] **DM を送る処理は、`account` 列が無いあいだは送らずに止める**（移行の前に DM の版が動いても、宛先の無い送信や記録の失敗で通知が欠けないように・PR #59 のレビュー）
+- [x] **すべての DM に、DM の承認のお願いを添える**（2026-11-30 決定）。「『メッセージのリクエスト』として届いたときは『承認』を押してください。
       承認しないと、次からの代行の依頼に気づけないことがあります」。文面は1か所（Notify.gs）で持つ
-- [ ] 学生への通知を Chat API の DM に替える（何人分もまとめて同時に送る・UrlFetchApp.fetchAll）。承認していない人にも送る
+- [x] 学生への通知を Chat API の DM に替える（何人分もまとめて同時に送る・UrlFetchApp.fetchAll。`Notify.gs` の `sendDms_`・2026-11-30）。承認していない人にも送る
       （リクエストの中には届く）。
       **送れなかったことは、職員に必ず伝える**（PR #59 のレビュー。欠勤連絡の結果は学生の画面に返り、トリガーの通知は結果を使っていないため）：
       - 送れなかった候補がいれば、**職員スペースへの通知（今まで通り Webhook）に「DM が届かなかった人：氏名（電話番号）」を添える**。
@@ -637,9 +637,11 @@ D64 と D65 は**1つの PR（#59）でできあがってから、一緒に本�
       - 相手の選び方は、①本人の確認（`confirmed_at`）→ ②初回か2回目以降か → ③（2回目以降だけ）Chat の承認・業務の空欄、の順に当てはめる
       - **送れなかった人は、結果の一覧を見て職員が個別に連絡する**。再送の再送のような仕組みは作らない（ユーザー・2026-11-30。まれな失敗の穴を順に埋め続けない）
 - [ ] マイページ・確認の画面・ヘルプ（`help-webhook.html` など）から通知先URLの入力と説明を外す。Chat アプリの案内は残す
-- [ ] `appsscript.json` に `oauthScopes`（今使っている権限すべて＋Chat の `chat.spaces.create`・`chat.spaces.readonly`・
+- [x] `appsscript.json` に `oauthScopes`（今使っている権限すべて＋Chat の `chat.spaces.create`・`chat.spaces.readonly`・
       `chat.messages.create`・`chat.memberships.readonly`）と Chat の高度なサービスを足す。**書いていない権限は使えなくなる**
       （試験で `Session.getEffectiveUser` に `userinfo.email` が要った）ので、今使っている権限を漏れなく書き出す。
+      2026-11-30：コードが使うサービスから9つを書いた（spreadsheets・calendar・script.external_request・script.scriptapp・userinfo.email・Chat の4つ）。
+      Chat API は高度なサービスを使わず UrlFetchApp で直接呼ぶ。**push の前に、GAS エディタの「概要」の権限の一覧と見比べる**
       `clasp push` で設定ファイルの上書きの確認が出るので、この回だけは中身を確かめてから上書きする（Web アプリの設定を残す）
 - [ ] 文書：`architecture.md`（`contacts` の表・ER図・6章の通知フロー）・`tools/gas-harness.js` の `DEFAULT_HEADERS`・
       `setup.md` 6章の表に Cloud のプロジェクトを足す・`operations.md`・ヘルプの文と画像・CLAUDE.md の技術スタック（通知）と壊れやすい決まりの表（`skills` 空欄・`confirmed_at`）

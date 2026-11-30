@@ -150,6 +150,53 @@ class Harness {
   /** 記録された通知を種別で絞る */
   notifiesOf(kind) { return this.notifyLog.filter((n) => n.kind === kind); }
 
+  /**
+   * Chat API の偽物を入れる（Notify.gs を読み込んだあとで呼ぶ）。本物の sendDms_ がこれを通して
+   * DM の場所を探し・作り・送る。送った DM は this.chat.log に {email, space, text} で残る。
+   *   this.chat.fail[email] = true … その人への送信を失敗させる（403）
+   *   this.chat.down = true         … 通信ごと失敗させる（例外）
+   * 宛先のメールは「学籍番号を小文字にしたもの＋@mail.ryukoku.ac.jp」。dmOf('S1') で取り出せる
+   */
+  fakeChat() {
+    const chat = { log: [], spaces: {}, fail: {}, down: false, calls: 0 };
+    this.chat = chat;
+    this.context.chatApiFetchAll_ = function (reqs) {
+      if (!reqs.length) return [];   // 本物と同じく、空なら呼ばない
+      if (chat.down) throw new Error('Chat API に接続できません（試験）');
+      chat.calls++;
+      return reqs.map(function (r) {
+        const ok = function (json) { return { code: 200, json: json, text: JSON.stringify(json) }; };
+        const ng = function (code, msg) { return { code: code, json: { error: { message: msg } }, text: msg }; };
+        if (r.path.indexOf('spaces:findDirectMessage?name=') === 0) {
+          const email = decodeURIComponent(r.path.split('=')[1]).replace(/^users\//, '');
+          return chat.spaces[email] ? ok({ name: chat.spaces[email] }) : ng(404, 'The specified direct message doesn\'t exist.');
+        }
+        if (r.path === 'spaces:setup') {
+          const email = r.body.memberships[0].member.name.replace(/^users\//, '');
+          chat.spaces[email] = 'spaces/DM-' + email.split('@')[0];
+          return ok({ name: chat.spaces[email] });
+        }
+        const m = /^(spaces\/[^/]+)\/messages$/.exec(r.path);
+        if (m) {
+          const email = Object.keys(chat.spaces).filter(function (e) { return chat.spaces[e] === m[1]; })[0];
+          if (chat.fail[email]) return ng(403, 'The caller does not have permission');
+          chat.log.push({ email: email, space: m[1], text: r.body.text });
+          return ok({ name: m[1] + '/messages/' + chat.log.length });
+        }
+        return ng(400, 'unknown path: ' + r.path);
+      });
+    };
+    this.context.ScriptApp = Object.assign({}, this.context.ScriptApp || {}, { getOAuthToken: function () { return 'token'; } });
+    return chat;
+  }
+
+  /** fakeChat で送られた DM のうち、学籍番号（または staff_id を学籍番号にした人）宛ての最後の1通 */
+  dmOf(account) {
+    const email = String(account).toLowerCase() + '@mail.ryukoku.ac.jp';
+    const list = (this.chat ? this.chat.log : []).filter((x) => x.email === email);
+    return list[list.length - 1];
+  }
+
   // ── GAS コードの読み込み ────────────────────────────────
   /** src/ のファイルをこの順に読み込む（GAS の連結と同じで、順序が意味を持つ） */
   load(files) {
@@ -414,6 +461,16 @@ class Harness {
       notifySubstituteReleased_: function (id, sub) {
         self.notifyLog.push({ kind: 'released', id: id, sub: sub });
         return { sent: true, reason: '' };
+      },
+      // 学生への DM（D65）。Notify.gs を読み込まない検証用に、宛先と本文を記録して「送れた」と返す。
+      // Notify.gs を読み込む検証は本物の sendDms_ を使い、h.fakeChat() で Chat API だけを偽物にする
+      sendDms_: function (targets) {
+        const out = {};
+        (targets || []).forEach(function (t) {
+          self.notifyLog.push({ kind: 'dm', key: String(t.key), text: t.text });
+          out[String(t.key)] = { sent: true, reason: '', phone: '' };
+        });
+        return out;
       },
       // 個別送信（承認時の疎通確認などで使う）。実送信はせず記録する。
       postToWebhook_: function (url, text) {
