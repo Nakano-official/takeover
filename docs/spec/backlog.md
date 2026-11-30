@@ -635,6 +635,7 @@ D64 と D65 は**1つの PR（#59）でできあがってから、一緒に本�
         - **2回目以降（声かけのための再送）は、Chat でまだ承認していない人と、業務が空欄の人（`staffs.skills`）にだけ送る**。
           承認していない人は Chat API にその場で聞き、業務が空欄かは今ある `staffs.skills` で見る（データは足さない）
       - 相手の選び方は、①本人の確認（`confirmed_at`）→ ②初回か2回目以降か → ③（2回目以降だけ）Chat の承認・業務の空欄、の順に当てはめる
+      - **送れなかった人は、結果の一覧を見て職員が個別に連絡する**。再送の再送のような仕組みは作らない（ユーザー・2026-11-30。まれな失敗の穴を順に埋め続けない）
 - [ ] マイページ・確認の画面・ヘルプ（`help-webhook.html` など）から通知先URLの入力と説明を外す。Chat アプリの案内は残す
 - [ ] `appsscript.json` に `oauthScopes`（今使っている権限すべて＋Chat の `chat.spaces.create`・`chat.spaces.readonly`・
       `chat.messages.create`・`chat.memberships.readonly`）と Chat の高度なサービスを足す。**書いていない権限は使えなくなる**
