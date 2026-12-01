@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| **技術** | Google Apps Script / HTML Service / Spreadsheet / Google Chat Webhook |
+| **技術** | Google Apps Script / HTML Service / Spreadsheet / Google Chat（学生へは Chat API の DM・職員スペースへは Webhook） |
 | **データ** | すべて大学 Google Workspace 内に完結（外部DB・外部サービスへ個人情報を出さない） |
 | **規模** | 約 15,600 行（`src/`）・スクリプト21ファイル＋画面13・コミット 約210 |
 | **期間** | 2026-06 〜。**2026-09-28 に本番環境へデプロイ**（目標だった 9-17 授業開始日から2週間遅れ）。**2026-11-12 に実運用を開始**し、以降も改良を続けている |
@@ -132,10 +132,10 @@ sequenceDiagram
 | 代行依頼への回答 | `?page=respond` | 候補者 | 通知リンク専用。承諾／辞退。先着で自動確定 |
 | シフト入力 | `?page=input` | 職員 | 時間割の追加・編集・削除。**受講登録確認表（PDF）を読み込むと授業ごとのカードが並ぶ**（ブラウザ内で読み、PDF は送らない）。学期はカードごとに選ぶ。担当欄は**その枠に入れる人だけ**を自動表示し、名前で探せる。**カードを増やして複数コマをまとめて登録**。登録済みのコマは学期ごとの時間割で見せ、編集は別の窓で開く（[D57](docs/spec/decisions.md)・[D61](docs/spec/decisions.md)） |
 | 欠員補充管理 | `?page=manage` | 職員 | 欠員一覧・回答状況・候補の電話番号（電話フォローを画面内で完結）・決着・再オープン |
-| マイページ | `?page=mypage` | 全員 | **本人**が通知先・スキル・空きコマを直す。テイクと介助で空きコマを別々に登録。Webhook の作り方を画面内に同梱。氏名・電話は読むだけ（職員が名簿から入れる・[D64](docs/spec/decisions.md)） |
-| スタッフ名簿 | `?page=roster` | 職員 | 登録済みスタッフを**入学年度ごとに1人1枚の箱**で並べる（[D61](docs/spec/decisions.md)）。氏名・電話・学籍番号を直す（[D64](docs/spec/decisions.md)・D65） |
+| マイページ | `?page=mypage` | 全員 | **本人**が電話番号・対応できる業務・空きコマを直す。テイクと介助で空きコマを別々に登録。氏名は読むだけ（職員が名簿から入れる・[D64](docs/spec/decisions.md)）。支援室からの DM を承認していなければ、上に「DM を開く」の帯が出る（[D65](docs/spec/decisions.md)） |
+| スタッフ名簿 | `?page=roster` | 職員 | 登録済みスタッフを**入学年度ごとに1人1枚の箱**で並べる（[D61](docs/spec/decisions.md)）。氏名・電話・学籍番号を直す（[D64](docs/spec/decisions.md)・D65）。「確認まだ」「業務未選択」と、**支援室からの DM を承認したか**を確かめられる |
 | 登録がありません | `?page=signup` | 未登録者 | **名簿に無いアカウントでも開ける唯一の画面**。支援室へ連絡するよう案内する（以前は申請画面・D64） |
-| はじめに（本人の確認） | （自動） | 職員が登録した人 | 初めて開いたときの「あなたは〇〇さんですか？」。答えるまで通知を送らない（[D64](docs/spec/decisions.md)） |
+| はじめに（本人の確認） | （自動） | 職員が登録した人 | 初めて開いたときの「あなたは〇〇さんですか？」。答えるまで通知を送らない（[D64](docs/spec/decisions.md)）。続けて電話番号・業務・空きコマを入れ、最後に支援室からの DM を開いて承認する |
 | スタッフの登録 | `?page=staffreg` | 職員 | **支援室の名簿（Excel）を貼ってスタッフを登録**（登録済みの人は飛ばす・D65）。学生への公開／準備中の切り替えスイッチ・残っている昔の申請の承認もここ |
 | 準備中 | （自動） | 学生 | 公開前の学生に出す画面。準備中はマイページだけ使える（[D56](docs/spec/decisions.md)） |
 | 学期設定 | `?page=terms` | 職員 | 年度の学期を追加・開始/終了日を編集。**授業の無い日**（祝日・休業）を登録すると、クォーターの境目を曜日ごとに計算して出す（[D53](docs/spec/decisions.md)） |
@@ -143,8 +143,8 @@ sequenceDiagram
 | 端末エンドポイント | `?device=alert` | M5Stack | 未対応欠員の**件数と最新番号のみ**返す（個人情報なし）。※端末側は別メンバー担当 |
 
 主な画面の右上には「**？ ヘルプ**」があり、その画面の使い方が画像つきで1ページずつ出ます（[D51](docs/spec/decisions.md)）。
-話題は、学生向けが「シフトの見方／欠勤を連絡する／代行に入る／マイページの使い方／通知先URLの作り方」、
-職員向けが「職員の操作／休講を登録する／スタッフ名簿の見方／申請を承認する／学期を設定する」の計10。職員向けは学生には出しません。
+話題は、学生向けが「シフトの見方／欠勤を連絡する／代行に入る／マイページの使い方」、
+職員向けが「職員の操作／休講を登録する／スタッフ名簿の見方／スタッフを登録する／学期を設定する」の計9。職員向けは学生には出しません。
 
 すべての画面は[デモ](https://nakano-official.github.io/takeover/)で実際に触れます。
 
@@ -159,8 +159,8 @@ flowchart TB
   D["M5Stack 端末<br/>※別メンバー担当"]
 
   subgraph App["GAS Web App"]
-    UI["HTML Service 画面<br/>home / absence / vacancies / respond / input / manage<br/>mypage / roster / signup / approvals / terms / closed"]
-    Logic["サーバーロジック<br/>code.js・Vacancy・Input・Notify・Profile・Registration<br/>Roster・Terms・ClassCalendar・Cancellation・Access<br/>Triggers・Identity・Calendar・Sheets・Device・Util"]
+    UI["HTML Service 画面<br/>home / absence / vacancies / respond / input / manage<br/>mypage / roster / signup / confirm / staffreg / terms / closed"]
+    Logic["サーバーロジック<br/>code.js・Vacancy・Input・Notify・DmStatus・Profile・StaffAdmin・Registration<br/>Roster・Terms・ClassCalendar・Cancellation・Access<br/>Triggers・Identity・Calendar・Sheets・Device・Util"]
     UI --> Logic
   end
 
@@ -169,7 +169,7 @@ flowchart TB
     C[("連絡先DB<br/>contacts / registrations<br/>※職員のみ")]
   end
 
-  Chat["Google Chat<br/>Incoming Webhook"]
+  Chat["Google Chat<br/>学生へ：支援室アカウントの DM（Chat API）<br/>職員スペースへ：Incoming Webhook"]
   Trg["トリガー<br/>締切検知（10分ごと）<br/>シートの変更検知"]
 
   S -->|ブラウザ| UI
@@ -221,6 +221,7 @@ Chat 通知を3回逐次送信**していました。**競合が起きるまさ�
   今後追加する関数にも自動で効くほうが、この規模では壊れにくいと判断
 - 通知は `UrlFetchApp.fetchAll` で職員スペース・確定者・他候補を**1回に束ねた**。
   不正な Webhook URL は `fetchAll` に渡さず個別に記録し、**1件の不正で全員未達になる**のを防ぐ
+  （学生への通知を Chat API の DM に替えたあとも同じ形：DM の場所探し・作成・送信を、それぞれ全員分まとめて `fetchAll` で送る・D65）
 
 **結果**：スプレッドシートを開く回数はどの操作でも **2回（メインDB＋連絡先DB）に固定**。承諾 19→2、欠勤連絡 21→2。
 
@@ -309,14 +310,14 @@ Chat 通知を3回逐次送信**していました。**競合が起きるまさ�
 
 被支援者の氏名とスタッフの連絡先を扱うため、権限設計は最初に固めました（D3・D4、本部確認済み）。
 
-- **スプレッドシートを2つに分離**。連絡先（電話・Webhook URL）は**職員のみアクセス可**の別ファイル
+- **スプレッドシートを2つに分離**。連絡先（学籍番号・電話）は**職員のみアクセス可**の別ファイル。メールアドレスは持たず、学籍番号から組み立てる（[D65](docs/spec/decisions.md)）
 - Web App を「**職員として実行**」でデプロイ → 学生は**どのスプレッドシートにも権限ゼロ**。
   渡すのは学内ドメイン限定の URL のみ。**データ保護の責任は全部コードの role 判定に載る**ので、
   職員専用処理は `requireStaff_()` を通す規約にした
 - M5Stack 端末（別メンバー担当）へ返すのは、トークンで保護したうえで**件数と最新番号だけ**という取り決めにした
-- **名簿を作るのは職員だけ**。氏名・電話・大学のメールは、支援室の名簿から職員が登録する（[D64](docs/spec/decisions.md)）。
-  本人がマイページで直せるのは通知先・空きコマ・対応業務だけで、項目はサーバー側（`Profile.gs`）で固定してあり、画面からは増やせない
-- **メールアドレスの打ち間違いで、別の人に業務の連絡を送らない**。職員が登録した人は、初めて開いたときに
+- **名簿を作るのは職員だけ**。学籍番号と氏名は、支援室の名簿から職員が登録する（[D64](docs/spec/decisions.md)・D65）。
+  本人がマイページで直せるのは電話番号・空きコマ・対応業務だけで、項目はサーバー側（`Profile.gs`）で固定してあり、画面からは増やせない
+- **学籍番号の打ち間違いで、別の人に業務の連絡を送らない**。職員が登録した人は、初めて開いたときに
   「あなたは〇〇さんですか？」に答えるまで、通知を送らない（[D64](docs/spec/decisions.md)）
 - 未登録アカウントが開けるのは「まだ登録されていません」の案内だけ。以前あった申請の入口（関数）は消した
 - ヘルプの画像に**実際の画面は使わない**。名前を塗っても「支援を受けている学生がこの教室にこの時間にいる」は読めてしまう。
@@ -374,7 +375,7 @@ Chat 通知を3回逐次送信**していました。**競合が起きるまさ�
 |---|---|---|
 | 外部DB（Firebase・Supabase等）**使用不可**。データは大学 Google Workspace 内に完結 | Spreadsheet をDBとして使う | セキュリティポリシー上の要件。副次的に**職員が中身を直接確認・修正できる**利点もある |
 | サーバーを立てられない・運用担当がいない | **GAS Web App** | ホスティング・SSL・認証が最初から付いてくる。大学アカウントでのログインが自動 |
-| Gmail は埋もれる／Classroom は生徒投稿が全体通知されない | **Google Chat の個人スペース Webhook** | Chat API の Bot 権限を取らずに**個別に Push**できる |
+| Gmail は埋もれる／Classroom は生徒投稿が全体通知されない | **支援室アカウントから Google Chat の DM**（Chat API・[D65](docs/spec/decisions.md)） | 学生が自分で Webhook を作らなくてよい。最初は各自の個人スペースの Webhook にしていたが、登録しない学生が多く届かない人が出た。初めての DM は「メッセージのリクエスト」になるので、承認したかを画面で確かめて声をかける |
 | GAS の実行時間制限 **6分/回**・シート読み込みは1回 200〜400ms | 往復を削減し、変わらないものはキャッシュ（②） | 通知の非同期化は時間トリガー基盤とセットで Phase 2 |
 | クラウドから LAN 内の端末へ push できない | M5Stack が **GAS を定期ポーリング**（端末は別メンバー担当） | 端末側で「確認した」状態を持てば、GASは読み取り専用で済む |
 | 職員に開発知識がない・**開発者がいなくなっても運用が続く** | 設定はすべて画面から（学期・シフト・名簿）。職員向けマニュアルと画面内ヘルプを同梱 | スプレッドシートを直接触らせない方針（D3/D4/D19） |
@@ -441,13 +442,14 @@ erDiagram
 | 共通 | 利用学生中心の時間割（週表示）・マイビュー・レスポンシブ | ✅ |
 | 共通 | シフト入力（追加・編集・削除／候補絞り込み／**複数コマをまとめて登録**・D44） | ✅ |
 | 共通 | **時間割PDFからシフトを読み込む**（受講登録確認表をブラウザ内で読む・学期はカードごと・D52） | ✅ |
-| 共通 | 職員が名簿から登録・本人の確認・マイページ（本人が空きコマとスキルを直す・D64/D31/D32）。学生の申請（D28）はやめた | ✅ |
+| 共通 | 職員が名簿から登録（支援室の Excel を貼る・登録済みは飛ばす）・本人の確認・マイページ（本人が電話・空きコマ・スキルを直す・D64/D65/D31/D32）。学生の申請（D28）はやめた | ✅ ※本番はこれから |
+| 共通 | **学生への通知を支援室アカウントの Chat の DM に**（学籍番号で持つ・DM の承認を確かめる・D65） | ✅ ※本番はこれから |
 | 共通 | スタッフ名簿（職員が全員を確認・D30） | ✅ |
 | 共通 | **画面遷移の高速化**（本人確認のキャッシュ・開き直した画面は前回の表示を先に出す・D48/D49） | ✅ |
-| 共通 | **画面内ヘルプ**（右上の「？ ヘルプ」・画像は架空データで自動撮影・D51）／Webhook の作り方（D46） | ✅ |
+| 共通 | **画面内ヘルプ**（右上の「？ ヘルプ」・画像は架空データで自動撮影・D51） | ✅ |
 | 共通 | 学期マスタ・学期設定画面 | ✅ |
 | 共通 | **授業の無い日と、曜日ごとのクォーターの境目の計算**（D53） | ✅ |
-| 共通 | 学年暦の取り込み（公式ページから学期と授業の無い日を起こす・D53 の2回目） | ⏸ 設計案のみ・保留 |
+| 共通 | 学年暦の取り込み（公式ページから学期と授業の無い日を起こす・D53 の2回目） | ⏸ 設計案のみ・[#73](https://github.com/Nakano-official/takeover/issues/73) |
 | 共通 | **導入期の「準備中」**（公開前の学生はマイページだけ・職員がスイッチで切り替え・D56） | ✅ |
 | 共通 | **公開デモ**（架空データで全画面を触れる・GitHub Pages・D62） | ✅ |
 | B | 勤怠整合性チェック一式 | — **今回のリリースから除外**（`future/feature-b/`・D41） |
@@ -514,13 +516,15 @@ Git は `main`（本番）/ `dev`（開発）の2本運用、機能追加は `fe
 src/                  GAS スクリプト（.gs / .js）と画面（.html）※clasp で push
   code.js             エントリポイント（doGet・ルーティング・ロール判定・ヘッダー/ナビ/ヘルプ生成）
   Vacancy.gs          欠員起票・候補スクリーニング・先着自動確定・自分から代行に入る・募集の打ち切り・再オープン
-  Notify.gs           Google Chat 通知（fetchAll で一括送信）
+  Notify.gs           Google Chat 通知（学生へは Chat API の DM・職員スペースへは Webhook。fetchAll で一括送信）
+  DmStatus.gs         DM を承認したかの確認・一括の案内の DM
   Sheets.gs           Spreadsheet 操作の共通処理・CAS・実行内キャッシュ
   Identity.gs         本人確認の結果を実行をまたいでキャッシュ（シートが直されたら捨てる）
   Triggers.gs         トリガー（締切検知10分ごと・シートの変更検知・キャッシュの延長）
   Input.gs            シフト入力（courses の追加・編集・削除・候補絞り込み）
   Profile.gs          マイページ（本人が直せる項目をサーバー側で固定）
-  Registration.gs     利用登録の申請
+  StaffAdmin.gs       スタッフの登録（名簿の貼り付け）・名簿の修正・本人の確認
+  Registration.gs     昔の利用登録の申請の承認・却下（新しい申請は来ない）
   Roster.gs           スタッフ名簿（職員向け・読み取り専用）
   Terms.gs            学期マスタ解決（クォーター/セメスター同時進行）
   ClassCalendar.gs    授業の無い日と、曜日ごとのクォーターの境目の計算
@@ -529,19 +533,23 @@ src/                  GAS スクリプト（.gs / .js）と画面（.html）※c
   Calendar.gs         カレンダー連携（予定パース・診断）
   Device.gs           M5Stack 用エンドポイント（端末連携は別メンバー担当）
   Constants.gs        ドメイン定数（状態文字列・締切定数の一元化）
-  Util.gs             どこからも使う小さな純関数（時刻変換・Webhook URL の判定）
+  Util.gs             どこからも使う小さな純関数（時刻変換・学籍番号とメールの変換・入力の形の確認）
   Setup.js            DB初期化・ダミーデータ生成・マイグレーション
   Tests.gs / E2E.gs   GASでしか確かめられないもの（実ロック・実シート・実通知）
   shared-styles.html  全画面共通のCSS（デザイントークン＋共通パーツ）
   shared-chrome.html  ヘッダーとナビ（スクロールで隠す・出す）
   shared-cache.html   画面の一時キャッシュ（開き直した画面に前回の表示を先に出す）
   shared-help.html    「？ ヘルプ」の入れ物と操作
-  shared-contact.html 氏名・電話番号の入力欄（申請とマイページで共通）
+  shared-contact.html 氏名・電話番号の入力欄（確認の画面・マイページ・名簿で共通）
+  shared-slots.html   対応できる業務と空きコマの入力（確認の画面とマイページで共通）
+  shared-dm.html      支援室からの DM を承認してもらう帯
+  shared-ask.html     確認・お知らせ・入力の窓（ブラウザの窓の代わり）
+  shared-dialog.html  画面の上に重ねる窓の開け閉め
   shared-chat-install.html  Google Chat アプリの案内（QR コード）
   shared-timetable-pdf.html  受講登録確認表（PDF）の読み取り（ブラウザ内・pdf.js）
-  help-*.html         ヘルプの中身（10の話題）。押したときだけ読み込む
+  help-*.html         ヘルプの中身（9の話題）。押したときだけ読み込む
   *.html              home / absence / vacancies / respond / input / manage / mypage
-                      roster / signup / approvals / terms / closed / device-relay
+                      roster / signup / confirm / staffreg / terms / closed / device-relay
 tools/                push 前に手元で回す検証スクリプト（Node）※clasp push の対象外
   help-shots/         架空データで画面を組み立て、ヘルプの画像を自動で撮る
   demo-site/          同じ仕組みで公開デモを書き出す（GitHub Pages）
