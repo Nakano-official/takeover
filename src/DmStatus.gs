@@ -137,15 +137,22 @@ function sendDmReminder() {
 
 function sendDmBulk_(reminder) {
   const appUrl = getPublicAppUrl_();
-  const staffById = {};
-  readRows_(SHEET.STAFFS).forEach(function (s) { staffById[String(s.staff_id || '').trim()] = s; });
+  // 名簿（staffs）の学生スタッフを基準に選ぶ（PR #59 のレビュー）。連絡先DBに行が無い学生（名簿の「ログイン不可」）も、
+  // 送れなかった人として一覧に出す（職員が登録を直し、個別に連絡できるように）
+  const contactById = {};
+  readRows_(SHEET.CONTACTS).forEach(function (c) { contactById[String(c.staff_id || '').trim()] = c; });
   const unconfirmed = [];
   const confirmed = [];
-  readRows_(SHEET.CONTACTS).forEach(function (c) {
-    const id = String(c.staff_id || '').trim();
-    const s = staffById[id];
-    if (!id || !s || String(s.role || '').trim() !== '学生') return;   // 送るのは学生スタッフだけ
-    (isUnconfirmedContact_(c) ? unconfirmed : confirmed).push({ id: id, name: String(s.name || '').trim(), skills: splitSkills_(s.skills) });
+  const noContact = {};
+  const nameById = {};
+  readRows_(SHEET.STAFFS).forEach(function (s) {
+    const id = String(s.staff_id || '').trim();
+    if (!id || String(s.role || '').trim() !== '学生') return;   // 送るのは学生スタッフだけ
+    const p = { id: id, name: String(s.name || '').trim(), skills: splitSkills_(s.skills) };
+    nameById[id] = p.name;
+    const c = contactById[id];
+    if (!c) { noContact[id] = { sent: false, phone: '', reason: '連絡先DBに行がありません（名簿の「ログイン不可」。登録を直してください）' }; return; }
+    (isUnconfirmedContact_(c) ? unconfirmed : confirmed).push(p);
   });
 
   // ① 確認がまだの人：いつも「登録のお知らせ」。業務の中身（氏名・時間割・代行の依頼など）は書かない
@@ -177,9 +184,8 @@ function sendDmBulk_(reminder) {
   }));
 
   // 結果をログに出す（送れなかった人は、職員が個別に連絡する）
-  const nameById = {};
-  unconfirmed.concat(confirmed).forEach(function (p) { nameById[p.id] = p.name; });
   const all = {};
+  Object.keys(noContact).forEach(function (k) { all[k] = noContact[k]; });
   Object.keys(notice).forEach(function (k) { all[k] = notice[k]; });
   Object.keys(announce).forEach(function (k) { all[k] = announce[k]; });
   const sentCount = Object.keys(all).filter(function (k) { return all[k].sent; }).length;

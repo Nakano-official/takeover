@@ -817,6 +817,13 @@ h.chat.fail['y240002@mail.ryukoku.ac.jp'] = true;
 bulk = G.sendDmReminder();
 h.check(bulk.failed.length === 1 && bulk.failed[0].name === '業務なし 学生' && bulk.failed[0].phone === '090-0000-0002',
   '★送れなかった人を、氏名と電話番号で返す（職員が個別に連絡する）');
+// 名簿にいるのに連絡先DBに行が無い学生（ログイン不可）も、送れなかった人として出す（PR #59 のレビュー）
+h.chat.fail = {};
+h.add('staffs', { staff_id: 'S9', name: '連絡先なし 九郎', role: '学生', skills: 'テイク' });
+bulk = G.sendDmAnnouncement();
+const lost = bulk.failed.filter((f) => f.staff_id === 'S9')[0];
+h.check(!!lost && lost.name === '連絡先なし 九郎' && /連絡先DBに行がありません/.test(lost.reason),
+  '★名簿にいるのに連絡先DBに行が無い学生も、送れなかった人として氏名・ID・理由で出す');
 h.deployerEmail = 'deployer@mail.ryukoku.ac.jp';
 h.check(/スクリプトエディタ/.test(errOf(() => G.sendDmAnnouncement())), '画面からは実行できない（GAS エディタから実行する）');
 h.deployerEmail = '';
