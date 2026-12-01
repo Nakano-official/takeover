@@ -26,7 +26,7 @@ console.log('===== 画面の中の確認・お知らせ・入力の窓（#61〜#
 
 h.section('1) 入力の窓は、ボタンを押したときだけ実行する（#61）');
 {
-  const p = loadPage('approvals');
+  const p = loadPage('staffreg');
   const rejects = () => p.calls.filter((c) => c.name === 'rejectRegistration');
   p.ctx.reject('R1', p.el('btnR1'));
   h.check(!!p.ask() && /却下/.test(p.ask().title), '「却下」で理由の入力の窓が出る');

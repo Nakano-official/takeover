@@ -29,7 +29,9 @@ const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Input.gs', 'Notify.gs']);
 const G = h.G;
-// Notify.gs を読み込んだので、送信の一番下だけ差し替える（宛先と本文を記録する）
+// Notify.gs を読み込んだので、送信の一番下だけ差し替える（宛先と本文を記録する）。
+// 学生へは DM（Chat API の偽物・h.fakeChat）、職員スペースへは Webhook（postToWebhooks_）
+h.fakeChat();
 const posted = [];
 h.context.postToWebhooks_ = function (targets) {
   const out = {};
@@ -49,18 +51,19 @@ const NEXT = G.shiftDateStr_(D, 7);   // 翌週の同じ曜日
 
 function setup() {
   h.reset();
-  posted.length = 0;
+  posted.length = 0; h.chat.log.length = 0;
+  h.chat.log.length = 0; h.chat.fail = {};
   h.add('terms', { term_id: 'X-後期', system: 'semester', start_date: T.dateIn(-30), end_date: T.dateIn(90) });
   h.add('periods', { period: '移動前2', start_time: '10:45', end_time: '11:00', support_types: '介助', label: '移動介助' });
   h.add('periods', { period: '1', start_time: '09:15', end_time: '10:45' });
   h.add('periods', { period: '2', start_time: '11:00', end_time: '12:30' });
   [['S1', '学生 一郎'], ['S2', '学生 二郎'], ['S3', '学生 三郎'], ['S4', '代行 四郎']].forEach(function (s) {
     h.add('staffs', { staff_id: s[0], name: s[1], role: '学生', skills: 'テイク,介助' });
-    h.add('contacts', { staff_id: s[0], name: s[1], email: s[0].toLowerCase() + '@example.jp',
+    h.add('contacts', { staff_id: s[0], name: s[1], email: s[0].toLowerCase() + '@mail.ryukoku.ac.jp',
       webhook_url: s[0] === 'S2' ? '' : 'https://chat.googleapis.com/v1/spaces/' + s[0] });
   });
   h.add('staffs', { staff_id: 'T1', name: '職員 花子', role: '職員' });
-  h.add('contacts', { staff_id: 'T1', name: '職員 花子', email: 't1@example.jp' });
+  h.add('contacts', { staff_id: 'T1', name: '職員 花子', email: 't1@mail.ryukoku.ac.jp' });
   const c = (id, period, type, user, a, b, extra) => Object.assign({ course_id: id, quarter: 'X-後期', day: DAY,
     period: period, support_type: type, user_student: user, staff_a_id: a, staff_b_id: b || '' }, extra || {});
   h.add('courses', c('C1', '1', 'テイク', '架空 花子', 'S1', 'S2'));
@@ -70,8 +73,8 @@ function setup() {
   h.add('vacancies', { vacancy_id: 'V1', date: D, course_id: 'C1', absent_staff_id: 'S1', result: '' });
   h.add('vacancies', { vacancy_id: 'V2', date: D, course_id: 'C2', absent_staff_id: 'S3', result: '補充済', substitute_staff_id: 'S4' });
 }
-const asStaff = () => h.setUser({ staff_id: 'T1', name: '職員 花子', role: '職員', email: 't1@example.jp' });
-const asStudent = () => h.setUser({ staff_id: 'S1', name: '学生 一郎', role: '学生', email: 's1@example.jp' });
+const asStaff = () => h.setUser({ staff_id: 'T1', name: '職員 花子', role: '職員', email: 't1@mail.ryukoku.ac.jp' });
+const asStudent = () => h.setUser({ staff_id: 'S1', name: '学生 一郎', role: '学生', email: 's1@mail.ryukoku.ac.jp' });
 const errOf = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
 const held = (id, d) => G.courseHeldOn_(h.row('courses', 'course_id', id), d, G.classCalendar_());
 
@@ -101,14 +104,18 @@ h.check(h.row('vacancies', 'vacancy_id', 'V1').result === '休講', '★募集�
 h.check(h.notifiesOf('closed').some((n) => n.id === 'V1' && n.label === '休講'), '代行の候補へ締め切りを知らせる');
 h.check(r1.closedVacancies === 1 && r1.courses.join() === DAY + '1限 テイク', '画面へ返す要約（利用学生の名前は入れない）');
 // Chat
-const to = (key) => posted.filter((t) => t.key === key)[0];
+// 学生（S1 など）へは DM、職員スペース（'__staff__'）へは Webhook
+const to = (key) => {
+  if (key === '__staff__') return posted.filter((t) => t.key === '__staff_space__').pop();
+  return h.dmOf(key);
+};
 h.check(!!to('S1') && !!to('S2') && !!to('__staff__'), '★担当A・Bと職員スペースへ知らせる');
 h.check(!to('S3') && !to('S4'), '関係の無い人には送らない');
 h.check(to('S1').text.indexOf('休講です') !== -1 && to('S1').text.indexOf('教員の都合') !== -1, '本文に休講と理由');
-h.check(posted.every((t) => t.text.indexOf('架空') === -1), '★Chat に利用学生の名前を書かない');
+h.check(posted.concat(h.chat.log).every((t) => t.text.indexOf('架空') === -1), '★Chat に利用学生の名前を書かない');
 h.check(to('__staff__').text.indexOf('職員 花子') !== -1 && to('__staff__').text.indexOf('学生 一郎') !== -1,
   '職員スペースには担当と操作した職員を書く');
-h.check(r1.notify.people.some((p) => p.staff_id === 'S2' && !p.sent), 'Webhook の無い人は「届かなかった」と返す（電話で伝える）');
+h.check(r1.notify.people.every((p) => p.sent), '担当には DM で届いたと返す');
 // 欠勤連絡
 asStudent();
 h.check(/休講です/.test(errOf(() => G.submitAbsence('C1', D)) || ''), '★休講の日は欠勤連絡を受け付けない');
@@ -130,7 +137,7 @@ h.check(h.row('vacancies', 'vacancy_id', 'V2').result === '補充済', '決着�
 h.check(r2.courses.length === 2, '2コマを休講にしたと返す');
 
 h.section('4) 休講を取り消す');
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 asStudent();
 h.check(/職員権限/.test(errOf(() => G.uncancelClass({ course_id: 'C1', date: D })) || ''), '学生は取り消せない');
 asStaff();
@@ -158,7 +165,7 @@ asStaff();
 h.add('vacancies', { vacancy_id: 'V3', date: NEXT, course_id: 'C2', absent_staff_id: 'S3', result: '補充済', substitute_staff_id: 'S1' });
 G.cancelClass({ course_id: 'C2', date: D, reason: '教員の都合' });
 h.check(!!to('S4') && to('S4').text.indexOf('休講です') !== -1, '休講のとき、代行の人（S4）に知らせる');
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 const u3 = G.uncancelClass({ course_id: 'C2', date: D });
 h.check(!!to('S4') && to('S4').text.indexOf('取り消しました') !== -1, '★取り消したときも、代行の人（S4）に「いつも通り実施」を知らせる');
 h.check(!!to('S4') && to('S4').text.indexOf('2限') !== -1 && to('S4').text.indexOf('1限') === -1, '代行の人には、その人のコマだけを並べる');
@@ -170,16 +177,18 @@ setup();
 asStaff();
 h.row('vacancies', 'vacancy_id', 'V2').result = '職員対応';
 G.cancelClass({ course_id: 'C2', date: D, reason: '教員の都合' });
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 G.uncancelClass({ course_id: 'C2', date: D });
 h.check(!to('S4'), '補充済でない欠員の代行者欄は宛先にしない');
-// 代行の人に Webhook が無ければ「届かなかった」と返す
+// 代行の人に DM が送れなければ「届かなかった」と返し、職員スペースに氏名と電話番号を添える（D65）
 setup();
 asStaff();
-h.row('vacancies', 'vacancy_id', 'V2').substitute_staff_id = 'S2';   // S2 は Webhook なし
-G.cancelClass({ course_id: 'C2', date: D, reason: '教員の都合' });
-const u4 = G.uncancelClass({ course_id: 'C2', date: D });
-h.check(u4.notify.people.some((p) => p.staff_id === 'S2' && !p.sent), '★代行の人に届かなかったら、画面に「届かなかった」と返す');
+h.row('vacancies', 'vacancy_id', 'V2').substitute_staff_id = 'S2';
+h.chat.fail['s2@mail.ryukoku.ac.jp'] = true;   // S2 への DM は送れない
+const rFail = G.cancelClass({ course_id: 'C2', date: D, reason: '教員の都合' });
+h.check(rFail.notify.people.some((p) => p.staff_id === 'S2' && !p.sent), '★DM が送れなかった人は「届かなかった」と返す（電話で伝える）');
+h.check(/DM が届かなかった人/.test(to('__staff__').text) && to('__staff__').text.indexOf('学生 二郎') !== -1,
+  '★職員スペースへの知らせに、DM が届かなかった人の氏名を添える（D65）');
 
 h.section('7) 休講にした単発コマは欠勤連絡できない（issue #45）');
 setup();
@@ -215,7 +224,7 @@ h.check(/取り消して/.test(errOf(() => G.reopenVacancy('V1')) || ''), '先�
 h.check(h.row('vacancies', 'vacancy_id', 'V1').result === '休講', '結果は書き換えない');
 // 経路の漏れで開いたままになっていても、代行を確定させない
 h.row('vacancies', 'vacancy_id', 'V1').result = '';
-h.setUser({ staff_id: 'S4', name: '代行 四郎', role: '学生', email: 's4@example.jp' });
+h.setUser({ staff_id: 'S4', name: '代行 四郎', role: '学生', email: 's4@mail.ryukoku.ac.jp' });
 const c4 = G.claimVacancy('V1');
 h.check(c4.ok === false && /休講/.test(c4.message || ''), '★自分から代行に入れない');
 h.check(/休講です/.test(errOf(() => G.respondToVacancy('V1', '承諾')) || ''), '★代行依頼に承諾できない');
@@ -270,7 +279,7 @@ G.clearClassCalendarCache_();
 h.check(!held('C1', D).held, '前提：その日は授業の無い日でもある');
 h.check(G.cancelledNotice_(h.row('courses', 'course_id', 'C1'), D).indexOf('教員の都合') !== -1,
   '★全学休講と重なっても、個別の休講を見つける');
-posted.length = 0;
+posted.length = 0; h.chat.log.length = 0;
 const resBefore = h.db.responses.length;
 h.check(/休講です/.test(errOf(() => G.reopenVacancy('V1')) || ''), '★再オープンできない');
 const v1 = h.row('vacancies', 'vacancy_id', 'V1');
@@ -278,7 +287,7 @@ h.check(v1.result === '休講' && !v1.substitute_staff_id, '欠員の結果と�
 h.check(h.db.responses.length === resBefore && posted.length === 0, '回答も募集の通知も作らない');
 // 経路の漏れで開いたままでも、代行の回答・確定で止める
 v1.result = '';
-h.setUser({ staff_id: 'S4', name: '代行 四郎', role: '学生', email: 's4@example.jp' });
+h.setUser({ staff_id: 'S4', name: '代行 四郎', role: '学生', email: 's4@mail.ryukoku.ac.jp' });
 h.check(G.claimVacancy('V1').ok === false, '★自分から代行に入れない');
 h.check(/休講です/.test(errOf(() => G.respondToVacancy('V1', '承諾')) || ''), '★代行依頼に承諾できない');
 asStaff();

@@ -1,0 +1,47 @@
+<!--
+  支援室からの DM を承認してもらう帯（D65）。シフト確認・マイページの上に出す。
+
+  初めての相手からの DM は「メッセージのリクエスト」になり、通知は1度だけ。承認せずに閉じると見つけにくくなり、
+  次からの代行の依頼に気づけない。そこで、**承認するまで**画面を開くたびに帯を出す。
+
+  - 画面を出したあとで、裏で getMyDmStatus を呼ぶ（画面が開くのを待たせない）。まだ DM が無い人には、そこで1通届く
+  - 承認済み（joined）と分かったら、このブラウザに**7日間**覚えて、そのあいだは聞かない（Chat API を毎回呼ばない）。
+    覚えるのは**ログインしているアカウント（メール）ごと**。学籍番号の訂正で宛先が変わると別のアカウントになるので、覚えた値は使われない（PR #59 のレビュー）。
+    覚えるのはこの端末だけの目安で、名簿の「DM の承認を確かめる」はいつも Chat API に聞く
+  - 使い方：<?!= include('shared-dm') ?> を置き、画面の読み込みのあとで dmBannerCheck('<?= user.email ?>') を呼ぶ
+-->
+<style>
+  .dm-banner { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .dm-banner .dm-text { flex: 1 1 260px; }
+  .dm-banner[hidden] { display: none; }
+</style>
+<div id="dmBanner" class="notice warn dm-banner" role="status" hidden>
+  <div class="dm-text"><b>支援室からの DM を承認してください。</b><br>
+    代行の依頼などは Google Chat の DM に届きます。「メッセージのリクエスト」のままだと、次からの連絡に気づけないことがあります。
+    下のボタンで DM を開いて「承認」を押してください。</div>
+  <a class="btn primary sm" id="dmBannerOpen" href="#" target="_blank" rel="noopener">DM を開く</a>
+</div>
+<script>
+  var DM_REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
+  function dmBannerCheck(account) {
+    var key = 'dmJoined:' + String(account || '').toLowerCase();
+    try {
+      var at = Number(localStorage.getItem(key) || 0);
+      if (at && Date.now() - at < DM_REMEMBER_MS) return;
+    } catch (e) { /* 覚えられなくても動く */ }
+    if (!(window.google && google.script && google.script.run)) return;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res) return;
+        if (res.state === 'joined') {
+          try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* 覚えられなくても動く */ }
+          return;
+        }
+        if (res.state !== 'invited' || !res.url) return;   // 職員・確認がまだ・聞けなかったときは出さない
+        document.getElementById('dmBannerOpen').href = res.url;
+        document.getElementById('dmBanner').hidden = false;
+      })
+      .withFailureHandler(function () { /* 帯は無くても画面は使える */ })
+      .getMyDmStatus();
+  }
+</script>

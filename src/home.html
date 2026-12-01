@@ -227,6 +227,7 @@
   <?!= chrome ?>
 
   <main>
+    <?!= include('shared-dm') ?>
     <div class="filters">
       <!-- 常に見えている行。スマホでは「絞り込み」ボタンで下の toolbar を開閉する。
            マイビューは1タップで切り替えたいので、折りたたみの外に置く。 -->
@@ -318,7 +319,8 @@
       if (!(c.support_type === 'テイク' && !c.staffB && (!c.status || c.status === '通常'))) return false;
       if (isMine(c)) return false;
       var me = (DATA && DATA.me) || { skills: [], slotsByType: {} };
-      if (me.skills.length && me.skills.indexOf(c.support_type) === -1) return false; // スキル不適合
+      // 業務を選んでいない人は、どの業務にも入れない（D65。サーバーの候補の抽出 hasSkillFor_ と同じ判定）
+      if (me.skills.indexOf(c.support_type) === -1) return false;                       // スキル不適合・未選択
       // 空きコマは業務ごと（D32）。このコマの内容の空きコマだけを見る。
       var slots = (me.slotsByType && me.slotsByType[c.support_type]) || [];
       return slots.indexOf(c.day + c.period) !== -1;                                   // その時限が空き
@@ -1236,6 +1238,8 @@
     }
 
     load(null);
+    // 支援室からの DM を承認してもらう帯（D65）。画面を出したあとで裏で確かめる（職員にはサーバーが出さない答えを返す）
+    if (typeof dmBannerCheck === 'function') dmBannerCheck('<?= user.email ?>');
   </script>
 </body>
 </html>

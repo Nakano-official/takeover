@@ -80,10 +80,11 @@ const SHOTS = [
     clip: ['#modal .sheet'], marks: [{ sel: '#modal .m-act a.btn.danger' }] },
   { id: 'absence-2', page: 'student-absence', device: 'phone',
     clip: ['#form'], marks: [{ sel: '#submit' }] },
+  // 登録の前に確認のシートが出る（issue #54）。確認の「この内容で欠勤を登録」まで押してから撮る
   { id: 'absence-3', page: 'student-absence', device: 'phone',
-    steps: [{ click: '#submit' }], clip: ['#result'], marks: [] },
+    steps: [{ click: '#submit' }, { click: '#absConfirmGo' }], clip: ['#result'], marks: [] },
   { id: 'absence-4', page: 'student-absence-late', device: 'phone',
-    steps: [{ click: '#submit' }], clip: ['#result'], marks: [] },
+    steps: [{ click: '#submit' }, { click: '#absConfirmGo' }], clip: ['#result'], marks: [] },
 
   // ── 代行に入る（スマホ・学生）──
   { id: 'substitute-1', page: 'candidate-respond', device: 'phone',
@@ -121,9 +122,10 @@ const SHOTS = [
     clip: ['[id^="termtag-"] >> nth=0', '[id^="period-"] >> nth=0'],
     marks: [{ sel: '[id^="term-"] >> nth=0', n: 1 }] },
   // ── マイページ（スマホ・学生）──
+  // 電話番号は職員が名簿から入れるので、マイページには通知先だけ（D64）
   { id: 'mypage-1', page: 'student-mypage', device: 'phone',
-    clip: ['.card:has(.phone3)'],
-    marks: [{ sel: '.phone3', n: 1 }, { sel: '#webhookHelp', n: 2 }, { sel: '#webhook', n: 3 }] },
+    clip: ['#dmBanner'],
+    marks: [{ sel: '#dmBanner .dm-text b', n: 1 }, { sel: '#dmBannerOpen', n: 2 }] },
   { id: 'mypage-2', page: 'student-mypage', device: 'phone',
     clip: ['.card:has(.skills)'], marks: [{ sel: '.skills' }] },
   { id: 'mypage-3', page: 'student-mypage', device: 'phone',
@@ -136,15 +138,21 @@ const SHOTS = [
     marks: [{ sel: '#summary', n: 1 }, { sel: '.controls', n: 2 }] },
   { id: 'roster-2', page: 'staff-roster', device: 'pc',
     clip: ['#groups'], marks: [] },
-  { id: 'approvals-1', page: 'staff-approvals', device: 'pc',
-    clip: ['.rg.pending'],
-    marks: [
-      { sel: '[id^="role-"]', n: 1 }, { sel: '.rg.pending .checks', n: 2 },
-      { sel: '.ops .btn.primary', n: 3 }, { sel: '.ops .btn.danger', n: 4 },
-    ] },
-  { id: 'approvals-2', page: 'staff-approvals', device: 'pc',
+  // スタッフの登録（D64・D65）。名簿を貼って読み取ったところ
+  { id: 'staffreg-1', page: 'staff-staffreg', device: 'pc',
+    steps: [{ fill: ['#bulkText', '学部\t学籍\t氏名\t備考\n理工学部\tY250101\t山田　太郎\t\n文学部\tY259901\t架空　一郎\t\n経済学部\tY259902\t架空　二郎\t2回生'] },
+      { click: 'button:has-text("読み取って確かめる")' }],
+    clip: ['#reg'],
+    marks: [{ sel: '#bulkText', n: 1 }, { sel: 'button:has-text("読み取って確かめる")', n: 2 }, { sel: '#bulkGo', n: 3 }] },
+  { id: 'staffreg-2', page: 'staff-staffreg', device: 'pc',
     clip: ['#access'],
     marks: [{ sel: '#access .now b', n: 1 }, { sel: '#access .btn', n: 2 }] },
+  { id: 'staffreg-3', page: 'staff-staffreg', device: 'pc',
+    clip: ['#apps .rg'],
+    marks: [
+      { sel: '#apps .checks', n: 1 },
+      { sel: '#apps .ops .btn.primary', n: 2 }, { sel: '#apps .ops .btn.danger', n: 3 },
+    ] },
   // ── 休講（PC・職員・D60）──
   { id: 'cancel-1', page: 'staff-home', device: 'pc',
     steps: [{ click: card('C40') }],
@@ -284,6 +292,7 @@ async function shoot(browser, shot) {
   await page.waitForTimeout(400);
   for (const step of shot.steps || []) {
     if (step.click) await page.locator(visible(step.click)).first().click();
+    if (step.fill) await page.locator(step.fill[0]).first().fill(step.fill[1]);   // 入力欄に書く（名簿を貼る・D65）
     if (step.run) await page.evaluate(step.run);
     await page.waitForTimeout(step.wait || 350);
   }
@@ -322,7 +331,7 @@ async function shoot(browser, shot) {
  * 何度実行しても同じ結果になる（img にも data-shot と data-alt を残す）。
  */
 function embed(ids) {
-  const files = fs.readdirSync(SRC).filter((f) => /^help-.*\.html$/.test(f) && f !== 'help-webhook.html');
+  const files = fs.readdirSync(SRC).filter((f) => /^help-.*\.html$/.test(f));
   const sizes = {};
   const done = {};
   files.forEach(function (f) {

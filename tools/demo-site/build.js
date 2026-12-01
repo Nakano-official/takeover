@@ -45,7 +45,7 @@ const PERSONAS = {
   },
   staff: {
     label: '職員（支援室 職員）', viewer: 'staff',
-    pages: ['home', 'input', 'manage', 'vacancies', 'roster', 'approvals', 'terms', 'respond', 'mypage'],
+    pages: ['home', 'input', 'manage', 'vacancies', 'roster', 'staffreg', 'terms', 'respond', 'mypage'],
   },
   newcomer: {
     label: 'まだ登録していない人', viewer: 'newcomer',
@@ -54,6 +54,10 @@ const PERSONAS = {
   closed: {
     label: '準備中のときの学生（山田 太郎）', viewer: 'student', closed: true,
     pages: ['closed', 'mypage'],
+  },
+  fresh: {
+    label: '登録されたばかりの学生（新人 花子）', viewer: 'fresh',
+    pages: ['confirm'],
   },
 };
 
@@ -73,17 +77,20 @@ const INDEX = [
     ['staff', 'input', '', 'シフト入力'],
     ['staff', 'vacancies', '', '欠員一覧（学生から見えている状態）'],
     ['staff', 'roster', '', 'スタッフ名簿'],
-    ['staff', 'approvals', '', '利用登録の承認（承認待ち1件）'],
+    ['staff', 'staffreg', '', 'スタッフの登録（名簿を貼って登録・残っている申請1件）'],
     ['staff', 'terms', '', '学期設定'],
   ]],
   ['そのほか', [
-    ['newcomer', 'signup', '', '利用登録の申請（名簿に無いアカウントで開いたとき）'],
+    ['newcomer', 'signup', '', '登録がありません（名簿に無いアカウントで開いたとき）'],
     ['closed', 'closed', '', '準備中（学生への公開を閉じているとき）'],
+    ['fresh', 'confirm', '', '本人の確認（職員が登録した人が初めて開いたとき）'],
   ]],
 ];
 
 function pageTitle(pageKey) {
-  return pageKey === 'closed' ? h.value('CLOSED_PAGE').title : h.value('PAGES')[pageKey].title;
+  if (pageKey === 'closed') return h.value('CLOSED_PAGE').title;
+  if (pageKey === 'confirm') return h.value('CONFIRM_PAGE').title;
+  return h.value('PAGES')[pageKey].title;
 }
 
 // その人の担当コマ（欠勤連絡で選べるコマ）

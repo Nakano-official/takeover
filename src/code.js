@@ -30,14 +30,16 @@ const PAGES = {
   // マイページ（D28）。本人が自分の連絡先と空きコマを直す画面なので、職員・学生とも入れる。
   // 編集できる項目はサーバー側（Profile.gs）で固定してあり、画面からは増やせない。
   mypage:  { file: 'mypage',  title: 'マイページ',         staffOnly: false },
-  // 登録済みスタッフの一覧（職員限定）。連絡先を含むので staffOnly。読み取り専用で、
-  // 名簿を作るのは承認（approvals）だけ・本人の情報を直すのはマイページだけ、という経路は崩さない。
+  // 登録済みスタッフの一覧（職員限定）。連絡先を含むので staffOnly。
+  // 職員がここで氏名・電話・学籍番号を直す（D64・D65・StaffAdmin.gs）。登録は「スタッフの登録」の画面で行う。
+  // 空きコマ・業務は本人がマイページで直す。
   roster:  { file: 'roster',  title: 'スタッフ名簿',       staffOnly: true  },
-  // 利用登録の申請（D28）。**名簿（contacts）に無いアカウントでも開ける唯一の画面**。
-  // doGet が未登録者をここへ回す。ナビには出さない（登録済みの人には用が無いため）。
-  signup:  { file: 'signup',  title: '利用登録の申請',     staffOnly: false, helpOnly: ['webhook'] },
-  // 申請の承認（D28）。ここが staffs / contacts に行を作る唯一の経路。
-  approvals: { file: 'approvals', title: '利用登録の承認', staffOnly: true },
+  // 名簿（contacts）に無いアカウントで開いたときの案内。**名簿に無くても開ける唯一の画面**。
+  // doGet が未登録者をここへ回す。以前は利用登録の申請画面だったが、職員が登録する形にしたので案内だけ（D64）。
+  signup:  { file: 'signup',  title: '登録がありません',   staffOnly: false, noHelp: true },
+  // スタッフの登録（D65・2026-11-30）。支援室の名簿（Excel）を貼って登録する画面。以前の「利用登録の承認」（D28）を切り替えた。
+  // 学生への公開のスイッチ（D56）と、残っている昔の申請の承認・却下もここ。
+  staffreg: { file: 'staffreg', title: 'スタッフの登録', staffOnly: true },
   // M5Stack への USB 中継用（別担当）。職員がログイン済みのPCでこの画面を開いたままにし、
   // PC側の中継プログラムが window.readShiftUsbSummary() を読んで USB で端末へ送る。
   // ナビには出さない（人が操作する画面ではなく、中継が開きっぱなしにする画面のため）。
@@ -53,11 +55,10 @@ const HELP_TOPICS = {
   absence:    { file: 'help-absence',    title: '欠勤を連絡する' },
   substitute: { file: 'help-substitute', title: '代行に入る' },
   mypage:     { file: 'help-mypage',     title: 'マイページの使い方' },
-  webhook:    { file: 'help-webhook',    title: '通知先URLの作り方' },
   staff:      { file: 'help-staff',      title: '職員の操作', staffOnly: true },
   cancel:     { file: 'help-cancel',     title: '休講を登録する', staffOnly: true },
   roster:     { file: 'help-roster',     title: 'スタッフ名簿の見方', staffOnly: true },
-  approvals:  { file: 'help-approvals',  title: '申請を承認する', staffOnly: true },
+  staffreg:   { file: 'help-staffreg',   title: 'スタッフを登録する', staffOnly: true },
   terms:      { file: 'help-terms',      title: '学期を設定する', staffOnly: true },
 };
 
@@ -67,12 +68,14 @@ const SIGNUP_PAGE = 'signup';
 const MYPAGE_PAGE = 'mypage';
 // 学生への公開が「準備中」のときに学生へ出す画面（D56）。PAGES には入れない（?page= では開けない）
 const CLOSED_PAGE = { file: 'closed', title: '準備中', staffOnly: false };
+// 職員が登録した人が初めて開いたときの「あなたは〇〇さんですか？」（D64）。PAGES には入れない（?page= では開けない）
+const CONFIRM_PAGE = { file: 'confirm', title: 'はじめに', staffOnly: false, noHelp: true };
 
 // ナビに並べる画面（この順で表示する）。
 // respond は通知リンクから ?vacancy= 付きで開く画面なので、ナビには出さない。
 // ここに足せば全画面のナビに一斉に反映される（staffOnly は PAGES 側で自動判定）。
 // マイページはここに入れない。ヘッダー右上のユーザーアイコンから入る（renderChrome_）。
-const NAV_PAGES = ['home', 'absence', 'vacancies', 'input', 'manage', 'roster', 'approvals', 'terms'];
+const NAV_PAGES = ['home', 'absence', 'vacancies', 'input', 'manage', 'roster', 'staffreg', 'terms'];
 
 const DEFAULT_PAGE = 'home';
 // ROLE_STAFF（'職員'）はドメイン定数なので Constants.gs にある（関数内から参照すること）。
@@ -108,6 +111,11 @@ function doGet(e) {
     return renderPage_(PAGES[SIGNUP_PAGE], SIGNUP_PAGE, null, params);
   }
 
+  // 職員が登録して、本人がまだ確かめていない人は、どの画面を開いても確認の画面を出す（D64）
+  if (user.confirmed === false) {
+    return renderPage_(CONFIRM_PAGE, 'confirm', user, params);
+  }
+
   // 登録済みの人に申請画面は用が無いので既定画面へ送る
   if (pageKey === SIGNUP_PAGE) {
     return renderPage_(PAGES[DEFAULT_PAGE], DEFAULT_PAGE, user, params);
@@ -134,7 +142,7 @@ function doGet(e) {
 
 /**
  * ログイン中のユーザーを特定して { email, staff_id, name, role } を返す。
- * contacts でメール → staff_id を引き、staffs で role を引く。
+ * contacts でメールの「@より前」（account・D65）→ staff_id を引き、staffs で role を引く。
  * 登録が無ければ null。
  *
  * 結果は実行をまたいでキャッシュする（Identity.gs・D48）。シートが手で直されたら
@@ -147,12 +155,22 @@ function getCurrentUser_() {
 
   const who = cachedIdentity_(email, function () { return lookupIdentity_(email); });
   if (!who) return null;
-  return { email: email, staff_id: who.staff_id, name: who.name, role: who.role };
+  // confirmed：本人の確認（D64）。false のときだけ「まだ」。キャッシュに無い古い値（undefined）は確認済みとして扱う
+  return { email: email, staff_id: who.staff_id, name: who.name, role: who.role, confirmed: who.confirmed !== false };
 }
 
 // シートから本人を引く（キャッシュに無いときだけ呼ばれる）
+// contacts はメールを持たず account（「@より前」）を持つ（D65）。移行（migrateContactsToAccount）の前は
+// account 列が無いので、今まで通り email 列で引く（push してから移行するまでの間も、誰もが入れるように）。
 function lookupIdentity_(email) {
-  const contact = findRowCI_(SHEET.CONTACTS, 'email', email);
+  var contact;
+  if (hasAccountColumn_()) {
+    const account = accountOfEmail_(email);
+    if (!account) return null;   // 大学のアカウントでない
+    contact = findRowCI_(SHEET.CONTACTS, ACCOUNT_COL, account);
+  } else {
+    contact = findRowCI_(SHEET.CONTACTS, 'email', email);
+  }
   if (!contact) return null;
 
   const staff = findRow_(SHEET.STAFFS, 'staff_id', contact.staff_id);
@@ -162,6 +180,7 @@ function lookupIdentity_(email) {
     staff_id: String(contact.staff_id).trim(),
     name: staff ? staff.name : contact.name,
     role: staff ? String(staff.role).trim() : '',
+    confirmed: !isUnconfirmedContact_(contact),   // 職員が登録して、本人がまだ確かめていなければ false（D64）
   };
 }
 
@@ -237,7 +256,7 @@ function renderChrome_(config, pageKey, user) {
   // 未登録者（申請画面）にはナビを出さない。行ける画面がまだ無いので、
   // リンクを並べても押した先で弾かれるだけになる。
   // 準備中の学生にも出さない。行ける画面がマイページだけで、それは右上から入れる（D56）
-  const visible = (!user || isClosedFor_(user)) ? [] : NAV_PAGES.filter(function (key) {
+  const visible = (!user || isClosedFor_(user) || user.confirmed === false) ? [] : NAV_PAGES.filter(function (key) {
     const p = PAGES[key];
     if (!p) return false;
     if (p.staffOnly && !isStaff) return false;       // 職員限定画面は学生に出さない

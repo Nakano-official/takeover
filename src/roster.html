@@ -84,6 +84,13 @@
             border-radius: var(--radius-sm); padding: 1px 8px; font-size: .8rem; }
     .todo { margin: 0; padding-left: 18px; font-size: .84rem; color: var(--warn); line-height: 1.7; }
     .todo li { margin-bottom: 2px; }
+    /* 氏名・電話・学籍番号を直す窓（D64・D65）。見た目はヘルプのシート（shared-styles の .help-modal / .help-sheet） */
+    .sform .field { margin-bottom: 12px; }
+    .sform input[type=text] { width: 100%; font-size: .95rem; padding: 8px 10px; }
+    .sform .name2 { display: flex; gap: 8px; }
+    .sform .name2 input { flex: 1 1 0; min-width: 0; }
+    .smsg:empty { display: none; }
+    .smsg { margin: 8px 0 0; }
   </style>
 </head>
 <body>
@@ -95,14 +102,19 @@
     <div id="body" hidden>
       <div class="card">
         <h2>学生スタッフの状態</h2>
+        <div id="rosterMsg" class="smsg"></div>
         <div id="summary" class="summary"></div>
         <p class="hint" id="scope"></p>
+        <p class="hint" style="margin-top:8px">
+          <button type="button" class="btn sm" id="dmCheck" onclick="checkDm(this)">DM の承認を確かめる</button>
+          学生が支援室からの DM を承認したかを Chat に聞きます（数秒かかります）。未承認の人には声をかけてください。
+        </p>
       </div>
 
       <div class="card">
         <div class="controls">
           <div class="field">
-            <label for="q">氏名・ID・学籍番号・メールで検索</label>
+            <label for="q">氏名・ID・学籍番号で検索</label>
             <input type="text" id="q" placeholder="例：山田 / S003 / Y24">
           </div>
           <div class="field">
@@ -136,7 +148,24 @@
     </div>
   </main>
 
+  <!-- 氏名・電話・学籍番号を直す窓（D64・D65）。中身は開くたびに作る（電話番号の欄の id が1組しか無いため）。
+       登録は「スタッフの登録」の画面（staffreg.html）で行う -->
+  <div id="staffDialog" class="help-modal" hidden onclick="if (event.target === this) closeStaffDialog()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="staffDialogTitle">
+      <div class="help-head">
+        <h2 id="staffDialogTitle">氏名・電話・学籍番号を直す</h2>
+        <button type="button" class="help-x" onclick="closeStaffDialog()" aria-label="閉じる">×</button>
+      </div>
+      <div class="help-body sform" id="staffDialogBody"></div>
+      <div class="help-foot" style="justify-content:flex-end">
+        <button type="button" class="btn" onclick="closeStaffDialog()">やめる</button>
+        <button type="button" class="btn primary" id="staffDialogGo" onclick="staffDialogGo()">直す</button>
+      </div>
+    </div>
+  </div>
+
   <?!= include('shared-cache') ?>
+  <?!= include('shared-contact') ?>
   <script>
     var DATA = null;
     var OPEN_ID = '';       // 詳細を開いている人（1人だけ）
@@ -145,10 +174,11 @@
     // issue コード → 画面の文言。「何が起きるか」まで書く（項目名だけだと重さが伝わらない）
     var ISSUES = {
       contact:    { label: '連絡先DBに行が無い',   why: 'この人はログインできません。承認の途中で片側だけ作られた可能性があります。' },
+      skills:     { label: '業務が未選択',         why: '対応できる業務を本人がまだ選んでいません。選ぶまで、どの代行依頼も届きません。マイページから選んでもらってください。' },
       slots:      { label: '空きコマが未登録',     why: '対応する業務の空きコマが入っていません。その業務の代行依頼の候補に一度も出てきません。マイページから登録してもらってください。' },
       slotsStale: { label: '本人が更新していない', why: '空きコマは入っていますが、本人がマイページで出し直した記録がありません。学期が変わっていれば古い値のままです。' },
-      webhook:    { label: '通知先URLが未登録',    why: '代行依頼の通知が届きません。マイページから登録してもらってください。' },
-      phone:      { label: '電話番号が未登録',     why: '返信が無いときに職員から連絡できません。' }
+      phone:      { label: '電話番号が未登録',     why: '返信が無いときに職員から連絡できません。この画面の「氏名・電話・学籍番号を直す」から入れられます。' },
+      unconfirmed: { label: '本人の確認がまだ',    why: 'まだ一度も開いていないか、「あなたは〇〇さんですか？」に答えていません。確かめるまで通知は届きません。「違う」と答えた場合は、学籍番号を確かめてください。' }
     };
 
     function escapeHtml(s) {
@@ -174,11 +204,16 @@
       } else {
         chips.push(chip('*', 'warn', '要対応 ' + s.needsAction + ' 人'));
       }
+      chips.push(chip('skills', s.noSkills ? 'warn' : 'zero', '業務未選択 ' + s.noSkills));
       chips.push(chip('slots', s.noSlots ? 'warn' : 'zero', '空きコマ未登録 ' + s.noSlots));
       chips.push(chip('slotsStale', s.slotsStale ? 'warn' : 'zero', '本人未更新 ' + s.slotsStale));
-      chips.push(chip('webhook', s.noWebhook ? 'warn' : 'zero', '通知先なし ' + s.noWebhook));
+      if (DMSTATE) {
+        var notJoined = DATA.rows.filter(function (r) { return r.isStudent && r.confirmed && DMSTATE[r.staff_id] && DMSTATE[r.staff_id].state !== 'joined'; }).length;
+        chips.push('<span class="chip ' + (notJoined ? 'warn' : 'zero') + '">DM 未承認 ' + notJoined + '</span>');
+      }
       chips.push(chip('phone', s.noPhone ? 'warn' : 'zero', '電話なし ' + s.noPhone));
       if (s.noContact) chips.push(chip('contact', 'warn', 'ログイン不可 ' + s.noContact));
+      if (s.unconfirmed) chips.push(chip('unconfirmed', 'warn', '確認まだ ' + s.unconfirmed));
       document.getElementById('summary').innerHTML = chips.join('');
 
       document.getElementById('scope').innerHTML =
@@ -187,7 +222,7 @@
         ' のコマ数です（終わった単発コマは数えません）。' +
         (DATA.pendingRegistrations
           ? ' 承認待ちの利用登録が <b>' + DATA.pendingRegistrations + ' 件</b>あります（' +
-            '<a href="<?= appUrl ?>?page=approvals">利用登録の承認</a>）。'
+            '<a href="<?= appUrl ?>?page=staffreg">スタッフの登録</a>）。'
           : '');
     }
 
@@ -208,7 +243,7 @@
         if (ISSUE_FILTER === '*' && r.issues.length === 0) return false;
         if (ISSUE_FILTER && ISSUE_FILTER !== '*' && r.issues.indexOf(ISSUE_FILTER) === -1) return false;
         if (q) {
-          var hay = (r.name + ' ' + r.staff_id + ' ' + r.studentNo + ' ' + r.email).toLowerCase();
+          var hay = (r.name + ' ' + r.staff_id + ' ' + r.studentNo + ' ' + r.account).toLowerCase();
           if (hay.indexOf(q) === -1) return false;
         }
         return true;
@@ -250,7 +285,7 @@
       document.getElementById('foot').textContent = '最終取得: ' + DATA.generatedAt;
     }
 
-    // 入学年度（メールの学籍番号の2桁）ごとにまとめる。古い年度から。読めない学生・職員は最後（D61）
+    // 入学年度（学籍番号の2桁）ごとにまとめる。古い年度から。読めない学生・職員は最後（D61）
     function groupsOf(rows) {
       var byKey = {};
       var keys = [];
@@ -277,18 +312,51 @@
         : (r.isStudent ? '<span class="stale">未更新</span>' : '<span class="na">—</span>');
       var kv = function (k, v) { return '<span>' + k + '</span><span>' + v + '</span>'; };
       var body = '<div class="kv">' +
-        kv('業務', escapeHtml(r.skills || '全対応')) +
+        kv('業務', r.skills ? escapeHtml(r.skills) : '<span class="no">未選択</span>') +
         (r.isStudent ? kv('空きコマ', slotCells(r) + '<span class="na">（テイク/介助）</span>') : '') +
         (r.isStudent ? kv('更新', updated) : '') +
         kv('担当', r.courseCount + ' コマ') +
         kv('電話', (r.isStudent || r.phone) ? mark(!!r.phone, escapeHtml(r.phone), '未登録') : '<span class="na">—</span>') +
-        (r.isStudent ? kv('通知', mark(r.hasWebhook, '届く', '届かない')) : '') +
+        (r.isStudent ? kv('DM', dmLabel(r)) : '') +
         '</div>';
       return '<div class="' + cls + '" data-id="' + escapeAttr(r.staff_id) + '">' +
         '<div class="top"><span class="nm">' + escapeHtml(r.name || '（氏名なし）') + '</span>' +
           '<span class="sid">' + escapeHtml(r.studentNo || r.staff_id) + '</span>' +
           (r.isStudent ? '' : '<span class="role staff">' + escapeHtml(r.role || '職員') + '</span>') + '</div>' +
         body + '</div>';
+    }
+
+    // DM を承認したか（D65）。「DM の承認を確かめる」を押すまでは聞いていないので「—」
+    function dmLabel(r) {
+      if (!r.confirmed) return '<span class="na">確認まだ</span>';
+      var st = DMSTATE && DMSTATE[r.staff_id];
+      if (!st) return '<span class="na">—</span>';
+      if (st.state === 'joined') return '<span class="yes">承認済み</span>';
+      if (st.state === 'invited') return '<span class="no">未承認</span>';
+      if (st.state === 'none') return '<span class="no">まだ送っていない</span>';
+      return '<span class="no" title="' + escapeAttr(st.reason || '') + '">確かめられない</span>';
+    }
+
+    // 職員が押したときだけ、確認済みの学生全員の DM の状態を Chat API に聞く（D65。開くたびには聞かない）
+    var DMSTATE = null;
+    function checkDm(btn) {
+      if (!DATA) return;
+      var ids = DATA.rows.filter(function (r) { return r.isStudent && r.confirmed; }).map(function (r) { return r.staff_id; });
+      btn.disabled = true;
+      btn.textContent = '確かめています…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          DMSTATE = res || {};
+          btn.disabled = false;
+          btn.textContent = 'DM の承認をもう一度確かめる';
+          render();
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'DM の承認を確かめる';
+          setRosterMsg('err', 'DM の承認を確かめられませんでした：' + err.message);
+        })
+        .getDmStates(ids);
     }
 
     // 業務ごとの空きコマ件数。対応しない業務は薄く、対応するのに0件なら赤で出す。
@@ -326,16 +394,15 @@
           '<button type="button" class="btn sm" data-close="1">閉じる</button></div>' +
         '<dl class="dl">' +
           kv('スタッフID', r.staff_id) +
-          kv('メール', r.email) +
+          kv('学籍番号', r.account) +
           kv('電話番号', r.phone) +
-          '<dt>通知先URL</dt><dd' + (r.hasWebhook ? '' : ' class="empty"') + '>' +
-            (r.hasWebhook ? '登録あり（URL は表示しません）' : '（未登録・代行依頼が届きません）') +
-          '</dd>' +
+          (r.isStudent ? '<dt>DM</dt><dd>' + dmLabel(r) + '</dd>' : '') +
           slots +
           kv('空きコマ更新', r.slots_updated_at) +
         '</dl>' + todo +
-        '<p class="hint">電話・通知先URL・空きコマ・対応業務は<b>本人がマイページから</b>直せます。' +
-        '氏名と区分は<b>職員が名簿（staffs）で</b>直します。</p>' +
+        '<p><button type="button" class="btn sm" data-edit="' + escapeAttr(r.staff_id) + '">氏名・電話・学籍番号を直す</button></p>' +
+        '<p class="hint">氏名・電話・学籍番号は<b>職員がここで</b>直します。電話番号・空きコマ・対応業務は<b>本人がマイページから</b>直します。' +
+        '区分は名簿（staffs）で直します。</p>' +
         '</div>';
     }
 
@@ -348,7 +415,7 @@
         'この人はログインしても「利用登録がありません」になります。<br>' +
         list.map(function (c) {
           return '・' + escapeHtml(c.name || '（氏名なし）') + '（' +
-            escapeHtml(c.email || 'メール未登録') + '／staff_id: ' +
+            escapeHtml(c.account || '学籍番号なし') + '／staff_id: ' +
             escapeHtml(c.staff_id || '空') + '）';
         }).join('<br>') + '</div>';
     }
@@ -357,6 +424,8 @@
     // 箱を押すと、そのまとまりの下に詳細を開く（もう一度押すか「閉じる」で閉じる。開くのは1人だけ）
     document.getElementById('groups').addEventListener('click', function (ev) {
       if (ev.target.closest('[data-close]')) { OPEN_ID = ''; render(); return; }
+      var edit = ev.target.closest('[data-edit]');
+      if (edit) { openStaffDialog('edit', edit.getAttribute('data-edit')); return; }
       var box = ev.target.closest('.pc');
       if (!box) return;
       var id = box.getAttribute('data-id');
@@ -383,12 +452,108 @@
       el.addEventListener('change', render);
     });
 
-    // 同じタブで再び開いたときは前回の名簿を先に出す（D49）。読み取り専用なので操作は止めない。
+    // ── 氏名・電話・学籍番号を直す（D64・D65）──────────────────────
+    //
+    // 登録は「スタッフの登録」の画面（staffreg.html）に移した（2026-11-30）。ここは直すだけ。
+    // 電話番号の3つの欄（shared-contact）は id が1組だけなので、窓の中身は開くたびに作る。
+    var DIALOG = { staffId: '' };
+
+    function setRosterMsg(kind, text) {
+      document.getElementById('rosterMsg').innerHTML =
+        text ? '<div class="notice ' + kind + '">' + escapeHtml(text) + '</div>' : '';
+    }
+    function setDialogMsg(kind, html) {
+      var el = document.getElementById('staffDialogMsg');
+      if (el) el.innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
+    }
+    function splitName(name) {
+      var s = String(name || '').trim();
+      var i = s.search(/[\s　]/);
+      return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i).trim()];
+    }
+    function rowById(id) {
+      return ((DATA && DATA.rows) || []).filter(function (r) { return r.staff_id === id; })[0] || null;
+    }
+
+    function openStaffDialog(mode, staffId) {
+      if (viewCacheLocked()) return;
+      DIALOG = { staffId: staffId || '' };
+      var r = rowById(staffId);
+      var nm = splitName(r && r.name);
+      // 学生スタッフでない行（職員など）の学籍番号はログインの識別子なので変えられない（サーバーも拒否する）
+      var lockAcc = r && !r.isStudent;
+      var body = '<div class="field"><label for="sAccount">学籍番号</label>' +
+          '<input id="sAccount" type="text" autocomplete="off" placeholder="例：Y259999" value="' + escapeAttr(r ? r.account : '') + '"' +
+            (lockAcc ? ' readonly' : '') + '>' +
+          (lockAcc
+            ? '<p class="hint">学生スタッフでない人の学籍番号（ログインのアカウント）は、この画面からは変えられません。</p>'
+            : '<p class="hint">大学のメールアドレスを貼ってもかまいません（「@」より前を使います）。' +
+              '変えると、本人の確認（「あなたは〇〇さんですか？」）をやり直します。</p>') + '</div>' +
+        '<div class="field"><label for="sFamily">氏名（姓と名）</label><div class="name2">' +
+          '<input id="sFamily" type="text" placeholder="姓" value="' + escapeAttr(nm[0]) + '">' +
+          '<input id="sGiven" type="text" placeholder="名" value="' + escapeAttr(nm[1]) + '"></div></div>' +
+        phoneFieldHtml(r ? r.phone : '', '本人がマイページで入れる番号です。本人から頼まれたときなどに直してください。');
+      document.getElementById('staffDialogBody').innerHTML = body + '<div id="staffDialogMsg" class="smsg"></div>';
+      var go = document.getElementById('staffDialogGo');
+      go.textContent = '直す';
+      go.disabled = false;
+      var modal = document.getElementById('staffDialog');
+      modal.hidden = false;
+      document.body.classList.add('help-open');
+      dialogOpen(modal, document.getElementById('sAccount'));
+    }
+
+    function closeStaffDialog() {
+      var modal = document.getElementById('staffDialog');
+      if (modal.hidden) return;
+      modal.hidden = true;
+      document.body.classList.remove('help-open');
+      dialogClose(modal);
+    }
+
+    function staffDialogGo() {
+      if (viewCacheLocked()) return;
+      var go = document.getElementById('staffDialogGo');
+      var err = phoneError();
+      if (err) { setDialogMsg('err', escapeHtml(err)); return; }
+      var cur = rowById(DIALOG.staffId);
+      var entry = {
+        staff_id: DIALOG.staffId,
+        account: document.getElementById('sAccount').value.trim(),
+        account_before: cur ? cur.account : '',   // ほかの画面で学籍番号が直されていたら、サーバーが止める
+        family_name: document.getElementById('sFamily').value.trim(),
+        given_name: document.getElementById('sGiven').value.trim(),
+        phone: phoneValue(),
+      };
+      go.disabled = true;
+      go.textContent = '直しています…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          go.textContent = '直す';
+          closeStaffDialog();
+          setRosterMsg('ok', '直しました。' + (res && res.reconfirm ? '学籍番号を変えたので、本人の確認をやり直します。' : ''));
+          viewCacheClear();
+          load();
+        })
+        .withFailureHandler(function (e) {
+          go.disabled = false;
+          go.textContent = '直す';
+          setDialogMsg('err', escapeHtml(e.message));
+        })
+        .updateStaffContact(entry);
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeStaffDialog();
+    });
+
+    // 同じタブで再び開いたときは前回の名簿を先に出す（D49）。登録・修正があるので、前回の表示の間は操作を止める（lock）。
     function load() {
       viewCacheLoad({
         owner: '<?= user.staff_id ?>',
         key: 'getStaffRoster',
         rootId: 'body',
+        lock: true,   // 登録・修正をするので、前回の表示の間は操作させない（D49）
         run: function (ok, ng) {
           google.script.run.withSuccessHandler(ok).withFailureHandler(ng).getStaffRoster();
         },

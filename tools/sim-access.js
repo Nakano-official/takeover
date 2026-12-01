@@ -48,8 +48,8 @@ h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'Class
   'Identity.gs', 'code.js']);
 const G = h.G;
 
-const STAFF = { staff_id: 'T1', name: '職員 花子', role: '職員', email: 'staff@example.ac.jp' };
-const STUDENT = { staff_id: 'S1', name: '学生 太郎', role: '学生', email: 'student@example.ac.jp' };
+const STAFF = { staff_id: 'T1', name: '職員 花子', role: '職員', email: 'staff@mail.ryukoku.ac.jp' };
+const STUDENT = { staff_id: 'S1', name: '学生 太郎', role: '学生', email: 'student@mail.ryukoku.ac.jp' };
 
 function setup() {
   h.reset();
@@ -89,7 +89,7 @@ as(STUDENT);
 });
 h.check(pageOf('') === 'closed', 'ページ指定なしも準備中の画面');
 h.check(pageOf('mypage') === 'mypage', 'マイページは開ける');
-h.check(pageOf('approvals') === 'closed', '職員の画面を指定しても準備中の画面（中身は出ない）');
+h.check(pageOf('staffreg') === 'closed', '職員の画面を指定しても準備中の画面（中身は出ない）');
 const chrome = G.renderChrome_({ file: 'mypage', title: 'マイページ' }, 'mypage', G.getCurrentUser_());
 h.check(!/\?page=home"/.test(chrome) && !/\?page=absence"/.test(chrome), 'ナビに使えない画面を並べない');
 h.check(/\?page=mypage"/.test(chrome), '右上からマイページへ入れる');
@@ -112,13 +112,13 @@ h.check(h.db.vacancies.length === 0, '欠員は1件も作られていない');
 
 h.section('4) 準備中でも職員はいつも通り');
 as(STAFF);
-h.check(pageOf('home') === 'home' && pageOf('approvals') === 'approvals', '職員はシフト確認・承認画面を開ける');
+h.check(pageOf('home') === 'home' && pageOf('staffreg') === 'staffreg', '職員はシフト確認・スタッフの登録の画面を開ける');
 h.check(errOf(() => G.getDashboardData()) === null, '職員はシフトのデータを読める');
-h.check(/\?page=approvals"/.test(G.renderChrome_({ file: 'home', title: 'シフト確認' }, 'home', G.getCurrentUser_())),
+h.check(/\?page=staffreg"/.test(G.renderChrome_({ file: 'home', title: 'シフト確認' }, 'home', G.getCurrentUser_())),
   '職員のナビはいつも通り');
 
 h.section('5) 準備中でも未登録の人は申請画面へ');
-h.setEmail('newcomer@example.ac.jp');
+h.setEmail('newcomer@mail.ryukoku.ac.jp');
 h.check(pageOf('home') === 'signup', '名簿に無い人は申請画面');
 
 h.section('6) 公開に戻すと学生も使える');

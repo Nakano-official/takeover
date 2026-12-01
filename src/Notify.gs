@@ -1,14 +1,15 @@
 /**
  * Google Chat 通知
  *
- * Incoming Webhook へ POST してメッセージを送る。
- *  - 職員向けスペース : スクリプトプロパティ CHAT_WEBHOOK_URL
- *  - スタッフ個人      : 連絡先DB contacts の webhook_url 列（個別スペースのWebhook）
+ *  - 職員向けスペース : Incoming Webhook（スクリプトプロパティ CHAT_WEBHOOK_URL）へ POST する
+ *  - 学生スタッフ     : 支援室アカウントから Chat API で **DM** を送る（D65・下の「学生への DM」）。
+ *                       以前は本人が作った個人スペースの Webhook（contacts.webhook_url）へ送っていた
  *
  * 設計方針：
  *  - 通知の失敗で欠員登録などの主処理を巻き込まない（呼び出し側で try/catch する）
- *  - 送信結果は { 成否・理由 } を集約して返し、職員が状況を把握できるようにする
- *  - 外部リクエスト（UrlFetchApp）の権限が必要。初回実行時に承認ダイアログが出る。
+ *  - 送信結果は { 成否・理由 } を集約して返し、職員が状況を把握できるようにする。
+ *    DM が送れなかった人は、職員スペースへの通知に氏名と電話番号を添える（D65）
+ *  - 外部リクエスト（UrlFetchApp）と Chat API の権限が必要（appsscript.json の oauthScopes）
  */
 
 const PROP_STAFF_WEBHOOK = 'CHAT_WEBHOOK_URL';
@@ -118,35 +119,209 @@ function getStaffSpaceWebhookOrEmpty_() {
   return String(PropertiesService.getScriptProperties().getProperty(PROP_STAFF_WEBHOOK) || '').trim();
 }
 
+// ─── 学生への DM（Chat API・D65）──────────────────────────────
+//
+// 学生への通知は、支援室アカウント（スクリプトを動かすアカウント）から各学生への **DM** で送る（2026-11 に Webhook から替えた）。
+// 職員スペースへの通知は今まで通り Webhook（上の postToWebhooks_）。
+//
+//  - DM の状態（場所・承認したか・送れたか）は**シートに持たない**。送るたびに Chat API で DM の場所を探し、無ければ作る。
+//    何人分も同時に聞く（UrlFetchApp.fetchAll）ので、人数が増えても往復の回数は変わらない（探す・作る・送るの最大3回）
+//  - 宛先は contacts.account（学籍番号）から作る大学のメール（emailOfAccount_）。**account 列が無いあいだ（移行の前）は送らない**
+//  - **本人の確認がまだの人には送らない**（D64）。例外は「登録のお知らせ」（opts.allowUnconfirmed）だけ
+//  - **すべての DM に、DM の承認のお願いを添える**（DM_ACCEPT_NOTE）。初めての相手からの DM は「メッセージのリクエスト」になり、
+//    承認しないと次からの連絡に気づけないため（2026-11-30 の試験）
+//  - 送れなかった人は、職員スペースへの通知に「氏名（電話番号）」を添えて知らせる（dmFailureText_）
+//
+// 権限：chat.spaces.create（DM を作る）・chat.spaces.readonly（DM を探す）・chat.messages.create（送る）。
+// GAS のプロジェクトを Cloud のプロジェクトにひも付け、appsscript.json の oauthScopes に書く必要がある（backlog 16）。
+
+const CHAT_API_BASE_ = 'https://chat.googleapis.com/v1/';
+
+// すべての DM の最後に添える（D65）。文面はここ1か所だけで持つ
+const DM_ACCEPT_NOTE =
+  '\n\n――\nこのメッセージが「メッセージのリクエスト」として届いたときは、「承認」を押してください。' +
+  '承認しないと、次からの代行の依頼などに気づけないことがあります。';
+
 /**
- * staff_id → webhook_url のマップを1回の読み取りで作る（backlog 10-10）。
- * 従来は候補1人ごとに getStaffWebhook_ → findRow_ → contacts 全読みで、
- * 候補n人なら contacts をn回読んでいた。
+ * Chat API をまとめて呼ぶ（UrlFetchApp.fetchAll）。スクリプトを動かすアカウントの権限で呼ぶ。
+ * @param {Array<{method:string, path:string, body:Object}>} reqs  path は 'spaces:setup' などの v1/ より後ろ
+ * @return {Array<{code:number, json:Object, text:string}>}
  */
-function buildWebhookMap_() {
-  const map = {};
-  readRows_(SHEET.CONTACTS).forEach(function (c) {
-    map[String(c.staff_id).trim()] = String(c.webhook_url || '').trim();
+function chatApiFetchAll_(reqs) {
+  if (!reqs.length) return [];
+  const token = ScriptApp.getOAuthToken();
+  const responses = UrlFetchApp.fetchAll(reqs.map(function (r) {
+    const o = {
+      url: CHAT_API_BASE_ + r.path,
+      method: r.method || 'get',
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,   // 失敗も HTTP コードで判定する
+    };
+    if (r.body) {
+      o.contentType = 'application/json; charset=UTF-8';
+      o.payload = JSON.stringify(r.body);
+    }
+    return o;
+  }));
+  return responses.map(function (res) {
+    const text = res.getContentText();
+    var json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (e) { /* JSON でない返事は text のまま */ }
+    return { code: res.getResponseCode(), json: json, text: text };
   });
-  return map;
 }
 
-// スタッフ個人の Webhook URL を連絡先DBから取得する（無ければ空文字）
-function getStaffWebhook_(staffId) {
-  return buildWebhookMap_()[String(staffId).trim()] || '';
+function chatApiError_(r) {
+  const msg = (r.json && r.json.error && r.json.error.message) || String(r.text || '').slice(0, 200);
+  return 'Chat API（HTTP ' + r.code + '）: ' + msg;
+}
+
+/**
+ * DM の宛先（staff_id → {email, phone, unconfirmed}）を、連絡先DBを1回読んで作る。
+ * account 列が無い（移行の前）ときは email が空になる（送らない）。
+ */
+function dmRecipients_() {
+  const out = {};
+  const hasAccount = hasAccountColumn_();
+  readRows_(SHEET.CONTACTS).forEach(function (c) {
+    const id = String(c.staff_id || '').trim();
+    if (!id) return;
+    out[id] = {
+      email: hasAccount ? emailOfAccount_(contactAccount_(c)) : '',
+      phone: String(c.phone || '').trim(),
+      unconfirmed: isUnconfirmedContact_(c),
+    };
+  });
+  return out;
+}
+
+/**
+ * 学生へ DM を送る（何人分も同時に）。
+ * @param {Array<{key:string, text:string}>} targets  key は staff_id
+ * @param {{allowUnconfirmed:boolean}} [opts] allowUnconfirmed … 確認がまだの人にも送る（登録のお知らせだけ・D65）
+ * @return {Object} key → {sent:boolean, reason:string, phone:string}
+ */
+function sendDms_(targets, opts) {
+  const o = opts || {};
+  const out = {};
+  const list = targets || [];
+  if (!list.length) return out;
+  if (!hasAccountColumn_()) {
+    list.forEach(function (t) {
+      out[t.key] = { sent: false, phone: '', reason: '連絡先DBの移行（migrateContactsToAccount）がまだのため、DM を送っていません' };
+    });
+    return out;
+  }
+  const rec = dmRecipients_();
+  const todo = [];
+  list.forEach(function (t) {
+    const key = String(t.key).trim();
+    const r = rec[key];
+    out[key] = { sent: false, phone: r ? r.phone : '', reason: '' };
+    if (!r) { out[key].reason = '連絡先DBに行がありません'; return; }
+    if (r.unconfirmed && !o.allowUnconfirmed) { out[key].reason = '本人の確認がまだのため送っていません'; return; }
+    if (!r.email) { out[key].reason = '学籍番号が登録されていません'; return; }
+    todo.push({ key: key, email: r.email, text: String(t.text || '') + DM_ACCEPT_NOTE, space: '' });
+  });
+  if (!todo.length) return out;
+
+  try {
+    // 1. DM の場所を探す
+    const found = chatApiFetchAll_(todo.map(function (t) {
+      return { method: 'get', path: 'spaces:findDirectMessage?name=' + encodeURIComponent('users/' + t.email) };
+    }));
+    const needSetup = [];
+    todo.forEach(function (t, i) {
+      const r = found[i];
+      if (r.code >= 200 && r.code < 300 && r.json && r.json.name) t.space = r.json.name;
+      else if (r.code === 404) needSetup.push(t);          // まだ DM が無い → 作る
+      else out[t.key].reason = chatApiError_(r);
+    });
+    // 2. 無ければ作る（初めての相手には「メッセージのリクエスト」として届く）
+    const made = chatApiFetchAll_(needSetup.map(function (t) {
+      return {
+        method: 'post', path: 'spaces:setup',
+        body: { space: { spaceType: 'DIRECT_MESSAGE' }, memberships: [{ member: { name: 'users/' + t.email, type: 'HUMAN' } }] },
+      };
+    }));
+    needSetup.forEach(function (t, i) {
+      const r = made[i];
+      if (r.code >= 200 && r.code < 300 && r.json && r.json.name) t.space = r.json.name;
+      else out[t.key].reason = chatApiError_(r);
+    });
+    // 3. 送る（space の名前は「spaces/…」のまま使う）
+    const ready = todo.filter(function (t) { return t.space; });
+    const sent = chatApiFetchAll_(ready.map(function (t) {
+      return { method: 'post', path: t.space + '/messages', body: { text: t.text } };
+    }));
+    ready.forEach(function (t, i) {
+      const r = sent[i];
+      if (r.code >= 200 && r.code < 300) { out[t.key].sent = true; out[t.key].reason = ''; }
+      else out[t.key].reason = chatApiError_(r);
+    });
+  } catch (e) {
+    // 通信の基盤ごと失敗（クォータ超過・権限がひも付いていない等）。まだ送れていない人を全員失敗にする
+    todo.forEach(function (t) { if (!out[t.key].sent && !out[t.key].reason) out[t.key].reason = e.message; });
+  }
+  return out;
+}
+
+/**
+ * DM が送れなかった人を、職員スペースへの通知に添える文にする（D65）。送れなかった人がいなければ空文字。
+ * @param {Object} result   sendDms_ の戻り
+ * @param {Object} nameById staff_id → 氏名
+ */
+const DM_FAILURE_MAX_LINES = 20;    // 添える人数の上限（残りは人数だけ書く）
+const DM_FAILURE_REASON_MAX = 60;   // 理由は短く切る（権限の失敗などで長い文が全員ぶん並ばないように）
+
+function dmFailureText_(result, nameById) {
+  const failed = Object.keys(result || {}).filter(function (k) { return !result[k].sent; });
+  if (!failed.length) return '';
+  // Chat のメッセージには長さの上限がある（約32,000バイト）。全員が一斉に失敗しても、欠員の知らせそのものが
+  // 拒否されないよう、人数と理由の長さに上限を置く（PR #59 のレビュー）
+  const lines = failed.slice(0, DM_FAILURE_MAX_LINES).map(function (k) {
+    const r = result[k];
+    const why = String(r.reason || '');
+    return '・' + (nameById[k] || k) + '（電話: ' + (r.phone || '未登録') + '）… ' +
+      (why.length > DM_FAILURE_REASON_MAX ? why.slice(0, DM_FAILURE_REASON_MAX) + '…' : why);
+  });
+  if (failed.length > DM_FAILURE_MAX_LINES) {
+    lines.push('ほか ' + (failed.length - DM_FAILURE_MAX_LINES) + ' 人（欠員補充管理の候補の一覧で確かめてください）');
+  }
+  return '\n\n⚠️ *DM が届かなかった人 ' + failed.length + ' 人*（電話などで直接連絡してください）\n' + lines.join('\n');
+}
+
+/**
+ * 通知の結果から vacancies.notify_status の値を決める（完了／一部未達／失敗）。
+ * @param {boolean} staffOk  職員スペースに届いたか
+ * @param {Array<{sent:boolean}>} people  DM を送ろうとした相手
+ * @param {Array<string>} errors
+ */
+function notifyStatusOf_(staffOk, people, errors) {
+  const sentCount = people.filter(function (c) { return c.sent; }).length;
+  if (!staffOk && sentCount === 0) return NOTIFY_STATUS.FAILED;
+  // 職員 or 一部の人には届いたが、未達（DM が送れなかった人など）が残る
+  if (errors.length > 0 || sentCount < people.length) return NOTIFY_STATUS.PARTIAL;
+  return NOTIFY_STATUS.DONE;
+}
+
+/**
+ * 職員スペースへの通知が無い場面で DM が送れなかったとき、職員スペースへ短く知らせる（D65）。
+ * @return {string} 知らせられなかったときの理由（知らせた・送る必要が無かったときは空）
+ */
+function postDmFailuresToStaff_(title, result, nameById) {
+  const text = dmFailureText_(result, nameById);
+  if (!text) return '';
+  try {
+    postToWebhook_(getStaffSpaceWebhook_(), title + text);
+    return '';
+  } catch (e) {
+    return '職員スペース: ' + e.message;
+  }
 }
 
 // ─── 欠員通知（メイン）──────────────────────────────────────
 
-/**
- * 欠員1件について、職員スペースと代行候補者へ通知を送る。
- * 候補者には回答画面（respond）への個別リンクを添える。
- * 送信後 vacancies.notify_status を更新する。
- *
- * @param  {string}  vacancyId
- * @param  {boolean} [reopened]  再オープンによる再募集なら true（文言に「再募集」を付す・backlog 10-4）
- * @return {{staff:boolean, candidates:Array, errors:Array, notify_status:string}}
- */
 /**
  * かたまりの枠を並べた文字列（D45）。単独の欠員なら空文字を返す。
  *
@@ -167,7 +342,7 @@ function blockSlotsText_(vacancy) {
 }
 
 /**
- * 休講（D60）を、担当・その日の代行に決まっていた人・職員スペースへ知らせる。
+ * 休講（D60）を、担当・その日の代行に決まっていた人（DM）と職員スペース（Webhook）へ知らせる。
  * 利用学生の名前は書かない（ほかの通知と同じ）。コマは曜日・時限・時刻・内容で示す。
  *
  * @param {Array<Object>} courses  休講にした（取り消した）コマ
@@ -208,44 +383,55 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
   const head = undo
     ? dayText + ' の次のコマの休講を取り消しました。いつも通り実施します。'
     : dayText + ' の次のコマは休講です。この日は勤務がありません。';
-  const webhookById = buildWebhookMap_();
   const people = [];
-  const targets = order.map(function (id) {
+  // 1. 担当・代行の人へ DM
+  const dm = sendDms_(order.map(function (id) {
     const mine = byPerson[id].length ? byPerson[id] : courses;
     const name = nameById[id] || id;
     people.push({ staff_id: id, name: name, sent: false, reason: '' });
     return {
       key: id,
-      url: webhookById[id] || '',
-      text: name + ' さん\n' + head + '\n' + mine.map(line).join('\n') +
-        (undo ? '' : '\n理由: ' + reason),
+      text: name + ' さん\n' + head + '\n' + mine.map(line).join('\n') + (undo ? '' : '\n理由: ' + reason),
     };
+  }));
+  people.forEach(function (p) {
+    const r = dm[p.staff_id];
+    if (r) { p.sent = r.sent; p.reason = r.reason; }
   });
+
+  // 2. 職員スペースへ（DM が届かなかった人を添える）
   const staffUrl = getStaffSpaceWebhookOrEmpty_();
+  var staffSent = false;
   if (staffUrl) {
     const who = function (c) {
       const names = [c.staff_a_id, c.staff_b_id].map(function (x) { return String(x || '').trim(); }).filter(Boolean)
         .map(function (x) { return nameById[x] || x; });
       return names.length ? '　担当: ' + names.join('・') : '　担当: 未定';
     };
-    targets.push({
-      key: '__staff__',
+    const sent = postToWebhooks_([{
+      key: STAFF_SPACE_KEY_,
       url: staffUrl,
       text: (undo ? '↩️ *休講を取り消しました*' : '📢 *休講を登録しました*') + '\n' +
         '日付: ' + dayText + '\n' +
         courses.map(function (c) { return line(c) + who(c); }).join('\n') +
         (undo ? '' : '\n理由: ' + reason) + '\n' +
-        '操作: ' + (byName || '職員'),
-    });
+        '操作: ' + (byName || '職員') +
+        dmFailureText_(dm, nameById),
+    }]);
+    staffSent = !!(sent[STAFF_SPACE_KEY_] && sent[STAFF_SPACE_KEY_].sent);
   }
-  const sent = postToWebhooks_(targets);
-  people.forEach(function (p) {
-    const r = sent[p.staff_id];
-    if (r) { p.sent = r.sent; p.reason = r.reason; }
-  });
-  return { staff: !!(staffUrl && sent.__staff__ && sent.__staff__.sent), people: people };
+  return { staff: staffSent, people: people };
 }
 
+/**
+ * 欠員1件について、代行候補者（DM）と職員スペース（Webhook）へ通知を送る。
+ * 候補者には回答画面（respond）への個別リンクを添える。
+ * 送信後 vacancies.notify_status を更新する。
+ *
+ * @param  {string}  vacancyId
+ * @param  {boolean} [reopened]  再オープンによる再募集なら true（文言に「再募集」を付す・backlog 10-4）
+ * @return {{staff:boolean, candidates:Array, errors:Array, notify_status:string}}
+ */
 function notifyNewVacancy_(vacancyId, reopened) {
   const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
   if (!vacancy) throw new Error('対象の欠員が見つかりません。');
@@ -264,73 +450,53 @@ function notifyNewVacancy_(vacancyId, reopened) {
   const result = { staff: false, candidates: [], errors: [] };
   const tag = reopened ? '（再募集）' : '';
 
-  // 職員スペースと全候補者への送信を1回の fetchAll にまとめる（backlog 10-10）
-  const targets = [];
-
-  // 1) 職員スペース宛
   // かたまり（D45）＝授業＋前後の移動介助。**1通で全部の枠を伝える**。
   // 別々に通知すると同じ欠勤で3通届き、別の人が別の枠を承諾しうる。
   const blockText = blockSlotsText_(vacancy);
   const slotText = blockText || (slot + (timeText ? '（' + timeText + '）' : ''));
 
-  const staffMsg =
-    '🚨 *欠員が発生しました' + tag + '*\n' +
-    '日付: ' + dateText + '\n' +
-    'コマ: ' + slotText + '\n' +
-    '欠勤: ' + absentName + '\n' +
-    '欠員ID: ' + vacancyId + '\n' +
-    '対応状況は管理画面で確認してください。';
-  const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
-  if (staffSpaceUrl) {
-    targets.push({ key: STAFF_SPACE_KEY_, url: staffSpaceUrl, text: staffMsg });
-  } else {
-    result.errors.push('職員スペース: スクリプトプロパティ ' + PROP_STAFF_WEBHOOK + ' が未設定です。');
-  }
-
-  // 2) 代行候補者宛（当日のダブルブッキングも除外）
+  // 1. 代行候補者へ DM（当日のダブルブッキングも除外）
   const candidates = findCandidatesForBlock_(
     blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
-  const webhookById = buildWebhookMap_();
-  candidates.forEach(function (cand) {
-    const sid = String(cand.staff_id).trim();
+  const dm = sendDms_(candidates.map(function (cand) {
     result.candidates.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
-    targets.push({
-      key: sid,
-      url: webhookById[sid] || '',
+    return {
+      key: String(cand.staff_id).trim(),
       text:
         cand.name + ' さん\n' +
         '代行のお願いです' + tag + '。下記コマで欠員が出ました。\n' +
         '日付: ' + dateText + '\n' +
         'コマ: ' + slotText + '\n' +
         '対応可能か、こちらから回答してください:\n' + respondUrl,
-    });
-  });
-
-  // 送信（並列）→ 結果を各エントリへ反映
-  const sendResult = postToWebhooks_(targets);
-  const staffSend = sendResult[STAFF_SPACE_KEY_];
-  if (staffSend) {
-    result.staff = staffSend.sent;
-    if (!staffSend.sent) result.errors.push('職員スペース: ' + staffSend.reason);
-  }
+    };
+  }));
   result.candidates.forEach(function (entry) {
-    const r = sendResult[String(entry.staff_id).trim()];
+    const r = dm[String(entry.staff_id).trim()];
     if (!r) return;
     entry.sent = r.sent;
     entry.reason = r.reason;
   });
 
-  // 3) 通知ステータスを記録
-  const sentCount = result.candidates.filter(function (c) { return c.sent; }).length;
-  var status;
-  if (!result.staff && sentCount === 0) {
-    status = NOTIFY_STATUS.FAILED;
-  } else if (result.errors.length > 0 || sentCount < result.candidates.length) {
-    // 職員 or 一部候補には届いたが、未達（Webhook未登録含む）が残る
-    status = NOTIFY_STATUS.PARTIAL;
+  // 2. 職員スペースへ（DM が届かなかった候補を添える）
+  const staffMsg =
+    '🚨 *欠員が発生しました' + tag + '*\n' +
+    '日付: ' + dateText + '\n' +
+    'コマ: ' + slotText + '\n' +
+    '欠勤: ' + absentName + '\n' +
+    '欠員ID: ' + vacancyId + '\n' +
+    '対応状況は管理画面で確認してください。' +
+    dmFailureText_(dm, nameById);
+  const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
+  if (staffSpaceUrl) {
+    const staffSend = postToWebhooks_([{ key: STAFF_SPACE_KEY_, url: staffSpaceUrl, text: staffMsg }])[STAFF_SPACE_KEY_];
+    result.staff = !!(staffSend && staffSend.sent);
+    if (staffSend && !staffSend.sent) result.errors.push('職員スペース: ' + staffSend.reason);
   } else {
-    status = NOTIFY_STATUS.DONE;
+    result.errors.push('職員スペース: スクリプトプロパティ ' + PROP_STAFF_WEBHOOK + ' が未設定です。');
   }
+
+  // 3. 通知ステータスを記録
+  const status = notifyStatusOf_(result.staff, result.candidates, result.errors);
   try {
     updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: status });
   } catch (e) {
@@ -345,9 +511,9 @@ function notifyNewVacancy_(vacancyId, reopened) {
 
 /**
  * 欠員が補充確定したことを関係者へ通知する。
- *  1) 職員スペース … 「補充されました（代行=氏名）」
- *  2) 確定した本人 … 「あなたに代行が決まりました」
- *  3) 他の候補者   … 「募集は終了しました」（無駄に承諾しに来ないように）
+ *  1) 確定した本人（DM） … 「あなたに代行が決まりました」
+ *  2) 他の候補者（DM）   … 「募集は終了しました」（無駄に承諾しに来ないように）
+ *  3) 職員スペース       … 「補充されました（代行=氏名）」＋ DM が届かなかった人
  * いずれも送信失敗は握りつぶし、結果を集約して返す（確定処理は別途確定済み）。
  *
  * @param  {string} vacancyId
@@ -371,42 +537,15 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
 
   const result = { staff: false, substitute: false, others: [], errors: [] };
 
-  // 職員スペース・確定者・他候補への送信を1回の fetchAll にまとめる（backlog 10-10）
-  const webhookById = buildWebhookMap_();
-  const targets = [];
-
-  // 1) 職員スペースへ「補充済」
-  const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
-  if (staffSpaceUrl) {
-    targets.push({
-      key: STAFF_SPACE_KEY_,
-      url: staffSpaceUrl,
-      text:
-        '✅ *欠員が補充されました*\n' +
-        '日付: ' + dateText + '\n' +
-        'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
-        '代行: ' + subName + '\n' +
-        '欠員ID: ' + vacancyId,
-    });
-  } else {
-    result.errors.push('職員スペース: スクリプトプロパティ ' + PROP_STAFF_WEBHOOK + ' が未設定です。');
-  }
-
-  // 2) 確定した本人へ（Webhook未登録なら従来どおり黙って送らない）
-  const subUrl = webhookById[subId] || '';
-  if (subUrl) {
-    targets.push({
-      key: subId,
-      url: subUrl,
-      text:
-        subName + ' さん\n' +
-        '代行が確定しました。ご協力ありがとうございます。\n' +
-        '日付: ' + dateText + '\n' +
-        'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
-    });
-  }
-
-  // 3) 他の候補者へ「募集終了」（当日のダブルブッキングも除外）
+  // 1・2. 確定した本人と、他の候補者へ DM（まとめて送る）
+  const targets = [{
+    key: subId,
+    text:
+      subName + ' さん\n' +
+      '代行が確定しました。ご協力ありがとうございます。\n' +
+      '日付: ' + dateText + '\n' +
+      'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
+  }];
   const candidates = findCandidatesForBlock_(
     blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
   candidates.forEach(function (cand) {
@@ -415,7 +554,6 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
     result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
     targets.push({
       key: sid,
-      url: webhookById[sid] || '',
       text:
         cand.name + ' さん\n' +
         '先ほどの代行募集は他の方で補充が決まりました。ご確認ありがとうございました。\n' +
@@ -423,25 +561,38 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
         'コマ: ' + slot,
     });
   });
-
-  // 送信（並列）→ 結果を各エントリへ反映
-  const sendResult = postToWebhooks_(targets);
-  const staffSend = sendResult[STAFF_SPACE_KEY_];
-  if (staffSend) {
-    result.staff = staffSend.sent;
-    if (!staffSend.sent) result.errors.push('職員スペース: ' + staffSend.reason);
-  }
-  const subSend = subUrl ? sendResult[subId] : null;
+  const dm = sendDms_(targets);
+  const subSend = dm[subId];
   if (subSend) {
     result.substitute = subSend.sent;
     if (!subSend.sent) result.errors.push('確定者: ' + subSend.reason);
   }
   result.others.forEach(function (entry) {
-    const r = sendResult[String(entry.staff_id).trim()];
+    const r = dm[String(entry.staff_id).trim()];
     if (!r) return;
     entry.sent = r.sent;
     entry.reason = r.reason;
   });
+
+  // 3. 職員スペースへ「補充済」（DM が届かなかった人を添える）
+  const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
+  if (staffSpaceUrl) {
+    const staffSend = postToWebhooks_([{
+      key: STAFF_SPACE_KEY_,
+      url: staffSpaceUrl,
+      text:
+        '✅ *欠員が補充されました*\n' +
+        '日付: ' + dateText + '\n' +
+        'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
+        '代行: ' + subName + '\n' +
+        '欠員ID: ' + vacancyId +
+        dmFailureText_(dm, nameById),
+    }])[STAFF_SPACE_KEY_];
+    result.staff = !!(staffSend && staffSend.sent);
+    if (staffSend && !staffSend.sent) result.errors.push('職員スペース: ' + staffSend.reason);
+  } else {
+    result.errors.push('職員スペース: スクリプトプロパティ ' + PROP_STAFF_WEBHOOK + ' が未設定です。');
+  }
 
   return result;
 }
@@ -449,8 +600,9 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
 // ─── 手動決着の通知（職員対応 / 1人テイク・review #8）──────
 
 /**
- * 代行者なしで決着（1人テイク / 職員対応）したことを候補者へ知らせる。
+ * 代行者なしで決着（1人テイク / 職員対応）したことを候補者へ知らせる（DM）。
  * 先着自動確定（notifyVacancyFilled_）と挙動を対称にし、候補が放置されないようにする。
+ * DM が送れなかった人がいれば、職員スペースへ知らせる（D65）。
  *
  * @param  {string} vacancyId
  * @param  {string} resultLabel  '1人テイク' / '職員対応'
@@ -471,35 +623,33 @@ function notifyVacancyClosed_(vacancyId, resultLabel) {
   const result = { others: [], errors: [] };
   const candidates = findCandidatesForBlock_(
     blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
-  const webhookById = buildWebhookMap_();
-  const targets = candidates.map(function (cand) {
-    const sid = String(cand.staff_id).trim();
+  const dm = sendDms_(candidates.map(function (cand) {
     result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
     return {
-      key: sid,
-      url: webhookById[sid] || '',
+      key: String(cand.staff_id).trim(),
       text:
         cand.name + ' さん\n' +
         '先ほどの代行募集は「' + resultLabel + '」で締め切られました。ご確認ありがとうございました。\n' +
         '日付: ' + dateText + '\n' +
         'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
     };
-  });
-
-  const sendResult = postToWebhooks_(targets); // 一括送信（backlog 10-10）
+  }));
   result.others.forEach(function (entry) {
-    const r = sendResult[String(entry.staff_id).trim()];
+    const r = dm[String(entry.staff_id).trim()];
     if (!r) return;
     entry.sent = r.sent;
     entry.reason = r.reason;
   });
+  const err = postDmFailuresToStaff_('📭 *代行募集の締め切り（' + resultLabel + '）を DM で知らせられなかった人がいます*\n' +
+    '日付: ' + dateText + '　コマ: ' + slot + '　欠員ID: ' + vacancyId, dm, buildNameMap_());
+  if (err) result.errors.push(err);
   return result;
 }
 
 /**
- * 再オープンで代行確定が解除されたことを、元の確定者へ知らせる（review 3次レビュー）。
+ * 再オープンで代行確定が解除されたことを、元の確定者へ知らせる（DM・review 3次レビュー）。
  * 「補充済（先着/手動）」を再オープンしたとき、確定通知を受けた本人へ解除を伝え、
- * 入る気のまま放置されないようにする（#8 の挙動対称性に揃える）。
+ * 入る気のまま放置されないようにする（#8 の挙動対称性に揃える）。届かなければ職員スペースへ知らせる（D65）。
  *
  * @param  {string} vacancyId
  * @param  {string} substituteStaffId  解除された元の代行者
@@ -516,23 +666,23 @@ function notifySubstituteReleased_(vacancyId, substituteStaffId) {
   const timeText = courseTimeText_(course, periodById);   // 移動を含む勤務時間（D58）
   const dateText = dateToStr_(vacancy.date);
   const slot = String(course.day).trim() + periodLabelOf_(course.period, p);
-  const name = buildNameMap_()[String(substituteStaffId).trim()] || substituteStaffId;
+  const nameById = buildNameMap_();
+  const sid = String(substituteStaffId).trim();
+  const name = nameById[sid] || sid;
 
-  const url = getStaffWebhook_(substituteStaffId);
-  if (!url) return { sent: false, reason: 'Webhook未登録' };
-
-  const msg =
-    name + ' さん\n' +
-    'さきほど確定していた代行は解除されました（再調整中です）。\n' +
-    '日付: ' + dateText + '\n' +
-    'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
-    '欠員ID: ' + vacancyId;
-  try {
-    postToWebhook_(url, msg);
-    return { sent: true, reason: '' };
-  } catch (e) {
-    return { sent: false, reason: e.message };
-  }
+  const dm = sendDms_([{
+    key: sid,
+    text:
+      name + ' さん\n' +
+      'さきほど確定していた代行は解除されました（再調整中です）。\n' +
+      '日付: ' + dateText + '\n' +
+      'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
+      '欠員ID: ' + vacancyId,
+  }]);
+  postDmFailuresToStaff_('📭 *代行の解除を DM で知らせられませんでした*\n' +
+    '日付: ' + dateText + '　コマ: ' + slot + '　欠員ID: ' + vacancyId, dm, nameById);
+  const r = dm[sid] || { sent: false, reason: '' };
+  return { sent: r.sent, reason: r.reason };
 }
 
 /**
@@ -547,7 +697,7 @@ function notifySubstituteReleased_(vacancyId, substituteStaffId) {
  *   PAST_DEADLINE    … 欠勤連絡の時点で既に締切を過ぎていた（直前欠勤・D21）
  *   DEADLINE_REACHED … 募集はしたが誰も承諾しないまま締切に達した（トリガー検知・D22）
  *
- * DEADLINE_REACHED のときだけ候補者にも「締め切りました」を送る。この経路の候補者は
+ * DEADLINE_REACHED のときだけ候補者にも「締め切りました」を送る（DM）。この経路の候補者は
  * 依頼を受け取って考えていた人たちなので、黙って回答できなくなると宙ぶらりんになる。
  * 他の2経路では依頼自体を送っていないので宛先がない。
  *
@@ -585,6 +735,31 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
 
   const result = { staff: false, others: [], errors: [] };
 
+  // 1. 依頼を受け取っていた候補者へ「締め切りました」を DM で送る（DEADLINE_REACHED のみ）
+  var dm = {};
+  if (reason === RECRUIT_CLOSE_REASON.DEADLINE_REACHED) {
+    const candidates = findCandidatesForBlock_(
+      blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
+    dm = sendDms_(candidates.map(function (cand) {
+      result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
+      return {
+        key: String(cand.staff_id).trim(),
+        text:
+          cand.name + ' さん\n' +
+          '先ほどの代行募集は、授業開始が近いため締め切りました。ご確認ありがとうございました。\n' +
+          '日付: ' + dateText + '\n' +
+          'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
+      };
+    }));
+    result.others.forEach(function (entry) {
+      const r = dm[String(entry.staff_id).trim()];
+      if (!r) return;
+      entry.sent = r.sent;
+      entry.reason = r.reason;
+    });
+  }
+
+  // 2. 職員スペースへ決着の依頼（DM が届かなかった人を添える）
   const staffMsg =
     head + '\n' +
     '日付: ' + dateText + '\n' +
@@ -594,8 +769,8 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
     '→ *この欠員の決着（1人テイク／職員対応）をお願いします。*' +
     (suggestion ? '（担当の残り方から見て「' + suggestion + '」が妥当そうです）' : '') + '\n' +
     manageUrl + '\n' +
-    '欠員ID: ' + vacancyId;
-
+    '欠員ID: ' + vacancyId +
+    dmFailureText_(dm, nameById);
   try {
     postToWebhook_(getStaffSpaceWebhook_(), staffMsg);
     result.staff = true;
@@ -603,37 +778,13 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
     result.errors.push('職員スペース: ' + e.message);
   }
 
-  // 依頼を受け取っていた候補者へ「締め切りました」を送る（DEADLINE_REACHED のみ）
-  if (reason === RECRUIT_CLOSE_REASON.DEADLINE_REACHED) {
-    const candidates = findCandidatesForBlock_(
-    blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
-    const webhookById = buildWebhookMap_();
-    const targets = candidates.map(function (cand) {
-      const sid = String(cand.staff_id).trim();
-      result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
-      return {
-        key: sid,
-        url: webhookById[sid] || '',
-        text:
-          cand.name + ' さん\n' +
-          '先ほどの代行募集は、授業開始が近いため締め切りました。ご確認ありがとうございました。\n' +
-          '日付: ' + dateText + '\n' +
-          'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
-      };
-    });
-    const sendResult = postToWebhooks_(targets); // 一括送信（backlog 10-10）
-    result.others.forEach(function (entry) {
-      const r = sendResult[String(entry.staff_id).trim()];
-      if (!r) return;
-      entry.sent = r.sent;
-      entry.reason = r.reason;
-    });
-  }
-
+  // 3. 通知ステータスを、実際に送った結果で決める（PR #59 のレビュー。欠員補充管理の「一部未達」の目安になる）
+  const status = notifyStatusOf_(result.staff, result.others, result.errors);
   try {
-    updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: NOTIFY_STATUS.DONE });
+    updateRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId, { notify_status: status });
   } catch (e) {
     result.errors.push('ステータス更新: ' + e.message);
   }
+  result.notify_status = status;
   return result;
 }
