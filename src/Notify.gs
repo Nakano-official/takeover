@@ -306,14 +306,24 @@ function notifyStatusOf_(staffOk, people, errors) {
 }
 
 /**
+ * Chat に入れるシステムのリンク（issue #70）。**Chat へ送るメッセージには、すべてこれでリンクを付ける**
+ * （Chat からすぐ開けるように）。いつも公開用の /exec（getPublicAppUrl_）。/dev の URL は入れない。
+ * page はメッセージの中身に合う画面（休講・代行の確定ならシフト確認、決着の依頼なら欠員補充管理など）
+ */
+function appLink_(page) {
+  return getPublicAppUrl_() + (page ? '?page=' + page : '');
+}
+
+/**
  * 職員スペースへの通知が無い場面で DM が送れなかったとき、職員スペースへ短く知らせる（D65）。
+ * 欠員補充管理へのリンクを添える（電話番号もそこで見られる・issue #70）。
  * @return {string} 知らせられなかったときの理由（知らせた・送る必要が無かったときは空）
  */
 function postDmFailuresToStaff_(title, result, nameById) {
   const text = dmFailureText_(result, nameById);
   if (!text) return '';
   try {
-    postToWebhook_(getStaffSpaceWebhook_(), title + text);
+    postToWebhook_(getStaffSpaceWebhook_(), title + text + '\n欠員補充管理: ' + appLink_('manage'));
     return '';
   } catch (e) {
     return '職員スペース: ' + e.message;
@@ -391,7 +401,8 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
     people.push({ staff_id: id, name: name, sent: false, reason: '' });
     return {
       key: id,
-      text: name + ' さん\n' + head + '\n' + mine.map(line).join('\n') + (undo ? '' : '\n理由: ' + reason),
+      text: name + ' さん\n' + head + '\n' + mine.map(line).join('\n') + (undo ? '' : '\n理由: ' + reason) +
+        '\nシフト確認: ' + appLink_('home'),
     };
   }));
   people.forEach(function (p) {
@@ -415,7 +426,8 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
         '日付: ' + dayText + '\n' +
         courses.map(function (c) { return line(c) + who(c); }).join('\n') +
         (undo ? '' : '\n理由: ' + reason) + '\n' +
-        '操作: ' + (byName || '職員') +
+        '操作: ' + (byName || '職員') + '\n' +
+        'シフト確認: ' + appLink_('home') +
         dmFailureText_(dm, nameById),
     }]);
     staffSent = !!(sent[STAFF_SPACE_KEY_] && sent[STAFF_SPACE_KEY_].sent);
@@ -479,7 +491,7 @@ function notifyNewVacancy_(vacancyId, reopened) {
     '欠勤: ' + absentName + '\n' +
     '欠員ID: ' + vacancyId + '\n' +
     (urgent ? '⏰ 授業開始まで' + STAFF_ALERT_MIN_BEFORE + '分を切っています。電話などでも探してください（募集は授業の終わりまで続けます）。\n' : '') +
-    '対応状況は管理画面で確認してください。' +
+    '対応状況は欠員補充管理で確認してください：\n' + appLink_('manage') +
     dmFailureText_(dm, nameById);
   const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
   if (staffSpaceUrl) {
@@ -543,7 +555,8 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
       subName + ' さん\n' +
       '代行が確定しました。ご協力ありがとうございます。\n' +
       '日付: ' + dateText + '\n' +
-      'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
+      'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
+      'シフト確認: ' + appLink_('home'),
   }];
   const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
   candidates.forEach(function (cand) {
@@ -556,7 +569,8 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
         cand.name + ' さん\n' +
         '先ほどの代行募集は他の方で補充が決まりました。ご確認ありがとうございました。\n' +
         '日付: ' + dateText + '\n' +
-        'コマ: ' + slot,
+        'コマ: ' + slot + '\n' +
+        'ほかの欠員: ' + appLink_('vacancies'),
     });
   });
   const dm = sendDms_(targets);
@@ -583,7 +597,8 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
         '日付: ' + dateText + '\n' +
         'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
         '代行: ' + subName + '\n' +
-        '欠員ID: ' + vacancyId +
+        '欠員ID: ' + vacancyId + '\n' +
+        '欠員補充管理: ' + appLink_('manage') +
         dmFailureText_(dm, nameById),
     }])[STAFF_SPACE_KEY_];
     result.staff = !!(staffSend && staffSend.sent);
@@ -628,7 +643,8 @@ function notifyVacancyClosed_(vacancyId, resultLabel) {
         cand.name + ' さん\n' +
         '先ほどの代行募集は「' + resultLabel + '」で締め切られました。ご確認ありがとうございました。\n' +
         '日付: ' + dateText + '\n' +
-        'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
+        'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
+        'ほかの欠員: ' + appLink_('vacancies'),
     };
   }));
   result.others.forEach(function (entry) {
@@ -674,7 +690,8 @@ function notifySubstituteReleased_(vacancyId, substituteStaffId) {
       'さきほど確定していた代行は解除されました（再調整中です）。\n' +
       '日付: ' + dateText + '\n' +
       'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
-      '欠員ID: ' + vacancyId,
+      '欠員ID: ' + vacancyId + '\n' +
+      'シフト確認: ' + appLink_('home'),
   }]);
   postDmFailuresToStaff_('📭 *代行の解除を DM で知らせられませんでした*\n' +
     '日付: ' + dateText + '　コマ: ' + slot + '　欠員ID: ' + vacancyId, dm, nameById);
@@ -716,7 +733,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
   const dateText = dateToStr_(vacancy.date);
   const slot = String(course.day).trim() + periodLabelOf_(course.period, p);
   const absentName = nameById[String(vacancy.absent_staff_id).trim()] || vacancy.absent_staff_id;
-  const manageUrl = getPublicAppUrl_() + '?page=manage';
+  const manageUrl = appLink_('manage');
 
   var head, why;
   if (reason === RECRUIT_CLOSE_REASON.PAST_DEADLINE) {
@@ -744,7 +761,8 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
           cand.name + ' さん\n' +
           '先ほどの代行募集は、授業が終わったため締め切りました。ご確認ありがとうございました。\n' +
           '日付: ' + dateText + '\n' +
-          'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
+          'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
+          'ほかの欠員: ' + appLink_('vacancies'),
       };
     }));
     result.others.forEach(function (entry) {
@@ -817,7 +835,7 @@ function notifyStaffUnfilled_(vacancyId) {
     '欠勤: ' + absentName + '\n' +
     '→ 募集は授業の終わりまで続けています。電話などでも探してください。' +
     '決まったら欠員補充管理で代行者を確定してください。\n' +
-    getPublicAppUrl_() + '?page=manage\n' +
+    appLink_('manage') + '\n' +
     '欠員ID: ' + vacancyId;
   const result = { staff: false, errors: [] };
   try {

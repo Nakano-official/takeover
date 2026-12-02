@@ -279,7 +279,8 @@ function confirmMyIdentity(isMe) {
       postToWebhook_(url, '⚠️ *名簿の確認で「違う」が押されました*\n' +
         '登録の名前: ' + user.name + '（' + user.staff_id + '）\n' +
         'ログインしたアカウント: ' + user.email + '\n' +
-        '学籍番号の登録を確かめてください（スタッフ名簿で直せます）。');
+        '学籍番号の登録を確かめてください（スタッフ名簿で直せます）。\n' +
+        'スタッフ名簿: ' + appLink_('roster'));
       notified = true;
     }
   } catch (e) { /* 知らせられなくても、本人には支援室へ連絡するよう案内する */ }
