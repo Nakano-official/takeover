@@ -281,7 +281,8 @@ function renderChrome_(config, pageKey, user) {
   return '' +
     '<div class="appchrome' + (links ? ' hasnav' : '') + '" id="appChrome">' +
       '<header class="appbar">' +
-        (links ? '<button type="button" class="navtoggle" id="navToggle" aria-expanded="false" aria-controls="appNav">' +
+        (links ? // 狭い画面では「メニュー」の文字を隠して「≡」だけにするので、読み上げ用の名前はボタンに付ける（PR #85 のレビュー）
+          '<button type="button" class="navtoggle" id="navToggle" aria-label="メニュー" aria-expanded="false" aria-controls="appNav">' +
           '<span class="nt-icon" aria-hidden="true">≡</span><span class="nt-label">メニュー</span></button>' : '') +
         '<h1>' + escapeHtml_(config.title) + '</h1>' +
         '<div class="appbar-right">' + help.button + renderUserChip_(appUrl, pageKey, user) + '</div>' +

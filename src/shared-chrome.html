@@ -18,6 +18,7 @@
     var JITTER = 8;          // これより小さい動きは無視する（px）
     var lastY = Math.max(0, window.pageYOffset || 0);
     var ticking = false;
+    var onHide = function () {};   // ヘッダーを隠すときに一緒に行うこと（下でメニューを閉じる処理を入れる）
 
     function update() {
       ticking = false;
@@ -26,7 +27,7 @@
       if (y <= bar.offsetHeight) {
         bar.classList.remove('hide');
       } else if (dy > JITTER) {
-        if (!bar.contains(document.activeElement)) bar.classList.add('hide');
+        if (!bar.contains(document.activeElement)) { bar.classList.add('hide'); onHide(); }
       } else if (dy < -JITTER) {
         bar.classList.remove('hide');
       } else {
@@ -44,7 +45,7 @@
     bar.addEventListener('focusin', function () { bar.classList.remove('hide'); });
 
     // スマホの「≡ メニュー」（issue #68）。押すと画面の一覧を開け閉めする。
-    // 一覧の外を押す・Esc・スクロールで隠れたときは閉じる
+    // 一覧の外を押す・Esc・ヘッダーが隠れたときは閉じる
     var toggle = document.getElementById('navToggle');
     var nav = document.getElementById('appNav');
     if (!toggle || !nav) return;
@@ -62,8 +63,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && nav.classList.contains('open')) { setOpen(false); toggle.focus(); }
     });
-    window.addEventListener('scroll', function () {
-      if (nav.classList.contains('open') && bar.classList.contains('hide')) setOpen(false);
-    }, { passive: true });
+    // ヘッダーを隠すのと同じときに閉じる（隠れたあと上へ戻したときに、開いたメニューまで出てこないように・PR #85 のレビュー）
+    onHide = function () { if (nav.classList.contains('open')) setOpen(false); };
   })();
 </script>
