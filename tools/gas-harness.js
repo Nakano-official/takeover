@@ -434,6 +434,16 @@ class Harness {
         return { ok: res.ok, claimed: res.applied, current: res.current };
       },
       appendRow_: function (s, row) { self.add(s, row); return true; },
+      // 次に振る ID（Sheets.gs の nextId_ と同じ：その接頭辞の最大の番号＋1）。appendRowWithId_ が振る ID と同じになる
+      nextId_: function (s, idCol, prefix) {
+        const max = DB()[s].reduce((m, r) => {
+          const id = String(r[idCol]);
+          if (id.indexOf(prefix) !== 0) return m;
+          const n = parseInt(id.slice(prefix.length), 10);
+          return isNaN(n) ? m : Math.max(m, n);
+        }, 0);
+        return prefix + String(max + 1).padStart(3, '0');
+      },
       appendRowWithId_: function (s, idCol, prefix, row) {
         const max = DB()[s].reduce((m, r) => {
           const n = parseInt(String(r[idCol]).slice(prefix.length), 10);

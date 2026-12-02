@@ -201,7 +201,6 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
   // かたまりのうち1つでも既に出ていれば止める（部分的に重なった登録を作らない）。
   // **確かめてから書くまでを、1つのロックの中で行う**（PR #84 のレビュー）。学生本人と職員の代わりの登録が
   // 同時に来ても、両方が「まだ無い」と判断して欠員が2件でき、別々の人がそれぞれ確定する、ということが起きないように
-  const groupId = block.length > 1 ? 'G' + nowString_().replace(/[^0-9]/g, '') : '';
   const vacancyIds = withLock_(function () {
     const open = readRows_(SHEET.VACANCIES).filter(function (v) {
       return dateToStr_(v.date) === dateStr &&
@@ -217,6 +216,9 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
       throw new Error('この日の「' + labelOfCourse_(already[0]) + '」の欠勤は既に登録されています。');
     }
     // 欠員を登録する。2件以上なら group_id で束ね、1件なら空のまま（従来と同じ形）。
+    // group_id は、ロックの中で採番する最初の欠員の番号から作る（PR #84 のレビュー）。以前は秒単位の時刻で作っていて、
+    // 別々の欠勤が同じ秒に登録されると同じ group_id になり、片方の承諾で関係のない欠員まで確定しえた
+    const groupId = block.length > 1 ? 'G' + nextId_(SHEET.VACANCIES, 'vacancy_id', 'V') : '';
     return block.map(function (c) {
       return appendRowWithId_(SHEET.VACANCIES, 'vacancy_id', 'V', {
         date: dateStr,
