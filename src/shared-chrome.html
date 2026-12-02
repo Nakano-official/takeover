@@ -42,5 +42,28 @@
     }, { passive: true });
 
     bar.addEventListener('focusin', function () { bar.classList.remove('hide'); });
+
+    // スマホの「≡ メニュー」（issue #68）。押すと画面の一覧を開け閉めする。
+    // 一覧の外を押す・Esc・スクロールで隠れたときは閉じる
+    var toggle = document.getElementById('navToggle');
+    var nav = document.getElementById('appNav');
+    if (!toggle || !nav) return;
+    function setOpen(open) {
+      nav.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    toggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setOpen(!nav.classList.contains('open'));
+    });
+    document.addEventListener('click', function (e) {
+      if (nav.classList.contains('open') && !nav.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && nav.classList.contains('open')) { setOpen(false); toggle.focus(); }
+    });
+    window.addEventListener('scroll', function () {
+      if (nav.classList.contains('open') && bar.classList.contains('hide')) setOpen(false);
+    }, { passive: true });
   })();
 </script>

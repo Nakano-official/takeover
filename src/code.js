@@ -271,23 +271,24 @@ function renderChrome_(config, pageKey, user) {
       escapeHtml_(PAGES[key].title) + '</a>';
   }).join('');
 
-  // 画面数が少ないとき（学生＝シフト確認・欠勤連絡の2つ）は、ナビを
-  // 「画面いっぱいの切り替えボタン」にして押しやすくする（.few）。
-  // 職員のように項目が多いときは、従来どおり横スクロールのピル並びにする。
-  const few = visible.length <= 3 ? ' few' : '';
-
   const help = renderHelp_(config, isStaff);
 
-  // ヘッダーとナビは1つにまとめて画面の上に張り付け、下へスクロールすると隠し、
-  // 上へスクロールすると出す（shared-chrome.html）。ヘルプやマイページへ、どこからでもすぐ戻れるように
+  // ナビ（issue #68）：時間割を画面の主役にするため、ナビの段をやめた。
+  //   PC     … 画面の左に細い縦の列（.appnav を左に固定）。1クリックで移れる。今いる画面は色で示す
+  //   スマホ … ヘッダーの「≡ メニュー」で開け閉めする一覧（開いたときだけ出す）
+  // 今いる画面の名前は、いつもヘッダーの見出し（h1）にも出る。
+  // ヘッダーは画面の上に張り付け、スマホでは下へスクロールすると隠し、上へスクロールすると出す（shared-chrome.html）
   return '' +
-    '<div class="appchrome" id="appChrome">' +
+    '<div class="appchrome' + (links ? ' hasnav' : '') + '" id="appChrome">' +
       '<header class="appbar">' +
+        (links ? '<button type="button" class="navtoggle" id="navToggle" aria-expanded="false" aria-controls="appNav">' +
+          '<span class="nt-icon" aria-hidden="true">≡</span><span class="nt-label">メニュー</span></button>' : '') +
         '<h1>' + escapeHtml_(config.title) + '</h1>' +
         '<div class="appbar-right">' + help.button + renderUserChip_(appUrl, pageKey, user) + '</div>' +
       '</header>' +
-      // 行ける画面が無い人（申請画面・準備中の学生）には、空の帯を出さない
-      (links ? '<nav class="appnav' + few + '">' + links + '</nav>' : '') +
+      // 行ける画面が無い人（申請画面・準備中の学生）には、ナビもメニューのボタンも出さない
+      (links ? '<nav class="appnav" id="appNav" aria-label="画面の切り替え">' +
+        '<div class="appnav-brand">支援室シフト管理</div>' + links + '</nav>' : '') +
     '</div>' +
     include('shared-chrome') +
     // 窓のキーボード操作（shared-dialog）と、画面の中の確認・お知らせ（shared-ask）。ブラウザの confirm / alert は使わない
