@@ -120,6 +120,10 @@ function precompute(pages, params, opts) {
     });
     out.getDmStates = states;
   })();
+  // 欠員補充管理の「候補以外から選ぶ」（issue #76・#79）。まだ決着していない欠員ごとに一覧を作っておく
+  h.db.vacancies.filter(function (v) { return !String(v.result || '').trim(); }).forEach(function (v) {
+    tryPut('getOutsideOptions|' + v.vacancy_id, function () { return G.getOutsideOptions(v.vacancy_id); });
+  });
   tryPut('getStudentAccess', function () { return G.getStudentAccess(); });
   // スイッチを押した後の返事（書き込みはしない。押せば表示が切り替わるのを見るため）
   out['setStudentAccess|true'] = { open: true };

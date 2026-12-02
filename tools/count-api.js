@@ -247,7 +247,8 @@ run('承諾する（respondToVacancy・先着で確定）', cand, () => G.respon
 run('欠員一覧（getOpenVacancies）', STU, () => G.getOpenVacancies());
 run('欠員補充管理の中身（getVacanciesForManage）', STAFF, () => G.getVacanciesForManage());
 run('欠員補充管理の DM の確認（getDmStates・3人）', STAFF, () => G.getDmStates(['S01', 'S02', 'S03']), { ok: allJoined(['S01', 'S02', 'S03']) });
-run('職員が代行者を確定（confirmSubstitute）', STAFF, () => G.confirmSubstitute('V005', 'S03'), { ok: okFlag('確定') });
+// V005 は水2（中村が欠勤・相方は田中 S03）。相方は選べないので、空きのある小林 S06 を確定する
+run('職員が代行者を確定（confirmSubstitute）', STAFF, () => G.confirmSubstitute('V005', 'S06'), { ok: okFlag('確定') });
 run('締切の確認（closeExpiredRecruits・閉じる欠員あり）', STAFF, () => G.closeExpiredRecruits(),
   { ok: (r) => (r && r.notified.length && !r.errors.length ? '' : '締切で閉じる欠員がありませんでした：' + JSON.stringify(r)) });
 run('締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', STAFF, () => G.closeExpiredRecruits(),

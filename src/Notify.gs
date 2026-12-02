@@ -455,20 +455,11 @@ function notifyNewVacancy_(vacancyId, reopened) {
   const blockText = blockSlotsText_(vacancy);
   const slotText = blockText || (slot + (timeText ? '（' + timeText + '）' : ''));
 
-  // 1. 代行候補者へ DM（当日のダブルブッキングも除外）
-  const candidates = findCandidatesForBlock_(
-    blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
+  // 1. 代行候補者へ DM（当日のダブルブッキングも除外）。再募集のときは、職員が個別に依頼を送った人にも（issue #79）
+  const candidates = requestRecipientsOf_(vacancy, course);
   const dm = sendDms_(candidates.map(function (cand) {
     result.candidates.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
-    return {
-      key: String(cand.staff_id).trim(),
-      text:
-        cand.name + ' さん\n' +
-        '代行のお願いです' + tag + '。下記コマで欠員が出ました。\n' +
-        '日付: ' + dateText + '\n' +
-        'コマ: ' + slotText + '\n' +
-        '対応可能か、こちらから回答してください:\n' + respondUrl,
-    };
+    return { key: String(cand.staff_id).trim(), text: requestDmText_(cand.name, tag, dateText, slotText, respondUrl) };
   }));
   result.candidates.forEach(function (entry) {
     const r = dm[String(entry.staff_id).trim()];
@@ -554,8 +545,7 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
       '日付: ' + dateText + '\n' +
       'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
   }];
-  const candidates = findCandidatesForBlock_(
-    blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
+  const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
   candidates.forEach(function (cand) {
     const sid = String(cand.staff_id).trim();
     if (sid === subId) return; // 確定本人は除外（キーの衝突も起きない）
@@ -629,8 +619,7 @@ function notifyVacancyClosed_(vacancyId, resultLabel) {
   const slot = String(course.day).trim() + periodLabelOf_(course.period, p);
 
   const result = { others: [], errors: [] };
-  const candidates = findCandidatesForBlock_(
-    blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
+  const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
   const dm = sendDms_(candidates.map(function (cand) {
     result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
     return {
@@ -746,8 +735,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
   // 1. 依頼を受け取っていた候補者へ「締め切りました」を DM で送る（DEADLINE_REACHED のみ）
   var dm = {};
   if (reason === RECRUIT_CLOSE_REASON.DEADLINE_REACHED) {
-    const candidates = findCandidatesForBlock_(
-      blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date);
+    const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
     dm = sendDms_(candidates.map(function (cand) {
       result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
       return {
@@ -839,4 +827,38 @@ function notifyStaffUnfilled_(vacancyId) {
     result.errors.push('職員スペース: ' + e.message);
   }
   return result;
+}
+
+// ─── 代行の依頼の文面・個別の依頼（issue #79）─────────────────────
+
+/** 代行の依頼の DM の文面（候補への一斉の依頼と、職員が個別に送る依頼で同じにする） */
+function requestDmText_(name, tag, dateText, slotText, respondUrl) {
+  return name + ' さん\n' +
+    '代行のお願いです' + (tag || '') + '。下記コマで欠員が出ました。\n' +
+    '日付: ' + dateText + '\n' +
+    'コマ: ' + slotText + '\n' +
+    '対応可能か、こちらから回答してください:\n' + respondUrl;
+}
+
+/**
+ * 職員が選んだ人へ、代行の依頼を個別に DM で送る（issue #79）。文面は候補への依頼と同じ。
+ * 職員スペースへは送らない（職員が自分で送った依頼なので）。
+ * @return {{sent:boolean, reason:string}}
+ */
+function notifyInvite_(vacancyId, staffId) {
+  const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
+  if (!vacancy) throw new Error('対象の欠員が見つかりません。');
+  const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
+  if (!course) throw new Error('対象のコマが見つかりません。');
+  const periodById = buildPeriodMap_();
+  const p = periodById[String(course.period).trim()] || {};
+  const timeText = courseTimeText_(course, periodById);
+  const blockText = blockSlotsText_(vacancy);
+  const slotText = blockText || (String(course.day).trim() + periodLabelOf_(course.period, p) + (timeText ? '（' + timeText + '）' : ''));
+  const respondUrl = getPublicAppUrl_() + '?page=respond&vacancy=' + encodeURIComponent(vacancyId);
+  const name = buildNameMap_()[String(staffId).trim()] || '';
+  const sid = String(staffId).trim();
+  const dm = sendDms_([{ key: sid, text: requestDmText_(name, '', dateToStr_(vacancy.date), slotText, respondUrl) }]);
+  const r = dm[sid] || { sent: false, reason: '送れませんでした' };
+  return { sent: !!r.sent, reason: r.reason || '' };
 }
