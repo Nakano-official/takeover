@@ -259,7 +259,11 @@ run('マイページを保存（updateMyProfile）', STU, () => G.updateMyProfil
 run('スタッフ名簿の中身（getStaffRoster）', STAFF, () => G.getStaffRoster());
 // 名簿の画面と同じく、本人の確認が済んだ学生に聞く（roster.html の checkDm）。
 // 1回に聞けるのは DM_MAX 人まで（画面も同じ上限）。超えるときは先頭の DM_MAX 人で数える
-const confirmedStudents = students().filter((id) => !G.isUnconfirmedContact_(h.row('contacts', 'staff_id', id)));
+// 連絡先の行が無い学生（名簿の「ログイン不可」）は画面でも聞かないので外す（isUnconfirmedContact_ は行が無いと false を返す）
+const confirmedStudents = students().filter((id) => {
+  const c = h.row('contacts', 'staff_id', id);
+  return !!c && !G.isUnconfirmedContact_(c);
+});
 const dmIds = confirmedStudents.slice(0, DM_MAX);
 run('名簿の DM の承認を確かめる（getDmStates・' + dmIds.length + '人' + (confirmedStudents.length > DM_MAX ? '・上限で打ち切り' : '') + '）',
   STAFF, () => G.getDmStates(dmIds), { ok: allJoined(dmIds) });
