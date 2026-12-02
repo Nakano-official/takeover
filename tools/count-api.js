@@ -214,6 +214,12 @@ function run(label, who, fn, opts) {
   SHEETS = [];
   return err ? null : ret;
 }
+// DM の状態を聞いた結果が、全員「承認済み」で返ったか（Chat API の失敗は state: 'error' で返るので、件数だけでは分からない）
+const allJoined = (ids) => (r) => {
+  const bad = ids.filter((id) => !r || !r[id] || r[id].state !== 'joined');
+  return bad.length ? 'DM の状態が承認済みで返らなかった人が ' + bad.length + ' 人（例：' + bad[0] + ' → ' +
+    JSON.stringify(r && r[bad[0]]) + '）' : '';
+};
 const okFlag = (name) => (r) => (r && r.ok === true ? '' : name + ' が成り立ちませんでした：' + JSON.stringify(r).slice(0, 120));
 
 // 本番はトリガーが入っていて、本人確認キャッシュ（D48）が動いている
@@ -240,7 +246,7 @@ run('承諾する（respondToVacancy・先着で確定）', cand, () => G.respon
   { skip: '欠勤連絡が成り立たなかったので測れません', ok: (r) => (r && r.ok && r.confirmed ? '' : '先着で確定しませんでした：' + JSON.stringify(r).slice(0, 120)) });
 run('欠員一覧（getOpenVacancies）', STU, () => G.getOpenVacancies());
 run('欠員補充管理の中身（getVacanciesForManage）', STAFF, () => G.getVacanciesForManage());
-run('欠員補充管理の DM の確認（getDmStates・3人）', STAFF, () => G.getDmStates(['S01', 'S02', 'S03']));
+run('欠員補充管理の DM の確認（getDmStates・3人）', STAFF, () => G.getDmStates(['S01', 'S02', 'S03']), { ok: allJoined(['S01', 'S02', 'S03']) });
 run('職員が代行者を確定（confirmSubstitute）', STAFF, () => G.confirmSubstitute('V005', 'S03'), { ok: okFlag('確定') });
 run('締切の確認（closeExpiredRecruits・閉じる欠員あり）', STAFF, () => G.closeExpiredRecruits(),
   { ok: (r) => (r && r.notified.length && !r.errors.length ? '' : '締切で閉じる欠員がありませんでした：' + JSON.stringify(r)) });
@@ -251,11 +257,12 @@ run('マイページの中身（getMyProfile）', STU, () => G.getMyProfile());
 run('マイページを保存（updateMyProfile）', STU, () => G.updateMyProfile(
   { phone: '090-0000-1002', skills: ['テイク'], slotsByType: { 'テイク': ['月1', '水2', '水3', '木4'], '介助': [] } }));
 run('スタッフ名簿の中身（getStaffRoster）', STAFF, () => G.getStaffRoster());
+// 名簿の画面と同じく、本人の確認が済んだ学生に聞く（roster.html の checkDm）。
 // 1回に聞けるのは DM_MAX 人まで（画面も同じ上限）。超えるときは先頭の DM_MAX 人で数える
-const dmIds = students().slice(0, DM_MAX);
-run('名簿の DM の承認を確かめる（getDmStates・' + dmIds.length + '人' + (students().length > DM_MAX ? '・上限で打ち切り' : '') + '）',
-  STAFF, () => G.getDmStates(dmIds),
-  { ok: (r) => (r && Object.keys(r).length === dmIds.length ? '' : '全員の状態が返りませんでした') });
+const confirmedStudents = students().filter((id) => !G.isUnconfirmedContact_(h.row('contacts', 'staff_id', id)));
+const dmIds = confirmedStudents.slice(0, DM_MAX);
+run('名簿の DM の承認を確かめる（getDmStates・' + dmIds.length + '人' + (confirmedStudents.length > DM_MAX ? '・上限で打ち切り' : '') + '）',
+  STAFF, () => G.getDmStates(dmIds), { ok: allJoined(dmIds) });
 run('スタッフの登録（registerStaff・19人）', STAFF, () => G.registerStaff(Array.from({ length: 19 }, (_, i) => (
   { account: 'Y26' + String(9000 + i), family_name: '新人', given_name: '架空' + i }))),
   { ok: (r) => (r && r.ok && (r.registered || []).length === 19 ? '' : '19人が登録されませんでした：' + JSON.stringify(r).slice(0, 120)) });
