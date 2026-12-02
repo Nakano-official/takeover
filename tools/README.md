@@ -35,6 +35,7 @@ node tools/sim-staffreg.js    # 職員がスタッフを登録する・本人の
 node tools/help-shots/render.js # ヘルプ撮影用に、架空データで画面を書き出す（D51・検証ではない）
 node tools/help-shots/shoot.js  # ヘルプの画像を撮り直して埋め込む（初回は tools/help-shots で npm install）
 node tools/demo-site/build.js   # GitHub Pages のデモ（架空データで全画面を行き来できる・D62）を書き出す
+node tools/count-api.js         # 操作ごとの API の呼び出し回数の表（検証ではない・--detail で内訳）
 ```
 
 いずれも失敗時は終了コード 1 を返す。
@@ -211,6 +212,17 @@ GAS のコードではないので `Harness` は使わず、画面の `<script>`
 
 ここだけ Node ではなく Python（Pillow）。`src/help-webhook.html`（ヘルプの話題）の画像を作り直す。
 検証ではないので `run-all.js` からは呼ばない。使い方は `tools/help-images/README.md`。
+
+## count-api.js（API の呼び出し回数・検証ではない）
+
+GAS の遅さはデータの量より呼び出しの回数で決まる（シートを開く・読む・書くが1回 0.2〜0.4 秒・2026-10-28 実測）。
+呼び出しを減らす手を入れたあとに、今どうなっているかを同じ物差しで見るための表を出す。
+
+- 本物の `src/*.gs` を、`Sheets.gs`（実行内キャッシュ・ロック）・`Identity.gs`（本人確認キャッシュ）・`Notify.gs` も含めてそのまま動かし、
+  GAS のサービス（SpreadsheetApp・PropertiesService・CacheService・LockService・UrlFetchApp）だけを数える偽物にする。Chat API は `fakeChat()`
+- データは公開デモの架空データ（`help-shots/demo-data.js`）に架空の学生を足したもの（`N_EXTRA=100` のように人数を変えられる）
+- 回数だけで、時間は測らない。`sim-` で始まらないので `run-all.js` には入らない
+- 操作を足すときは、末尾の `run(…)` の並びに足す。動かなかった操作があると終了コード 1
 
 ## 新しい検証を足すとき
 
