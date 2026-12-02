@@ -121,6 +121,11 @@ function precompute(pages, params, opts) {
     });
     out.getDmStates = states;
   })();
+  // シフト確認の「欠勤を登録する（代わりに）」（issue #67・職員だけ）。この週のコマごとに、休む人の候補を作っておく
+  h.db.courses.forEach(function (c) {
+    const d = DEMO.WEEK[String(c.day).trim()];
+    if (d) tryPut('getAbsenceTargets|' + c.course_id + '|' + d, function () { return G.getAbsenceTargets(c.course_id, d); });
+  });
   // 欠員補充管理の「候補以外から選ぶ」（issue #76・#79）。まだ決着していない欠員ごとに一覧を作っておく
   h.db.vacancies.filter(function (v) { return !String(v.result || '').trim(); }).forEach(function (v) {
     tryPut('getOutsideOptions|' + v.vacancy_id, function () { return G.getOutsideOptions(v.vacancy_id); });

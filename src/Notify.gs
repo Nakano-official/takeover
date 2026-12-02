@@ -444,7 +444,7 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
  * @param  {boolean} [reopened]  再オープンによる再募集なら true（文言に「再募集」を付す・backlog 10-4）
  * @return {{staff:boolean, candidates:Array, errors:Array, notify_status:string}}
  */
-function notifyNewVacancy_(vacancyId, reopened) {
+function notifyNewVacancy_(vacancyId, reopened, byName) {
   const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
   if (!vacancy) throw new Error('対象の欠員が見つかりません。');
   const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
@@ -489,6 +489,7 @@ function notifyNewVacancy_(vacancyId, reopened) {
     '日付: ' + dateText + '\n' +
     'コマ: ' + slotText + '\n' +
     '欠勤: ' + absentName + '\n' +
+    (byName ? '登録: ' + byName + '（職員が代わりに登録）\n' : '') +
     '欠員ID: ' + vacancyId + '\n' +
     (urgent ? '⏰ 授業開始まで' + STAFF_ALERT_MIN_BEFORE + '分を切っています。電話などでも探してください（募集は授業の終わりまで続けます）。\n' : '') +
     '対応状況は欠員補充管理で確認してください：\n' + appLink_('manage') +
@@ -720,7 +721,7 @@ function notifySubstituteReleased_(vacancyId, substituteStaffId) {
  * @param  {string} [suggestion] 決着の提案（'1人テイク' / '職員対応'）。職員が判断する材料
  * @return {{staff:boolean, others:Array, errors:Array}}
  */
-function notifyRecruitClosed_(vacancyId, reason, suggestion) {
+function notifyRecruitClosed_(vacancyId, reason, suggestion, byName) {
   const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
   if (!vacancy) throw new Error('対象の欠員が見つかりません。');
   const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
@@ -779,6 +780,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
     '日付: ' + dateText + '\n' +
     'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
     '欠勤: ' + absentName + '\n' +
+    (byName ? '登録: ' + byName + '（職員が代わりに登録）\n' : '') +
     why + '\n' +
     '→ *この欠員の決着（1人テイク／職員対応）をお願いします。*' +
     (suggestion ? '（担当の残り方から見て「' + suggestion + '」が妥当そうです）' : '') + '\n' +
@@ -877,6 +879,38 @@ function notifyInvite_(vacancyId, staffId) {
   const name = buildNameMap_()[String(staffId).trim()] || '';
   const sid = String(staffId).trim();
   const dm = sendDms_([{ key: sid, text: requestDmText_(name, '', dateToStr_(vacancy.date), slotText, respondUrl) }]);
+  const r = dm[sid] || { sent: false, reason: '送れませんでした' };
+  return { sent: !!r.sent, reason: r.reason || '' };
+}
+
+// ─── 職員が代わりに登録した欠勤を、休む本人へ知らせる（issue #67）────────
+
+/**
+ * 職員が電話などで受けた欠勤を代わりに登録したことを、休む本人へ DM で知らせる。
+ * 伝えた内容（日付・コマ）が正しく登録されたかを、本人が確かめられるように。
+ * @return {{sent:boolean, reason:string}}
+ */
+function notifyAbsenceByStaff_(vacancyId, staffId, byName) {
+  const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
+  if (!vacancy) throw new Error('対象の欠員が見つかりません。');
+  const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
+  if (!course) throw new Error('対象のコマが見つかりません。');
+  const periodById = buildPeriodMap_();
+  const p = periodById[String(course.period).trim()] || {};
+  const timeText = courseTimeText_(course, periodById);
+  const blockText = blockSlotsText_(vacancy);
+  const slotText = blockText || (String(course.day).trim() + periodLabelOf_(course.period, p) + (timeText ? '（' + timeText + '）' : ''));
+  const sid = String(staffId).trim();
+  const name = buildNameMap_()[sid] || '';
+  const dm = sendDms_([{
+    key: sid,
+    text: name + ' さん\n' +
+      '職員（' + byName + '）が、あなたの欠勤を登録しました。代行はこちらで探します。\n' +
+      '日付: ' + dateToStr_(vacancy.date) + '\n' +
+      'コマ: ' + slotText + '\n' +
+      '日付やコマが違っていたら、支援室へ連絡してください。\n' +
+      'シフト確認: ' + appLink_('home'),
+  }]);
   const r = dm[sid] || { sent: false, reason: '送れませんでした' };
   return { sent: !!r.sent, reason: r.reason || '' };
 }

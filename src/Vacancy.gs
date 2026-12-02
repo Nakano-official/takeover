@@ -95,13 +95,64 @@ function getMyCourses() {
 function submitAbsence(courseId, date, includeAttached) {
   const user = getOpenUser_();
   if (!user) throw new Error('利用登録がありません。');
+  return submitAbsenceAs_(courseId, date, includeAttached, String(user.staff_id).trim(), '');
+}
 
+/**
+ * 職員が、電話などで受けた欠勤を代わりに登録する（issue #67）。そのあとの流れ（代行の募集・締切・通知）は、
+ * 学生が出したときと同じ。だれが登録したかは列を増やさず、職員スペースへの知らせに書き、休む本人へ DM で知らせる。
+ * @param {string} staffId 休む人（そのコマの担当でなければ弾く）
+ */
+function submitAbsenceByStaff(courseId, date, staffId, includeAttached) {
+  const me = requireStaff_();
+  const sid = String(staffId || '').trim();
+  if (!sid) throw new Error('休む人を選んでください。');
+  const res = submitAbsenceAs_(courseId, date, includeAttached, sid, String(me.name || '職員').trim());
+  // 休む本人へ知らせる（電話で伝えた内容が正しく登録されたかを確かめられるように）。失敗しても登録は登録
+  try {
+    res.absentNotice = notifyAbsenceByStaff_(res.vacancy_id, sid, String(me.name || '職員').trim());
+  } catch (e) {
+    res.absentNotice = { sent: false, reason: e.message };
+  }
+  return res;
+}
+
+/**
+ * 職員の「欠勤を登録する（代わりに）」の窓に出す、休む人の候補（そのコマの担当）。日付は窓を開いた週のその日。
+ * すでにその日の欠勤が出ている人は、選べないように印を付ける。
+ * @return {Array<{staff_id:string, name:string, already:boolean, attached:Array<string>}>}
+ */
+function getAbsenceTargets(courseId, date) {
+  requireStaff_();
+  const course = findRow_(SHEET.COURSES, 'course_id', courseId);
+  if (!course) throw new Error('指定のコマが見つかりません。');
+  const dateStr = dateToStr_(date);
+  const nameById = buildNameMap_();
+  const open = readRows_(SHEET.VACANCIES).filter(function (v) {
+    return dateToStr_(v.date) === dateStr && String(v.course_id).trim() === String(course.course_id).trim() &&
+      !String(v.result || '').trim();
+  });
+  return [course.staff_a_id, course.staff_b_id].map(function (x) { return String(x || '').trim(); }).filter(Boolean)
+    .map(function (sid) {
+      return {
+        staff_id: sid,
+        name: nameById[sid] || sid,
+        already: open.some(function (v) { return String(v.absent_staff_id).trim() === sid; }),
+        // 一緒に休む前後の移動介助（D45・古い形の移動のコマがあるときだけ）
+        attached: absenceBlockOf_(course, sid, dateStr).filter(function (c) { return c !== course; }).map(labelOfCourse_),
+      };
+    });
+}
+
+// 欠勤の登録の本体（学生の submitAbsence と、職員の submitAbsenceByStaff が使う）。
+// absentId＝休む人。byName＝職員が代わりに登録したときの職員の名前（学生本人なら空）
+function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
   const course = findRow_(SHEET.COURSES, 'course_id', courseId);
   if (!course) throw new Error('指定のコマが見つかりません。');
 
-  // なりすまし防止：本人がそのコマの担当か確認
-  if (!isAssigned_(course, user.staff_id)) {
-    throw new Error('あなたはこのコマの担当ではありません。');
+  // なりすまし防止：休む人がそのコマの担当か確認（職員が代わりに登録するときも、担当だけ）
+  if (!isAssigned_(course, absentId)) {
+    throw new Error(byName ? '選んだ人はこのコマの担当ではありません。' : 'あなたはこのコマの担当ではありません。');
   }
   if (!date) throw new Error('欠勤日を指定してください。');
 
@@ -144,13 +195,13 @@ function submitAbsence(courseId, date, includeAttached) {
   // includeAttached を false にすれば従来どおり1コマだけ出せる（移動だけ休む等）。
   const block = (includeAttached === false)
     ? [course]
-    : absenceBlockOf_(course, user.staff_id, dateStr);
+    : absenceBlockOf_(course, absentId, dateStr);
 
   // 二重登録の防止（同じ人・同じコマ・同じ日で未解決の欠員が既にある）。
   // かたまりのうち1つでも既に出ていれば止める（部分的に重なった登録を作らない）。
   const open = readRows_(SHEET.VACANCIES).filter(function (v) {
     return dateToStr_(v.date) === dateStr &&
-           String(v.absent_staff_id).trim() === user.staff_id &&
+           String(v.absent_staff_id).trim() === absentId &&
            !String(v.result).trim();
   });
   const already = block.filter(function (c) {
@@ -168,7 +219,7 @@ function submitAbsence(courseId, date, includeAttached) {
     return appendRowWithId_(SHEET.VACANCIES, 'vacancy_id', 'V', {
       date: dateStr,
       course_id: String(c.course_id).trim(),
-      absent_staff_id: user.staff_id,
+      absent_staff_id: absentId,
       notify_status: NOTIFY_STATUS_PENDING,
       result: '',
       group_id: groupId,
@@ -193,7 +244,7 @@ function submitAbsence(courseId, date, includeAttached) {
   // システムがやるのは「募集しないと決めたことを記録し、職員へ決着を要求する」ところまで。
   const closeRecruitWithoutSubstitute_ = function (reason) {
     // 職員が決着させるときの手がかり（相方が残るか）。あくまで提案で、書き込みはしない。
-    const suggestion = suggestSettleResult_(course, dateStr, user.staff_id);
+    const suggestion = suggestSettleResult_(course, dateStr, absentId);
     // 締切到達を処理済みとしてマークし、時間トリガーが同じ欠員をもう一度拾わないようにする。
     try {
       vacancyIds.forEach(function (id) {
@@ -202,7 +253,7 @@ function submitAbsence(courseId, date, includeAttached) {
     } catch (e) { /* マークに失敗してもトリガー側が拾い直すだけなので握りつぶす */ }
     var closeNotify;
     try {
-      closeNotify = notifyRecruitClosed_(vacancyId, reason, suggestion);
+      closeNotify = notifyRecruitClosed_(vacancyId, reason, suggestion, byName);
     } catch (e) {
       closeNotify = { error: e.message };
     }
@@ -243,7 +294,7 @@ function submitAbsence(courseId, date, includeAttached) {
   // 職員スペース＋候補者へ通知（失敗しても欠員登録は確定させる）
   var notify;
   try {
-    notify = notifyNewVacancy_(vacancyId);
+    notify = notifyNewVacancy_(vacancyId, false, byName);
   } catch (e) {
     notify = { error: e.message };
   }
