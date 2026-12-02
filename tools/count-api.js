@@ -143,11 +143,6 @@ ctx.CacheService.getScriptCache = function () {
     removeAll(ks) { inc('キャッシュ'); ks.forEach((k) => c.remove(k)); },
   };
 };
-h.props.SPREADSHEET_ID = 'main';
-h.props.CONTACTS_SPREADSHEET_ID = 'contacts';
-h.props.APP_URL = 'https://example.invalid/app/exec';
-h.props.CHAT_WEBHOOK_URL = 'https://chat.googleapis.com/v1/spaces/STAFF/messages?key=k&token=t';
-
 // 本物をすべて読み込む（Sheets.gs もハーネスの差し替えではなく本物を使う）
 const files = fs.readdirSync(SRC_DIR).filter((f) => /\.(gs|js)$/.test(f) && f !== 'E2E.gs' && f !== 'Tests.gs');
 const first = ['Constants.gs', 'Util.gs', 'Sheets.gs'];
@@ -169,6 +164,11 @@ for (let i = 1; i <= N_EXTRA; i++) {
     slots_updated_at: '2026-09-15 20:00:00' });
   h.add('contacts', { staff_id: id, name: '架空 ' + i, account: 'Y259' + String(i).padStart(3, '0'), phone: '' });
 }
+// スクリプトプロパティ（seed の h.reset() が消すので、そのあとに入れる）。公開 URL も保存済み＝ふだんの状態
+h.props.SPREADSHEET_ID = 'main';
+h.props.CONTACTS_SPREADSHEET_ID = 'contacts';
+h.props.APP_URL = 'https://example.invalid/app/exec';
+h.props.CHAT_WEBHOOK_URL = 'https://chat.googleapis.com/v1/spaces/STAFF/messages?key=k&token=t';
 // ふだんの状態：全員が支援室との DM を承認している
 h.db.contacts.forEach((c) => {
   const e = G.emailOfAccount_(c.account);
@@ -191,8 +191,13 @@ function as(staffId) {
   h.deployerEmail = 'shienshitsu@mail.ryukoku.ac.jp';
 }
 const results = [];
+/**
+ * 1つの操作を数える。opts.ok(戻り値) が文字列を返したら、その操作は成り立たなかった（例外と同じく失敗にする）。
+ * 成り立たなかった操作の回数は、表に出しても意味が無い（拒否された経路の回数になる・PR #77 のレビュー）
+ */
 function run(label, who, fn, opts) {
   opts = opts || {};
+  if (!who) { results.push({ label: label, counts: {}, sheets: [], err: opts.skip || '測れる人がいません' }); return null; }
   as(who);
   if (opts.cold) { h.cache.clear(); G.keepIdentityCacheAlive(); }   // その人の本人確認がキャッシュに無い
   else { resetExec(); try { G.getCurrentUser_(); } catch (e) { /* キャッシュに載せる */ } }
@@ -201,41 +206,61 @@ function run(label, who, fn, opts) {
   C = {};
   SHEETS = [];
   let err = '';
-  try { fn(); } catch (e) { err = e.message; }
+  let ret = null;
+  try { ret = fn(); } catch (e) { err = e.message; }
+  if (!err && opts.ok) err = opts.ok(ret) || '';
   results.push({ label: label, counts: C, sheets: SHEETS, err: err });
   C = {};
   SHEETS = [];
+  return err ? null : ret;
 }
+const okFlag = (name) => (r) => (r && r.ok === true ? '' : name + ' が成り立ちませんでした：' + JSON.stringify(r).slice(0, 120));
 
 // 本番はトリガーが入っていて、本人確認キャッシュ（D48）が動いている
 G.keepIdentityCacheAlive();
 const STU = 'S02';
 const STAFF = 'T01';
-const CANDS = N_EXTRA + 3;   // 木4 に空きのある学生（架空の学生＋デモの佐藤・田中・松本）
+const DM_MAX = h.value('DM_STATES_MAX');   // 名簿の「DM の承認を確かめる」が1回に聞ける人数
 
 run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }));
 run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true });
 run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null));
-run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus());
+run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus(),
+  { ok: (r) => (r && r.state === 'joined' ? '' : 'DM の状態が承認済みになりません：' + JSON.stringify(r)) });
 run('欠勤連絡の画面の中身（getMyCourses）', 'S01', () => G.getMyCourses());
-run('欠勤連絡を出す（submitAbsence・候補 約' + CANDS + '人）', 'S01', () => G.submitAbsence('C40', DEMO.WEEK.木, false));
-const vNew = h.db.vacancies[h.db.vacancies.length - 1].vacancy_id;
-run('回答の画面の中身（getVacancyForRespond）', 'X001', () => G.getVacancyForRespond(vNew));
-run('承諾する（respondToVacancy・先着で確定）', 'X001', () => G.respondToVacancy(vNew, '承諾'));
+// 欠勤連絡の結果（欠員 ID・候補）を、続く回答・承諾に使う
+const absence = run('欠勤連絡を出す（submitAbsence・木4 に空きのある候補へ）', 'S01', () => G.submitAbsence('C40', DEMO.WEEK.木, false),
+  { ok: (r) => (r && r.vacancy_id && !r.recruitClosed && (r.candidates || []).length ? '' : '代行の募集になりませんでした') });
+if (absence) results[results.length - 1].label = '欠勤連絡を出す（submitAbsence・候補 ' + absence.candidates.length + '人）';
+const cand = absence ? String(absence.candidates[0].staff_id) : '';
+const vNew = absence ? absence.vacancy_id : '';
+run('回答の画面の中身（getVacancyForRespond）', cand, () => G.getVacancyForRespond(vNew),
+  { skip: '欠勤連絡が成り立たなかったので測れません' });
+run('承諾する（respondToVacancy・先着で確定）', cand, () => G.respondToVacancy(vNew, '承諾'),
+  { skip: '欠勤連絡が成り立たなかったので測れません', ok: (r) => (r && r.ok && r.confirmed ? '' : '先着で確定しませんでした：' + JSON.stringify(r).slice(0, 120)) });
 run('欠員一覧（getOpenVacancies）', STU, () => G.getOpenVacancies());
 run('欠員補充管理の中身（getVacanciesForManage）', STAFF, () => G.getVacanciesForManage());
 run('欠員補充管理の DM の確認（getDmStates・3人）', STAFF, () => G.getDmStates(['S01', 'S02', 'S03']));
-run('職員が代行者を確定（confirmSubstitute）', STAFF, () => G.confirmSubstitute('V005', 'S03'));
-run('締切の確認（closeExpiredRecruits・閉じる欠員あり）', STAFF, () => G.closeExpiredRecruits());
-run('締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', STAFF, () => G.closeExpiredRecruits());
+run('職員が代行者を確定（confirmSubstitute）', STAFF, () => G.confirmSubstitute('V005', 'S03'), { ok: okFlag('確定') });
+run('締切の確認（closeExpiredRecruits・閉じる欠員あり）', STAFF, () => G.closeExpiredRecruits(),
+  { ok: (r) => (r && r.notified.length && !r.errors.length ? '' : '締切で閉じる欠員がありませんでした：' + JSON.stringify(r)) });
+run('締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', STAFF, () => G.closeExpiredRecruits(),
+  { ok: (r) => (r && !r.notified.length && !r.errors.length ? '' : 'ふだんの状態になっていません：' + JSON.stringify(r)) });
 run('本人確認キャッシュの延長（keepIdentityCacheAlive・15分ごと）', STAFF, () => G.keepIdentityCacheAlive());
 run('マイページの中身（getMyProfile）', STU, () => G.getMyProfile());
-run('マイページを保存（updateMyProfile）', STU, () => G.updateMyProfile({ phone: '090-0000-1002', skills: ['テイク'], slotsByType: { 'テイク': ['月1', '水2', '水3', '木4'], '介助': [] } }));
+run('マイページを保存（updateMyProfile）', STU, () => G.updateMyProfile(
+  { phone: '090-0000-1002', skills: ['テイク'], slotsByType: { 'テイク': ['月1', '水2', '水3', '木4'], '介助': [] } }));
 run('スタッフ名簿の中身（getStaffRoster）', STAFF, () => G.getStaffRoster());
-run('名簿の DM の承認を確かめる（getDmStates・' + students().length + '人）', STAFF, () => G.getDmStates(students()));
+// 1回に聞けるのは DM_MAX 人まで（画面も同じ上限）。超えるときは先頭の DM_MAX 人で数える
+const dmIds = students().slice(0, DM_MAX);
+run('名簿の DM の承認を確かめる（getDmStates・' + dmIds.length + '人' + (students().length > DM_MAX ? '・上限で打ち切り' : '') + '）',
+  STAFF, () => G.getDmStates(dmIds),
+  { ok: (r) => (r && Object.keys(r).length === dmIds.length ? '' : '全員の状態が返りませんでした') });
 run('スタッフの登録（registerStaff・19人）', STAFF, () => G.registerStaff(Array.from({ length: 19 }, (_, i) => (
-  { account: 'Y26' + String(9000 + i), family_name: '新人', given_name: '架空' + i }))));
-run('一括の DM（sendDmAnnouncement・全員）', STAFF, () => G.sendDmAnnouncement(), { editor: true });
+  { account: 'Y26' + String(9000 + i), family_name: '新人', given_name: '架空' + i }))),
+  { ok: (r) => (r && r.ok && (r.registered || []).length === 19 ? '' : '19人が登録されませんでした：' + JSON.stringify(r).slice(0, 120)) });
+run('一括の DM（sendDmAnnouncement・全員）', STAFF, () => G.sendDmAnnouncement(),
+  { editor: true, ok: (r) => (r && r.sent > 0 && !r.failed.length ? '' : '一括の DM が全員に届きませんでした：' + JSON.stringify(r).slice(0, 120)) });
 
 // ── 表を出す ──
 const sum = (o, prefix) => Object.keys(o).filter((k) => k.indexOf(prefix) === 0).reduce((a, k) => a + o[k], 0);
