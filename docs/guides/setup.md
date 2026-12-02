@@ -315,7 +315,7 @@ node tools/run-all.js    # 構文チェック＋全ロジック検証（数秒�
 | `listTriggers` | Triggers.gs | 時間トリガーの登録状況と実行者アカウント |
 | `runDeadlineCheckNow` | Triggers.gs | 締切検知をその場で1回実行（**実送信あり**） |
 | `e2eVacancyFlow` | E2E.gs | 欠員補充の通し確認（先着競合・再オープン・実LockService） |
-| `e2eDeadlineFlow` | E2E.gs | 締切・募集クローズの通し確認（D21/D22） |
+| `e2eDeadlineFlow` | E2E.gs | 締切（授業の終わり）・募集クローズの通し確認（D67/D22） |
 
 > `e2e*` は一時データを作って `finally` で消す。**ダミーDBに向いていることを確認してから**実行する。
 

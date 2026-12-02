@@ -478,12 +478,19 @@ function notifyNewVacancy_(vacancyId, reopened) {
   });
 
   // 2. 職員スペースへ（DM が届かなかった候補を添える）
+  // 授業開始の30分前を過ぎてからの募集なら、職員にもすぐ電話などで探してもらう（D67）。
+  // この知らせを兼ねるので、時間トリガーの「まだ決まっていません」は送らない（印を付ける）
+  const urgent = isPastStaffAlert_(dateText, course);
+  if (urgent) {
+    try { markStaffAlerted_(vacancy); } catch (e) { /* 印が付かなくても、知らせが1回増えるだけ */ }
+  }
   const staffMsg =
     '🚨 *欠員が発生しました' + tag + '*\n' +
     '日付: ' + dateText + '\n' +
     'コマ: ' + slotText + '\n' +
     '欠勤: ' + absentName + '\n' +
     '欠員ID: ' + vacancyId + '\n' +
+    (urgent ? '⏰ 授業開始まで' + STAFF_ALERT_MIN_BEFORE + '分を切っています。電話などでも探してください（募集は授業の終わりまで続けます）。\n' : '') +
     '対応状況は管理画面で確認してください。' +
     dmFailureText_(dm, nameById);
   const staffSpaceUrl = getStaffSpaceWebhookOrEmpty_();
@@ -694,8 +701,8 @@ function notifySubstituteReleased_(vacancyId, substituteStaffId) {
  *
  * 3つの理由で文面を分ける（原因も職員の動き方も違うため）：
  *   NO_CANDIDATES    … その時限に空きのある候補が最初から1人もいなかった（D10）
- *   PAST_DEADLINE    … 欠勤連絡の時点で既に締切を過ぎていた（直前欠勤・D21）
- *   DEADLINE_REACHED … 募集はしたが誰も承諾しないまま締切に達した（トリガー検知・D22）
+ *   PAST_DEADLINE    … 欠勤連絡の時点で授業（勤務）がもう終わっていた（D21 → D67）
+ *   DEADLINE_REACHED … 募集はしたが誰も承諾しないまま授業が終わった（トリガー検知・D22 → D67）
  *
  * DEADLINE_REACHED のときだけ候補者にも「締め切りました」を送る（DM）。この経路の候補者は
  * 依頼を受け取って考えていた人たちなので、黙って回答できなくなると宙ぶらりんになる。
@@ -723,11 +730,11 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
 
   var head, why;
   if (reason === RECRUIT_CLOSE_REASON.PAST_DEADLINE) {
-    head = '⏰ *直前の欠勤連絡です（代行募集なし）*';
-    why = '→ 授業開始' + RECRUIT_DEADLINE_MIN_BEFORE + '分前を過ぎているため、代行候補への依頼は送っていません。';
+    head = '⏰ *授業が終わってからの欠勤連絡です（代行募集なし）*';
+    why = '→ 授業の時間が終わっているため、代行候補への依頼は送っていません。';
   } else if (reason === RECRUIT_CLOSE_REASON.DEADLINE_REACHED) {
-    head = '⏰ *代行が決まらないまま募集を締め切りました*';
-    why = '→ 授業開始' + RECRUIT_DEADLINE_MIN_BEFORE + '分前になったため、代行の募集を終了しました。';
+    head = '⏰ *代行が決まらないまま授業が終わりました*';
+    why = '→ 授業の終わりまで代行が決まらなかったため、募集を終了しました。';
   } else {
     head = '⚠️ *補充候補がいませんでした*';
     why = '→ この時限に空きのある候補が1人もいないため、代行の募集を行っていません。';
@@ -746,7 +753,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
         key: String(cand.staff_id).trim(),
         text:
           cand.name + ' さん\n' +
-          '先ほどの代行募集は、授業開始が近いため締め切りました。ご確認ありがとうございました。\n' +
+          '先ほどの代行募集は、授業が終わったため締め切りました。ご確認ありがとうございました。\n' +
           '日付: ' + dateText + '\n' +
           'コマ: ' + slot + (timeText ? '（' + timeText + '）' : ''),
       };
@@ -786,5 +793,49 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion) {
     result.errors.push('ステータス更新: ' + e.message);
   }
   result.notify_status = status;
+  return result;
+}
+
+// ─── まだ決まっていない募集を職員へ知らせる（D67）────────────────
+
+/**
+ * 授業開始の STAFF_ALERT_MIN_BEFORE 分前になっても代行が決まっていない募集を、職員スペースへ知らせる（D67）。
+ * 募集は閉じない（授業の終わりまで学生が応募できる）。職員にも電話などで同時に探してもらうための知らせ。
+ * 候補へは何も送らない（すでに依頼が届いている）。電話で決まったら、職員が欠員補充管理で代行者を確定する
+ * （その時点で募集が閉じ、ほかの候補へ「募集は終わりました」が届く）。
+ *
+ * 呼ぶのは時間トリガー（closeExpiredRecruits）。送ったかの印はキャッシュに置く（markStaffAlerted_）。
+ * @return {{staff:boolean, errors:Array}}
+ */
+function notifyStaffUnfilled_(vacancyId) {
+  const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
+  if (!vacancy) throw new Error('対象の欠員が見つかりません。');
+  const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
+  if (!course) throw new Error('対象のコマが見つかりません。');
+
+  const nameById = buildNameMap_();
+  const periodById = buildPeriodMap_();
+  const p = periodById[String(course.period).trim()] || {};
+  const timeText = courseTimeText_(course, periodById);
+  const blockText = blockSlotsText_(vacancy);
+  const slotText = blockText || (String(course.day).trim() + periodLabelOf_(course.period, p) + (timeText ? '（' + timeText + '）' : ''));
+  const absentName = nameById[String(vacancy.absent_staff_id).trim()] || vacancy.absent_staff_id;
+
+  const msg =
+    '⏰ *授業開始まで' + STAFF_ALERT_MIN_BEFORE + '分を切りましたが、代行が決まっていません*\n' +
+    '日付: ' + dateToStr_(vacancy.date) + '\n' +
+    'コマ: ' + slotText + '\n' +
+    '欠勤: ' + absentName + '\n' +
+    '→ 募集は授業の終わりまで続けています。電話などでも探してください。' +
+    '決まったら欠員補充管理で代行者を確定してください。\n' +
+    getPublicAppUrl_() + '?page=manage\n' +
+    '欠員ID: ' + vacancyId;
+  const result = { staff: false, errors: [] };
+  try {
+    postToWebhook_(getStaffSpaceWebhook_(), msg);
+    result.staff = true;
+  } catch (e) {
+    result.errors.push('職員スペース: ' + e.message);
+  }
   return result;
 }

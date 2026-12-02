@@ -345,15 +345,26 @@ h.check(ictx.periods.filter(function (x) { return x.period === '3'; })[0].moveAf
 const ic = ictx.courses[0];
 h.check(ic.move_before === true && ic.move_after === false && ic.workTime === '10:45〜12:30', 'コマに印と勤務時間を付ける');
 
-// 締切は勤務の始まり（前の移動の始まり）から数える
+// 職員への知らせ（開始30分前・D67）は勤務の始まり（前の移動の始まり）から数える
 h.reset();
 h.add('terms', { term_id: '2026-前期', system: 'semester', start_date: T.dateIn(-30), end_date: T.dateIn(30) });
 h.add('periods', { period: '移動前2', start_time: T.hhmmIn(25), end_time: T.hhmmIn(40), support_types: '介助', label: '移動介助' });
 h.add('periods', { period: '2', start_time: T.hhmmIn(40), end_time: T.hhmmIn(130) });
 const dc = { course_id: 'CX', period: '2', support_type: '介助', move_before: 'あり' };
-h.check(!h.G.isPastRecruitDeadline_(T.today(), '2'), '授業の開始（40分後）だけで見ればまだ締切前');
-h.check(h.G.isPastRecruitDeadline_(T.today(), dc), '★前の移動があれば移動の始まり（25分後）から30分前＝もう締切');
-h.check(!h.G.isPastRecruitDeadline_(T.today(), Object.assign({}, dc, { move_before: '' })), '印が無ければ授業の開始から');
+h.check(!h.G.isPastStaffAlert_(T.today(), '2'), '授業の開始（40分後）だけで見れば、まだ職員へ知らせる時刻の前');
+h.check(h.G.isPastStaffAlert_(T.today(), dc), '★前の移動があれば移動の始まり（25分後）から30分前＝もう知らせる');
+h.check(!h.G.isPastStaffAlert_(T.today(), Object.assign({}, dc, { move_before: '' })), '印が無ければ授業の開始から');
+h.check(!h.G.isPastRecruitDeadline_(T.today(), dc), '★募集の締切は授業の終わりなので、まだ締切前（D67）');
+
+// 募集の締切（D67）は勤務の終わり（後の移動の終わり）
+h.reset();
+h.add('terms', { term_id: '2026-前期', system: 'semester', start_date: T.dateIn(-30), end_date: T.dateIn(30) });
+h.add('periods', { period: '2', start_time: T.hhmmIn(-100), end_time: T.hhmmIn(-10) });
+h.add('periods', { period: '移動後2', start_time: T.hhmmIn(-10), end_time: T.hhmmIn(5), support_types: '介助', label: '移動介助' });
+const da = { course_id: 'CY', period: '2', support_type: '介助', move_after: 'あり' };
+h.check(h.G.isPastRecruitDeadline_(T.today(), '2'), '授業の終わり（10分前）だけで見れば、もう締切');
+h.check(!h.G.isPastRecruitDeadline_(T.today(), da), '★後の移動があれば移動の終わり（5分後）まで募集する');
+h.check(h.G.isPastRecruitDeadline_(T.today(), Object.assign({}, da, { move_after: '' })), '印が無ければ授業の終わりまで');
 
 
 // ── 10c) 移動の枠のコマを印へ移し替える（GAS エディタから1回）──────────────
