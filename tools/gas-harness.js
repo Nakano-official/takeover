@@ -59,6 +59,36 @@ const DEFAULT_HEADERS = {
 function pad(n) { return String(n).padStart(2, '0'); }
 function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
+// ── 時計を「今日の昼12時」に止める ─────────────────────────
+//
+// 検証は「今から90分後に授業が始まる」のように、今の時刻からの相対で時刻を作る（time.hhmmIn）。
+// 夜に回すとそれが夜0時をまたいで HH:mm が翌日の朝になり、「授業がもう終わった」などと判定が狂って、
+// 夜（21時ごろ以降）だけ sim-vacancy などが落ちていた。日付は今日のまま、時刻だけ昼12時に止める。
+//   - Node 側（time のヘルパー）と、読み込んだ GAS のコード（vm の中の Date）の両方を同じ時計にする
+//   - 先に自分で時計を止めている道具（help-shots/render.js・count-api.js は架空データの日時に止める）は、そのまま使う
+//     （FakeDate.fixedClock が付いていれば止め直さない）
+//   - 本物の時計で回したいときは HARNESS_REAL_CLOCK=1
+function fixedClock(RealDate, nowMs) {
+  function FakeDate() {
+    const args = Array.prototype.slice.call(arguments);
+    const d = args.length ? new (Function.prototype.bind.apply(RealDate, [null].concat(args)))() : new RealDate(nowMs);
+    Object.setPrototypeOf(d, FakeDate.prototype);
+    return d;
+  }
+  FakeDate.prototype = Object.create(RealDate.prototype);
+  FakeDate.prototype.constructor = FakeDate;
+  FakeDate.now = function () { return nowMs; };
+  FakeDate.UTC = RealDate.UTC;
+  FakeDate.parse = RealDate.parse;
+  FakeDate.fixedClock = true;
+  return FakeDate;
+}
+if (!global.Date.fixedClock && !process.env.HARNESS_REAL_CLOCK) {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  global.Date = fixedClock(Date, noon.getTime());
+}
+
 // テスト側で使う時刻ヘルパー。スクリプトのタイムゾーンは Asia/Tokyo 前提だが、
 // ハーネスは「実行環境のローカル時刻」で一貫させる（相対時刻しか使わないので判定は同じ）。
 const time = {
@@ -267,6 +297,8 @@ class Harness {
     return {
       console: console,
       Logger: { log: function () {} },
+      // 読み込んだ GAS のコードも、Node 側と同じ止めた時計を使う（上の fixedClock）
+      Date: global.Date,
 
       // ログイン中のアカウント。名簿に無い人（利用登録の申請・D28）も表せるよう、
       // getCurrentUser_ とは別に「メールだけ」を持てるようにしてある。
@@ -500,4 +532,4 @@ class Harness {
   }
 }
 
-module.exports = { Harness, DEFAULT_HEADERS, time, SRC_DIR };
+module.exports = { Harness, DEFAULT_HEADERS, time, SRC_DIR, fixedClock };

@@ -231,6 +231,11 @@ GAS の遅さはデータの量より呼び出しの回数で決まる（シー�
 
 `tools/sim-〇〇.js` という名前で置けば `run-all.js` が自動で拾う。中身は `gas-harness.js` の `Harness` を使う。
 
+**時計は「今日の昼12時」に止まっている**（`gas-harness.js` の `fixedClock`）。「今から90分後に授業が始まる」のような
+相対の時刻（`h.time.hhmmIn`）が夜0時をまたいで壊れ、夜にだけ検証が落ちていたため（2026-12-02）。日付は今日のまま。
+読み込んだ GAS のコードも同じ時計を使う。本物の時計で回したいときは `HARNESS_REAL_CLOCK=1`。
+自分で別の日時に止める道具（`help-shots/render.js`・`count-api.js`）は、止めた Date に `fixedClock = true` を付ける（ハーネスが止め直さない）。
+
 ```js
 const { Harness } = require('./gas-harness');
 
