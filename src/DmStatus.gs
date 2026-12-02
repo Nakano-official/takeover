@@ -97,7 +97,7 @@ function getMyDmStatus() {
   const id = String(user.staff_id).trim();
   var st = dmStatesOf_([id])[id];
   if (st.state === DM_STATE.NONE) {
-    sendDms_([{ key: id, text: user.name + ' さん\n' + DM_WELCOME_TEXT }]);
+    sendDms_([{ key: id, text: user.name + ' さん\n' + DM_WELCOME_TEXT + '\nシフト確認: ' + appLink_('home') }]);
     st = dmStatesOf_([id])[id];
   }
   return { state: st.state, url: st.url };
