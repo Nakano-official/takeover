@@ -170,7 +170,7 @@ function e2eDeadlineFlow(opts) {
     return at(offsetMin);
   };
 
-  say('===== D21/D22 締切と募集クローズ（授業開始' + RECRUIT_DEADLINE_MIN_BEFORE + '分前）実機e2e / 通知=' +
+  say('===== D67/D22 締切（授業の終わり）と募集クローズ 実機e2e / 通知=' +
     (notify ? 'ON' : 'OFF') + ' =====');
   say('実行者: ' + me.name + '（' + me.staff_id + '・' + me.role + '） 対象日: ' + today + '（' + dayJp + '曜）');
 
@@ -206,23 +206,22 @@ function e2eDeadlineFlow(opts) {
     });
 
     // ── 1) 締切判定そのものを、開始時刻をずらしながら確認 ──
-    say('--- 締切判定（授業開始' + RECRUIT_DEADLINE_MIN_BEFORE + '分前が締切）---');
-    [-30, -5, 25, 35, 90].forEach(function (off) {
+    say('--- 締切判定（授業の終わりが締切・D67。授業は90分）---');
+    [-120, -95, -85, 25, 90].forEach(function (off) {
       const start = setStart(off);
       const past = isPastRecruitDeadline_(today, PERIOD);
-      const expected = off < RECRUIT_DEADLINE_MIN_BEFORE; // 開始が「今+30分」より手前なら締切超過
+      const expected = off + 90 < 0; // 授業の終わり（開始+90分）が今より前なら締切超過
       say('   開始 ' + start + '（今から' + (off >= 0 ? '+' : '') + off + '分）→ ' +
         (past ? '締切超過＝募集しない' : '締切前＝募集する') + (past === expected ? '' : '  ← ⚠️想定と違う'));
       assert(past === expected, '今から' + off + '分後開始 → ' + (expected ? '募集しない' : '募集する'));
     });
 
-    // ── 2) 締切超過の欠勤連絡（授業が10分後に始まる）──
-    say('--- 締切超過ケース（授業が10分後に開始）---');
-    setStart(10);
+    // ── 2) 授業が終わってからの欠勤連絡（授業は100分前に始まり、10分前に終わった）──
+    say('--- 締切超過ケース（授業が10分前に終わった）---');
+    setStart(-100);
     const late = submitAbsence('ZC1', today);
     say('   戻り: ' + JSON.stringify(late));
-    assert(late.lateAbsence === true, '直前欠勤として扱われる（lateAbsence=true）');
-    assert(late.deadlineMinutes === RECRUIT_DEADLINE_MIN_BEFORE, '締切の分数を画面へ返す');
+    assert(late.lateAbsence === true, '授業が終わってからの欠勤連絡として扱われる（lateAbsence=true）');
     assert(late.candidates.length === 0, '代行候補への依頼を出さない');
     assert(late.recruitClosed === true, '募集はクローズされる（D22）');
     assert(late.suggestion === VACANCY_RESULT.SOLO, '相方 ZTEST2 が残るので「1人テイク」を職員へ提案する');
@@ -252,7 +251,7 @@ function e2eDeadlineFlow(opts) {
     assert(!isRecruitClosed_(vEarly, findRow_(SHEET.COURSES, 'course_id', 'ZC2')),
       '締切前は「募集クローズ」と判定されない');
 
-    setStart(10); // 授業開始を10分後にずらす＝締切（30分前）を過ぎた状態にする
+    setStart(-100); // 授業を10分前に終わったことにする＝締切（授業の終わり・D67）を過ぎた状態にする
     const vEarly2 = findRow_(SHEET.VACANCIES, 'vacancy_id', early.vacancy_id);
     assert(isRecruitClosed_(vEarly2, findRow_(SHEET.COURSES, 'course_id', 'ZC2')),
       '締切を過ぎると「募集クローズ」と判定される（保存ではなく毎回算出）');

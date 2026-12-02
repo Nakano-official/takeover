@@ -491,6 +491,11 @@ class Harness {
         self.notifyLog.push({ kind: 'recruitClosed', id: id, reason: reason, suggestion: suggestion });
         return { staff: true, others: [], errors: [] };
       },
+      // 授業開始の30分前になってもまだ決まっていない募集を職員へ知らせる（D67）
+      notifyStaffUnfilled_: function (id) {
+        self.notifyLog.push({ kind: 'staffAlert', id: id });
+        return { staff: true, errors: [] };
+      },
     };
   }
 }

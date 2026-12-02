@@ -66,7 +66,7 @@ const INDEX = [
   ['学生スタッフの画面', [
     ['student', 'home', '', '自分のシフトと、欠員が出ているコマ'],
     ['student', 'absence', '?course=C40&date=' + DEMO.WEEK['木'], '欠勤連絡（木曜4限を選んだ状態）'],
-    ['student', 'absence', '?course=C12&date=' + DEMO.WEEK['火'], '直前の欠勤連絡（締切を過ぎたコマ・代行を募集しない）'],
+    ['student', 'absence', '?course=C12&date=' + DEMO.WEEK['火'], '授業が終わってからの欠勤連絡（代行を募集しない）'],
     ['student', 'vacancies', '', '欠員一覧（自分から代行に入れる）'],
     ['candidate', 'respond', '?vacancy=V005', '代行依頼への回答（Chat の通知から開く画面）'],
     ['student', 'mypage', '', 'マイページ（連絡先・空きコマ）'],

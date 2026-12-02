@@ -160,7 +160,8 @@ h.check(!sheet.hidden, '★「欠勤を登録」を押すと確認が出る');
 h.check(!page.calls.some((c) => c.name === 'submitAbsence'), '★確認の時点ではサーバーを呼ばない');
 h.check(body.indexOf(D + '（' + DAY + '）') !== -1 && body.indexOf('1限') !== -1 && body.indexOf('線形代数') !== -1 &&
   body.indexOf('架空 花子') !== -1 && body.indexOf('講義室A') !== -1, '確認に日付（曜日つき）・コマ・科目・利用者・教室を出す');
-h.check(/職員へ知らせます/.test(body) && /過ぎていたら代行の募集はしません/.test(body), '通知の説明は実際の動き（締切後は募集しない）と合わせる');
+h.check(/職員へ知らせ/.test(body) && /授業の終わりまで募集します/.test(body) && /終わっていたら募集はしません/.test(body),
+  '通知の説明は実際の動き（授業の終わりまで募集・終わっていたら募集しない・D67）と合わせる');
 page.ctx.cancelConfirm();
 h.check(sheet.hidden && !page.calls.some((c) => c.name === 'submitAbsence') && page.el('course').value === 'CT' &&
   page.el('date').value === D, '★「戻って修正」で閉じる。何も送らず、入力はそのまま');

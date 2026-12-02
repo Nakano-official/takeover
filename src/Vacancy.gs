@@ -218,14 +218,13 @@ function submitAbsence(courseId, date, includeAttached) {
     };
   };
 
-  // 締切超過（授業開始 RECRUIT_DEADLINE_MIN_BEFORE 分前を過ぎている）→ 直前欠勤。
-  // 欠勤の記録は残すが、間に合わない代行依頼は候補へ送らない（requirements §8・運用決定）。
-  // 職員スペースには「直前欠勤（代行募集なし）」を通知し、画面では学生に
-  // Google Classroom への欠勤連絡を案内する（従来の人力フローへ戻す）。
-  if (isPastRecruitDeadline_(dateStr, course)) {
+  // 授業（勤務）がもう終わっている → 終わった授業の代行は募集しない（D67。以前は授業開始30分前で区切っていた・D21）。
+  // 欠勤の記録は残し、職員スペースへ知らせる。決着は職員が記録する。
+  // 授業の30分前を過ぎていても、終わる前なら下でふつうに募集する（職員にも同時に知らせる・notifyNewVacancy_）。
+  // かたまり（D45）は1つの募集なので、どれか1つでも終わっていれば募集しない（一覧・承諾・締切の知らせと揃える）
+  if (block.some(function (c) { return isPastRecruitDeadline_(dateStr, c); })) {
     const late = closeRecruitWithoutSubstitute_(RECRUIT_CLOSE_REASON.PAST_DEADLINE);
     late.lateAbsence = true;
-    late.deadlineMinutes = RECRUIT_DEADLINE_MIN_BEFORE;
     return late;
   }
 
@@ -354,7 +353,7 @@ function respondToVacancy(vacancyId, answer) {
     return { ok: false, filled: true, closed: true };
   }
 
-  // 締切（授業開始 RECRUIT_DEADLINE_MIN_BEFORE 分前）を過ぎた募集は受け付けない（D22）。
+  // 授業（勤務）が終わった募集は受け付けない（D22・D67）。
   // ここを開けたままにすると、職員が決着に動き出した後に承諾が入って二重手配になる。
   // 「他の人で埋まった」とは理由が違うので、画面の文言も分ける（deadline フラグ）。
   if (isRecruitClosed_(vacancy, course)) {
@@ -580,8 +579,13 @@ function getOpenVacancies() {
         support_type: String(c.support_type || '').trim(),
       };
     });
-    const startMin = workStartMinutes_(main);   // 前の移動があれば移動の始まり（D58）
-    const deadlineMin = startMin === null ? null : startMin - RECRUIT_DEADLINE_MIN_BEFORE;
+    // 募集は授業（勤務）の終わりまで（D67）。後の移動があれば移動の終わり（D58）。かたまり（D45）は一番早い終わり
+    // （isRecruitClosed_ はどれか1つが終われば閉じる）
+    var deadlineMin = null;
+    members.forEach(function (v) {
+      const m = workEndMinutes_(courseById[String(v.course_id).trim()]);
+      if (m !== null && (deadlineMin === null || m < deadlineMin)) deadlineMin = m;
+    });
     const closed = members.some(function (v) {
       return isRecruitClosed_(v, courseById[String(v.course_id).trim()]);
     });
@@ -663,9 +667,9 @@ function transitionVacancyOrThrow_(vacancyId, direction, updates) {
 }
 
 /**
- * 代行募集の締切（授業開始の RECRUIT_DEADLINE_MIN_BEFORE 分前）を過ぎているか。
+ * 代行募集の締切（**授業＝勤務の終わり**・D67）を過ぎているか。以前は授業開始の30分前だった（D21）。
  *
- * 締切は欠員行に保存せず、対象日＋時限マスタの開始時刻から**毎回算出する**。
+ * 締切は欠員行に保存せず、対象日＋時限マスタの終わりの時刻から**毎回算出する**。
  * こうしておくと定数を変えたときに既存の未解決欠員へも即反映され、
  * 「この欠員だけ締切が違う」という状態が生まれない（requirements §8）。
  *
@@ -681,20 +685,61 @@ function isPastRecruitDeadline_(dateStr, periodOrCourse) {
   const dm = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!dm) return false;
 
+  const endMin = workEndMinutes_(periodOrCourse);
+  if (endMin === null) return false;
+  return new Date().getTime() > minutesOnDate_(dm, endMin);
+}
+
+/**
+ * 職員へ「まだ決まっていません」と知らせる時刻（授業開始の STAFF_ALERT_MIN_BEFORE 分前・D67）を過ぎているか。
+ * 募集は閉じない。開始時刻が読めなければ false（知らせない）。
+ */
+function isPastStaffAlert_(dateStr, periodOrCourse) {
+  const dm = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!dm) return false;
   const startMin = workStartMinutes_(periodOrCourse);
   if (startMin === null) return false;
+  return new Date().getTime() > minutesOnDate_(dm, startMin - STAFF_ALERT_MIN_BEFORE);
+}
 
-  // スクリプトのタイムゾーンは Asia/Tokyo（appsscript.json）なので、
-  // 数値から組み立てた Date と new Date() の比較はそのまま日本時間の比較になる。
+// 'yyyy-MM-dd' を分解したものと「0時からの分」から、その時刻のミリ秒を作る。
+// スクリプトのタイムゾーンは Asia/Tokyo（appsscript.json）なので、
+// 数値から組み立てた Date と new Date() の比較はそのまま日本時間の比較になる。
+function minutesOnDate_(dm, minutes) {
   const midnight = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 0, 0, 0);
-  const deadline = midnight.getTime() + (startMin - RECRUIT_DEADLINE_MIN_BEFORE) * 60 * 1000;
-  return new Date().getTime() > deadline;
+  return midnight.getTime() + minutes * 60 * 1000;
+}
+
+/**
+ * 勤務の終わり（0時からの分）。コマを渡すと、後の移動の印があれば移動の終わり（D58）。
+ * 時限（文字列）を渡すと、その時限の終わり。読めなければ null。代行募集の締切（D67）に使う。
+ */
+function workEndMinutes_(periodOrCourse) {
+  if (periodOrCourse && typeof periodOrCourse === 'object') {
+    return periodStartMinutes_(courseWorkSpan_(periodOrCourse).end);
+  }
+  const p = buildPeriodMap_()[String(periodOrCourse).trim()];
+  return p ? periodStartMinutes_(p.end_time) : null;
+}
+
+// 職員へ「まだ決まっていません」を送ったかの印（D67）。シートには持たず、キャッシュに置く（6時間で消える。
+// 知らせるのは授業開始の30分前から終わりまでなので足りる）。キャッシュが消えると、まれにもう一度知らせることがある。
+// かたまり（D45）は1つの募集なので、group_id ごとに1回。
+const STAFF_ALERT_KEY_PREFIX_ = 'staffAlert:';
+function staffAlertKey_(vacancy) {
+  return STAFF_ALERT_KEY_PREFIX_ + (String(vacancy.group_id || '').trim() || String(vacancy.vacancy_id).trim());
+}
+function wasStaffAlerted_(vacancy) {
+  return !!CacheService.getScriptCache().get(staffAlertKey_(vacancy));
+}
+function markStaffAlerted_(vacancy) {
+  CacheService.getScriptCache().put(staffAlertKey_(vacancy), '1', 21600);
 }
 
 /**
  * 勤務の始まり（0時からの分）。コマを渡すと、前の移動の印があれば移動の始まり（D58）。
  * 時限（文字列）を渡すと、その時限の開始。読めなければ null。
- * 移動から入る人にとっては移動の始まりが仕事の始まりなので、代行募集の締切もそこから数える。
+ * 移動から入る人にとっては移動の始まりが仕事の始まりなので、職員への知らせ（D67）もそこから数える。
  */
 function workStartMinutes_(periodOrCourse) {
   if (periodOrCourse && typeof periodOrCourse === 'object') {
@@ -707,7 +752,7 @@ function workStartMinutes_(periodOrCourse) {
 /**
  * この欠員の代行募集が「クローズ済み」か（D22）。
  *
- * クローズ状態は**保存しない**。締切そのものと同じく date + periods.start_time から毎回算出する
+ * クローズ状態は**保存しない**。締切そのもの（授業の終わり・D67）と同じく date + 時限マスタから毎回算出する
  * （isPastRecruitDeadline_ と同じ理由：定数を変えたときに既存の欠員へも即反映される）。
  * シートに保存するのは close_notified_at＝「締切到達を処理して職員へ通知したか」だけで、
  * これは状態ではなく副作用の記録（二重通知の防止）。
@@ -722,7 +767,25 @@ function workStartMinutes_(periodOrCourse) {
 function isRecruitClosed_(vacancy, course) {
   if (!vacancy || !course) return false;
   if (String(vacancy.result || '').trim()) return false;   // 決着済みは「募集中/クローズ」の軸の外
-  return isPastRecruitDeadline_(dateToStr_(vacancy.date), course);
+  return isVacancyPastDeadline_(vacancy, course);
+}
+
+/**
+ * この欠員の募集の締切（授業の終わり・D67）を過ぎているか。result は見ない（再オープンの判定にも使う）。
+ *
+ * **かたまり（D45）は1つの募集**なので、どれか1つの枠（授業の前の移動介助など）が終わった時点で、まとめて締め切る。
+ * 承諾すると全部の枠がまとめて決まる（settleBlockFor_）ので、終わった枠まで「補充済」にしないため。
+ * 一覧・回答の画面・承諾・自分から入る・締切の知らせ・再オープンが、すべてここで同じ答えを返す（PR #80 のレビュー）。
+ */
+function isVacancyPastDeadline_(vacancy, course) {
+  if (!vacancy || !course) return false;
+  if (isPastRecruitDeadline_(dateToStr_(vacancy.date), course)) return true;
+  if (!String(vacancy.group_id || '').trim()) return false;
+  return vacancyGroupOf_(vacancy).some(function (m) {
+    if (String(m.vacancy_id).trim() === String(vacancy.vacancy_id).trim()) return false;
+    const c = findRow_(SHEET.COURSES, 'course_id', String(m.course_id).trim());
+    return !!c && isPastRecruitDeadline_(dateToStr_(m.date), c);
+  });
 }
 
 /**
@@ -999,7 +1062,7 @@ function reopenVacancy(vacancyId) {
   }
 
   const pastDeadline = cur && curCourse
-    ? isPastRecruitDeadline_(dateToStr_(cur.date), curCourse)
+    ? isVacancyPastDeadline_(cur, curCourse)
     : false;
 
   // result が非空（決着済み）のときだけ atomically 開き直す（reopen 遷移）。
@@ -1037,7 +1100,7 @@ function reopenVacancy(vacancyId) {
   // この場合の再オープンは「職員が決着をやり直すために開く」操作として扱う。
   var reNotify = null;
   if (pastDeadline) {
-    reNotify = { skipped: true, reason: '締切を過ぎているため再募集は行いません（職員が決着します）。' };
+    reNotify = { skipped: true, reason: '授業が終わっているため再募集は行いません（職員が決着を記録します）。' };
   } else {
     try {
       reNotify = notifyNewVacancy_(vacancyId, true);
@@ -1051,9 +1114,11 @@ function reopenVacancy(vacancyId) {
 // ─── 締切到達の検知（時間トリガー・D22）───────────────────────
 
 /**
- * 締切に到達した代行募集をクローズし、職員へ決着を要求する（時間トリガーの入口）。
+ * 締切（授業の終わり・D67）に到達した代行募集をクローズし、職員へ決着を要求する（時間トリガーの入口）。
+ * あわせて、授業開始の STAFF_ALERT_MIN_BEFORE 分前になってもまだ決まっていない募集を、職員へ知らせる
+ * （募集は閉じない。学生の応募と職員の電話で一緒に探すため・D67）。
  *
- * **この関数は result を書かない。** 締切（授業開始 RECRUIT_DEADLINE_MIN_BEFORE 分前）に
+ * **この関数は result を書かない。** 締切（授業の終わり）に
  * 達したら募集を閉じる＝もう候補は増えない、というところまでがシステムの責務で、
  * 「1人テイクで回すのか職員が入るのか」は人員配置の判断なので職員が manage 画面で決める（D22）。
  *
@@ -1070,10 +1135,10 @@ function reopenVacancy(vacancyId) {
  * @param {Array<string>} [onlyVacancyIds] 対象をこの欠員IDだけに限定する（e2e 検証用）。
  *   省略時は全欠員を走査する＝トリガーからの通常動作。テストが実データの欠員を
  *   「通知済み」にしてしまわないよう、e2e からは必ず指定する。
- * @return {{scanned:number, notified:Array, marked:Array, errors:Array}}
+ * @return {{scanned:number, notified:Array, marked:Array, alerted:Array, errors:Array}}
  */
 function closeExpiredRecruits(verbose, onlyVacancyIds) {
-  const out = { scanned: 0, notified: [], marked: [], errors: [] };
+  const out = { scanned: 0, notified: [], marked: [], alerted: [], errors: [] };
   const say = function (m) { if (verbose === true) Logger.log(m); };
   const only = onlyVacancyIds
     ? onlyVacancyIds.map(function (x) { return String(x).trim(); })
@@ -1104,7 +1169,26 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const course = courseById[String(v.course_id).trim()];
     if (!course) return;                                      // コマが消えている＝判定不能
     const dateStr = dateToStr_(v.date);
-    if (!isPastRecruitDeadline_(dateStr, course)) return; // まだ募集中
+    if (!isVacancyPastDeadline_(v, course)) {
+      // まだ募集中。授業開始の30分前を過ぎても決まっていなければ、職員へ一度だけ知らせる（D67）。
+      // **送れてから**印を付ける（PR #80 のレビュー）。一時的に送れなかったときは、次の実行（10分後）でもう一度送る。
+      // かたまり（D45）は印が group_id ごとなので、同じ実行の中でも2つ目からは送らない
+      if (dateStr === today && isPastStaffAlert_(dateStr, course) && !wasStaffAlerted_(v)) {
+        try {
+          const sent = notifyStaffUnfilled_(vid);
+          if (sent && sent.staff) {
+            markStaffAlerted_(v);
+            out.alerted.push(vid);
+            say('・' + vid + '（' + dateStr + ' ' + course.day + course.period + '限）はまだ決まっていないので職員へ知らせた');
+          } else {
+            out.errors.push(vid + ': 職員スペースへ送れませんでした（' + ((sent && sent.errors) || []).join(' / ') + '）');
+          }
+        } catch (e) {
+          out.errors.push(vid + ': ' + e.message);
+        }
+      }
+      return;
+    }
     out.scanned++;
 
     const claim = claimIfEmpty_(SHEET.VACANCIES, 'vacancy_id', vid, 'close_notified_at',
@@ -1130,7 +1214,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     }
   });
 
-  say('締切チェック完了: 対象 ' + out.scanned + '件 / 通知 ' + out.notified.length +
+  say('締切チェック完了: 対象 ' + out.scanned + '件 / 通知 ' + out.notified.length + '件 / まだ決まっていない知らせ ' + out.alerted.length +
     '件 / 過去分マーク ' + out.marked.length + '件 / エラー ' + out.errors.length + '件');
   return out;
 }

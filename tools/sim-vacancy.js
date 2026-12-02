@@ -7,7 +7,7 @@
  * Sheets・Notify・GAS ランタイムだけ差し替えて動かす（tools/gas-harness.js）。
  * clasp push もGASエディタも実スプレッドシートも要らないので、変更のたびに回せる。
  *
- * ここで見ているのは主に D21（締切）と D22（募集クローズ／決着は職員）と D25（辞退の扱い）。
+ * ここで見ているのは主に D67（締切＝授業の終わり・30分前に職員へ知らせる。以前は D21）と D22（募集クローズ／決着は職員）と D25（辞退の扱い）。
  * 実 LockService の競合・実 Chat 送信・実カレンダーは**ここでは確かめられない**ので、
  * GAS 側の `e2eVacancyFlow` / `e2eDeadlineFlow` が引き続き必要（役割分担は gas-harness.js の冒頭）。
  */
@@ -19,10 +19,12 @@ const G = h.G;
 const T = h.time;
 
 /**
- * 授業開始を「今から startInMin 分後」に置いた状態を作る。
- * 締切は開始30分前（RECRUIT_DEADLINE_MIN_BEFORE）なので：
- *   startInMin > 30 → まだ募集する ／ startInMin <= 30 → 締切超過
+ * 授業開始を「今から startInMin 分後」に置いた状態を作る（授業は90分）。
+ * 締切は授業の終わり（D67）、職員への知らせは開始30分前（STAFF_ALERT_MIN_BEFORE）なので：
+ *   startInMin > 30 → 募集中 ／ -90 < startInMin <= 30 → 募集中・職員へ知らせる ／ startInMin <= -90 → 締切超過
  */
+const SOON = 10;     // 授業開始の10分前（職員へ知らせる時間帯・募集は続く）
+const ENDED = -100;  // 100分前に始まった＝10分前に終わった（締切を過ぎた）
 function setup(startInMin) {
   h.reset();
   const D = T.dayJp();
@@ -63,11 +65,11 @@ h.check(h.notifiesOf('new').length === 1, '代行依頼の通知が1回出る');
 h.check(isBlank(vac(r.vacancy_id).result), 'result は空（未解決）');
 h.check(isBlank(vac(r.vacancy_id).close_notified_at), 'close_notified_at は空（まだ募集中）');
 
-// ── 2) 締切超過の直前欠勤：募集せず、決着もしない（D21 + D22）──
-h.section('2) 締切超過（授業10分後）→ 募集しない・result は書かない');
-setup(10);
+// ── 2) 授業が終わってからの欠勤連絡：募集せず、決着もしない（D67 + D22）──
+h.section('2) 授業が終わってから（10分前に終わった）→ 募集しない・result は書かない');
+setup(ENDED);
 r = G.submitAbsence('C001', T.today());
-h.check(r.lateAbsence === true, '直前欠勤として扱う');
+h.check(r.lateAbsence === true, '授業が終わってからの欠勤連絡として扱う');
 h.check(r.recruitClosed === true, '募集はクローズされる');
 h.check(r.candidates.length === 0, '候補へ依頼を送らない');
 h.check(r.suggestion === '1人テイク', '相方 S2 が残るので「1人テイク」を提案する');
@@ -77,6 +79,14 @@ h.check(!isBlank(vac(r.vacancy_id).close_notified_at), 'close_notified_at にク
 let n = h.notifiesOf('recruitClosed');
 h.check(n.length === 1 && n[0].reason === 'past_deadline', '職員へ past_deadline で通知する');
 h.check(h.notifiesOf('new').length === 0, '候補への依頼通知は出ない');
+
+// ── 2b) 授業開始の30分前を過ぎていても、終わる前なら募集する（D67）──
+h.section('2b) ★授業開始の10分前の欠勤連絡 → 募集する（以前は30分前で打ち切っていた）');
+setup(SOON);
+r = G.submitAbsence('C001', T.today());
+h.check(!r.lateAbsence && !r.recruitClosed, '★授業の30分前を過ぎても、募集を閉じない');
+h.check(r.candidates.length === 2, '★候補へ代行を依頼する');
+h.check(h.notifiesOf('new').length === 1, '代行依頼の通知が出る（職員スペースへの「欠員が出ました」も同じ通知）');
 
 // ── 3) 候補0人：同じく募集クローズのみ（旧D10）──────────────
 h.section('3) 候補0人（締切前）→ 募集クローズのみ・result は書かない');
@@ -98,19 +108,31 @@ r = G.submitAbsence('C001', T.today());
 h.check(r.suggestion === '職員対応', '誰も残らないので「職員対応」を提案する');
 h.check(isBlank(vac(r.vacancy_id).result), 'それでも result は書かない');
 
-// ── 4) 募集中に締切へ到達 → トリガーがクローズする（D22 の中核）──
-h.section('4) 募集中に締切到達 → closeExpiredRecruits がクローズ（result は書かない）');
+// ── 4) 授業開始の30分前：募集は続けたまま職員へ知らせる → 授業の終わりでトリガーがクローズする（D67・D22）──
+h.section('4) 30分前に職員へ知らせる（募集は続く）→ 授業の終わりで closeExpiredRecruits がクローズ');
 setup(90);
 r = G.submitAbsence('C001', T.today());
 const vid = r.vacancy_id;
 const course = h.row('courses', 'course_id', 'C001');
 h.check(!G.isRecruitClosed_(vac(vid), course), '締切前は「クローズ」と判定されない');
-
-moveClassTo(10); // 授業開始が10分後＝締切（30分前）を過ぎた
-h.check(G.isRecruitClosed_(vac(vid), course), '締切後は「クローズ」と判定される（保存ではなく毎回算出）');
-
 h.notifyLog.length = 0;
 let tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 0 && h.notifiesOf('staffAlert').length === 0, '開始90分前は、まだ職員へ知らせない');
+
+moveClassTo(SOON); // 授業開始の10分前
+h.check(!G.isRecruitClosed_(vac(vid), course), '★開始10分前でも「クローズ」にならない（募集は授業の終わりまで）');
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 1 && tick.alerted[0] === vid, '★まだ決まっていないので、職員へ知らせる');
+h.check(h.notifiesOf('staffAlert').length === 1 && h.notifiesOf('recruitClosed').length === 0, '★知らせるだけで、募集は閉じない');
+h.check(isBlank(vac(vid).close_notified_at), 'close_notified_at は空のまま（まだ募集中）');
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 0 && h.notifiesOf('staffAlert').length === 1, '★職員への知らせは1回だけ（10分ごとに繰り返さない）');
+
+moveClassTo(ENDED); // 授業が終わった
+h.check(G.isRecruitClosed_(vac(vid), course), '授業が終わると「クローズ」と判定される（保存ではなく毎回算出）');
+
+h.notifyLog.length = 0;
+tick = G.closeExpiredRecruits();
 h.check(tick.scanned === 1, '締切超過の未決着欠員を1件拾う');
 h.check(tick.notified.length === 1 && tick.notified[0] === vid, '職員へ通知した欠員として記録する');
 h.check(isBlank(vac(vid).result), '★トリガーは result を書かない');
@@ -158,7 +180,7 @@ h.check(row.awaitingDecision === false, '締切前なので決着待ちではな
 
 // ── 8) 決着待ちのフラグと提案 ───────────────────────────────
 h.section('8) 締切後・未決着は awaitingDecision と suggestion を返す');
-moveClassTo(10);
+moveClassTo(ENDED);
 row = G.getVacanciesForManage().filter((x) => x.vacancy_id === r.vacancy_id)[0];
 h.check(row.awaitingDecision === true, '★awaitingDecision が立つ（画面の最上位に出す）');
 h.check(row.suggestion === '1人テイク', '決着の提案を返す');
@@ -182,7 +204,7 @@ h.check(h.notifiesOf('new').filter((x) => x.reopened).length === 1, '締切前�
 h.check(isBlank(vac(r.vacancy_id).close_notified_at),
   '締切前の再オープンでは close_notified_at を消す（もう一度クローズできる状態に戻す）');
 
-moveClassTo(10);
+moveClassTo(ENDED);
 G.closeExpiredRecruits();
 G.setVacancyResult(r.vacancy_id, '職員対応');
 h.notifyLog.length = 0;
@@ -370,5 +392,34 @@ h.setUser({ staff_id: 'S1', name: '欠勤する人', role: '学生' });
 const partial = G.submitAbsence('CB2', T.today());
 h.check(partial.vacancy_ids.length === 2,
   '★別の人が担当している移動は、かたまりに入れない（その人の仕事なので）');
+
+// かたまりは1つの募集なので、締切も1つ（D67・PR #80 のレビュー）。
+// 授業の前の移動が終わったら、授業がまだ続いていても、一覧・回答・承諾・自分から入る・締切の知らせがそろって「締切」になる。
+// （承諾するとかたまり全部が決まるので、終わった移動まで「補充済」にしないため）
+h.section('13f) ★かたまりは、どれか1つの枠が終わったらまとめて締め切る（どの経路でも同じ）');
+setupBlock(90);
+b = G.submitAbsence('CB2', T.today());
+// 前の移動（開始の15分前〜開始）だけ終わった状態にする：授業は5分前に始まった
+h.row('periods', 'period', '移動前2').start_time = T.hhmmIn(-20);
+h.row('periods', 'period', '移動前2').end_time = T.hhmmIn(-5);
+h.row('periods', 'period', '2').start_time = T.hhmmIn(-5);
+h.row('periods', 'period', '2').end_time = T.hhmmIn(85);
+h.row('periods', 'period', '移動後2').start_time = T.hhmmIn(85);
+h.row('periods', 'period', '移動後2').end_time = T.hhmmIn(100);
+const repV = vac(b.vacancy_id);
+const repC = h.row('courses', 'course_id', repV.course_id);
+h.check(!G.isPastRecruitDeadline_(T.today(), repC), '代表の欠員（授業）だけを見れば、まだ終わっていない');
+h.check(G.isRecruitClosed_(repV, repC), '★それでも、かたまりとしては締め切り');
+h.setUser({ staff_id: 'S3', name: '全部いける人', role: '学生' });
+h.check(G.getVacancyForRespond(b.vacancy_id).deadlineClosed === true, '★回答の画面も「締め切り」');
+const late13 = G.respondToVacancy(b.vacancy_id, '承諾');
+h.check(late13.ok === false && late13.deadline === true, '★承諾も受け付けない');
+h.check(h.db.vacancies.every((v) => isBlank(v.result)), '終わった移動まで「補充済」にならない');
+const item13 = G.getOpenVacancies().items.filter((x) => x.vacancy_id === b.vacancy_id || b.vacancy_ids.indexOf(x.vacancy_id) !== -1)[0];
+h.check(item13 && item13.closed === true && !item13.claimable, '★欠員一覧も「締め切り」で、入れない');
+asStaff();
+h.notifyLog.length = 0;
+const tick13 = G.closeExpiredRecruits();
+h.check(tick13.notified.length === 3 && tick13.alerted.length === 0, '★時間トリガーも、かたまりの3件をまとめて締め切る');
 
 process.exitCode = h.report();
