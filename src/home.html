@@ -718,6 +718,19 @@
         ? '<label class="chk"><input type="checkbox" id="sabsWith" checked> 前後の移動介助（' + escapeHtml(p.attached.join('・')) + '）も一緒に休む</label>'
         : '';
     }
+    // 通知を実際に送れたか（PR #84 のレビュー）。登録の成功と分けて、届かなかった人と職員スペースの失敗を出す
+    function staffAbsenceNotifyText(n) {
+      if (!n) return '';
+      if (n.error) return '\n⚠️ Chat の知らせを送れませんでした（' + n.error + '）。候補へ電話などで連絡してください。';
+      var people = n.candidates || n.others || [];
+      var ok = people.filter(function (x) { return x.sent; }).length;
+      var ng = people.filter(function (x) { return !x.sent; }).map(function (x) { return x.name; });
+      var t = '';
+      if (people.length) t += '\nChat で依頼を送れた人：' + ok + ' 人' + (ng.length ? '（届かなかった人：' + ng.join('・') + '。電話などで連絡してください）' : '');
+      if (n.staff === false) t += '\n⚠️ 職員スペースへ知らせられませんでした。';
+      return t;
+    }
+
     function doStaffAbsence(btn) {
       var p = pickedStaffAbsence();
       if (!p) {
@@ -744,7 +757,8 @@
             var msg;
             if (res.lateAbsence) msg = '授業がもう終わっているため、代行の募集はしていません。決着は欠員補充管理で記録してください。';
             else if (res.recruitClosed) msg = '空きのある代行候補がいませんでした。欠員補充管理で「候補以外から選ぶ」か、決着を記録してください。';
-            else msg = '代行候補 ' + ((res.candidates || []).length) + ' 人に依頼を送りました。';
+            else msg = '代行候補は ' + ((res.candidates || []).length) + ' 人です。';
+            msg += staffAbsenceNotifyText(res.notify);
             var n = res.absentNotice || {};
             if (n.sent === false) msg += '\n⚠️ 休む本人へ DM で知らせられませんでした' + (n.reason ? '（' + n.reason + '）' : '') + '。電話などで伝えてください。';
             closeDetail();

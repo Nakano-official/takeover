@@ -97,4 +97,38 @@ h.check(!dmTo(1).some((x) => /あなたの欠勤を登録しました/.test(x)),
 h.check(/担当ではありません/.test(errOf(() => { h.setUser({ staff_id: 'S4', name: '外の 四郎', role: '学生' }); G.submitAbsence('C001', today); })),
   '学生は自分の担当のコマしか出せない（今まで通り）');
 
+h.section('6) ★確かめてから書くまでを1つのロックの中で（学生と職員が同時に出しても1件だけ・PR #84 のレビュー）');
+setup(90);
+(function () {
+  const ctx = h.context;
+  const realLock = ctx.withLock_;
+  const realRead = ctx.readRows_;
+  const realAppend = ctx.appendRowWithId_;
+  let depth = 0;
+  let lockNo = 0;
+  const ev = [];
+  ctx.withLock_ = function (fn) { depth++; if (depth === 1) lockNo++; try { return fn(); } finally { depth--; } };
+  ctx.readRows_ = function (s) { if (s === 'vacancies') ev.push({ what: 'read', depth: depth, lock: lockNo }); return realRead(s); };
+  ctx.appendRowWithId_ = function (s, a, b, c) { if (s === 'vacancies') ev.push({ what: 'append', depth: depth, lock: lockNo }); return realAppend(s, a, b, c); };
+  try {
+    G.submitAbsenceByStaff('C001', today, 'S1', true);
+  } finally {
+    ctx.withLock_ = realLock; ctx.readRows_ = realRead; ctx.appendRowWithId_ = realAppend;
+  }
+  const app = ev.filter((e) => e.what === 'append')[0];
+  const readBefore = ev.slice(0, ev.indexOf(app)).filter((e) => e.what === 'read').pop();
+  h.check(app && app.depth > 0, '欠員の行はロックの中で書く');
+  h.check(readBefore && readBefore.depth > 0 && readBefore.lock === app.lock, '★二重の登録を確かめる読み取りも、同じロックの中');
+})();
+
+h.section('7) ★登録の結果に、通知を実際に送れたかを出す（PR #84 のレビュー）');
+const { loadPage } = require('./page-vm');
+const home = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+let txt = home.ctx.staffAbsenceNotifyText({ staff: false, candidates: [{ name: '候補 三郎', sent: true }, { name: '候補 四郎', sent: false }], errors: [] });
+h.check(/送れた人：1 人/.test(txt) && /届かなかった人：候補 四郎/.test(txt), '★候補のうち、届いた人数と届かなかった人を出す');
+h.check(/職員スペースへ知らせられませんでした/.test(txt), '★職員スペースへ送れなかったことを出す');
+txt = home.ctx.staffAbsenceNotifyText({ staff: true, candidates: [{ name: '候補 三郎', sent: true }], errors: [] });
+h.check(!/届かなかった/.test(txt) && !/職員スペース/.test(txt), '全部届いたときは警告を出さない');
+h.check(/送れませんでした/.test(home.ctx.staffAbsenceNotifyText({ error: '通信できません' })), '通知そのものが失敗したときも出す');
+
 process.exitCode = h.report();

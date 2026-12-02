@@ -199,30 +199,33 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
 
   // 二重登録の防止（同じ人・同じコマ・同じ日で未解決の欠員が既にある）。
   // かたまりのうち1つでも既に出ていれば止める（部分的に重なった登録を作らない）。
-  const open = readRows_(SHEET.VACANCIES).filter(function (v) {
-    return dateToStr_(v.date) === dateStr &&
-           String(v.absent_staff_id).trim() === absentId &&
-           !String(v.result).trim();
-  });
-  const already = block.filter(function (c) {
-    return open.some(function (v) {
-      return String(v.course_id).trim() === String(c.course_id).trim();
-    });
-  });
-  if (already.length > 0) {
-    throw new Error('この日の「' + labelOfCourse_(already[0]) + '」の欠勤は既に登録されています。');
-  }
-
-  // 欠員を登録する。2件以上なら group_id で束ね、1件なら空のまま（従来と同じ形）。
+  // **確かめてから書くまでを、1つのロックの中で行う**（PR #84 のレビュー）。学生本人と職員の代わりの登録が
+  // 同時に来ても、両方が「まだ無い」と判断して欠員が2件でき、別々の人がそれぞれ確定する、ということが起きないように
   const groupId = block.length > 1 ? 'G' + nowString_().replace(/[^0-9]/g, '') : '';
-  const vacancyIds = block.map(function (c) {
-    return appendRowWithId_(SHEET.VACANCIES, 'vacancy_id', 'V', {
-      date: dateStr,
-      course_id: String(c.course_id).trim(),
-      absent_staff_id: absentId,
-      notify_status: NOTIFY_STATUS_PENDING,
-      result: '',
-      group_id: groupId,
+  const vacancyIds = withLock_(function () {
+    const open = readRows_(SHEET.VACANCIES).filter(function (v) {
+      return dateToStr_(v.date) === dateStr &&
+             String(v.absent_staff_id).trim() === absentId &&
+             !String(v.result).trim();
+    });
+    const already = block.filter(function (c) {
+      return open.some(function (v) {
+        return String(v.course_id).trim() === String(c.course_id).trim();
+      });
+    });
+    if (already.length > 0) {
+      throw new Error('この日の「' + labelOfCourse_(already[0]) + '」の欠勤は既に登録されています。');
+    }
+    // 欠員を登録する。2件以上なら group_id で束ね、1件なら空のまま（従来と同じ形）。
+    return block.map(function (c) {
+      return appendRowWithId_(SHEET.VACANCIES, 'vacancy_id', 'V', {
+        date: dateStr,
+        course_id: String(c.course_id).trim(),
+        absent_staff_id: absentId,
+        notify_status: NOTIFY_STATUS_PENDING,
+        result: '',
+        group_id: groupId,
+      });
     });
   });
   // 通知・回答の入口になる代表の欠員（かたまりの中心＝授業そのもの）
