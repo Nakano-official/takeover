@@ -112,7 +112,7 @@
     .appbar .help-label { display: none; }
   }
 
-  /* ヘッダーとナビは1つにまとめて上に張り付ける。下へスクロールすると隠れ（.hide）、
+  /* ヘッダーは上に張り付ける。スマホでは下へスクロールすると隠れ（.hide）、
      上へスクロールすると出てくる（shared-chrome.html）。どこからでもヘルプ・マイページ・ほかの画面へ戻れる */
   .appchrome {
     position: sticky; top: 0; z-index: 20;
@@ -121,63 +121,63 @@
   .appchrome.hide { transform: translateY(-100%); }
   @media (prefers-reduced-motion: reduce) { .appchrome { transition: none; } }
 
-  .appnav {
-    display: flex; gap: 8px;
-    padding: 10px 16px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;              /* 狭い画面では横スクロール（折り返しで背が伸びない） */
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+  /* ===== ナビ（issue #68）=====
+     スマホ … ヘッダーの「≡ メニュー」で開く一覧。PC … 画面の左に固定した細い縦の列。
+     どちらも今いる画面は色（.on）で示す。画面名はいつもヘッダーの見出しにも出る */
+  .navtoggle {
+    display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+    background: rgba(255, 255, 255, .16); color: #fff; border: 0; cursor: pointer;
+    border-radius: var(--radius-pill); padding: 5px 11px 5px 9px; font: inherit; font-size: .8rem; font-weight: 600;
   }
-  .appnav::-webkit-scrollbar { display: none; }
+  .navtoggle:hover { background: rgba(255, 255, 255, .27); }
+  .navtoggle[aria-expanded="true"] { background: rgba(255, 255, 255, .32); }
+  .navtoggle .nt-icon { font-size: 1.05rem; line-height: 1; }
+  /* 狭いスマホでは「≡」だけにして、画面名と名前の幅を空ける */
+  @media (max-width: 430px) {
+    .navtoggle { padding: 5px 9px; }
+    .navtoggle .nt-label { display: none; }
+  }
+  .appbar h1 { flex: 1 1 auto; min-width: 0; }
+
   .appnav a {
-    flex: 0 0 auto;
-    font-size: .85rem; text-decoration: none; color: var(--brand-ink);
-    border: 1px solid var(--brand-border); border-radius: var(--radius-pill);
-    padding: 6px 14px; white-space: nowrap;
+    display: flex; align-items: center; text-decoration: none; color: var(--text);
+    font-size: .95rem; font-weight: 600; white-space: nowrap;
     transition: background .12s ease, color .12s ease;
   }
   .appnav a:hover { background: var(--brand-soft); }
-  /* 現在開いている画面 */
-  .appnav a.on {
-    background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600;
-  }
-  .appnav a.on:hover { background: var(--brand-dark); }
+  /* 今開いている画面 */
+  .appnav a.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 4px 0 0 var(--brand); }
+  .appnav-brand { display: none; }
 
-  /* 画面が少ないとき（学生＝2画面）は、横幅いっぱいの切り替えボタンにする。
-     学生はスマホ利用が中心なので、指で押せる高さ（48px）を確保する。 */
-  .appnav.few {
-    gap: 10px; padding: 10px 14px 12px;
-    justify-content: center;    /* PCの広い画面で間延びしないよう中央に寄せる */
-    overflow-x: visible;
-  }
-  .appnav.few a {
-    flex: 1 1 0; max-width: 300px; min-height: 48px;
-    display: flex; align-items: center; justify-content: center;
-    padding: 10px 12px; font-size: 1rem; font-weight: 600;
-    border-radius: var(--radius); background: var(--surface-alt);
-  }
-  .appnav.few a:hover { background: var(--brand-soft); }
-  .appnav.few a.on { background: var(--brand); }
-  .appnav.few a.on:hover { background: var(--brand-dark); }
-
-  /* PC幅では項目が多くても（職員＝5画面）大きな切り替えボタンにする。
-     職員の利用はPC中心で横幅に余裕があるため。スマホ幅は上のピル並びのまま。 */
-  @media (min-width: 761px) {
+  /* スマホ：「≡ メニュー」で開く一覧。ヘッダーのすぐ下に重ねて出す（開いたときだけ） */
+  @media (max-width: 760px) {
     .appnav {
-      gap: 10px; padding: 10px 16px 12px;
-      justify-content: center; overflow-x: visible;
+      display: none; position: absolute; left: 0; right: 0; top: 100%;
+      background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-2, 0 8px 24px rgba(0,0,0,.14));
+      padding: 6px 0; max-height: calc(100vh - 60px); overflow-y: auto;
     }
-    .appnav a {
-      flex: 1 1 0; max-width: 200px; min-height: 46px;
-      display: flex; align-items: center; justify-content: center;
-      padding: 10px 12px; font-size: .95rem; font-weight: 600;
-      border-radius: var(--radius); background: var(--surface-alt);
+    .appnav.open { display: block; }
+    .appnav a { min-height: 48px; padding: 0 20px; }   /* 指で押せる高さ */
+  }
+
+  /* PC：画面の左に固定した細い縦の列。ヘッダーと本文はその右に置く。
+     縦の列は固定なので、ヘッダーはスクロールしても隠さない（隠すと列の上の余白がずれる） */
+  @media (min-width: 761px) {
+    :root { --sidenav-w: 176px; }
+    .navtoggle { display: none; }
+    .appchrome.hide { transform: none; }
+    .appnav {
+      position: fixed; top: 0; bottom: 0; left: 0; width: var(--sidenav-w);
+      background: var(--surface); border-right: 1px solid var(--border);
+      overflow-y: auto; padding-bottom: 16px; z-index: 21;
     }
-    .appnav a:hover { background: var(--brand-soft); }
-    .appnav a.on { background: var(--brand); }
-    .appnav a.on:hover { background: var(--brand-dark); }
+    .appnav-brand {
+      display: flex; align-items: center; height: 52px; padding: 0 16px;
+      background: linear-gradient(180deg, var(--brand) 0%, var(--brand-dark) 100%);
+      color: #fff; font-size: .86rem; font-weight: 700; letter-spacing: .02em; margin-bottom: 8px;
+    }
+    .appnav a { min-height: 42px; padding: 0 16px; font-size: .92rem; }
+    body:has(.appchrome.hasnav) { padding-left: var(--sidenav-w); }
   }
 
   main {

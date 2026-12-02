@@ -6,23 +6,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('shared-styles') ?>
   <style>
-    :root { --main-max: 1100px; --help: #c47f00; }   /* --help = 介助（オレンジ） */
+    /* 時間割を画面の主役にするので、広い画面では横いっぱいに使う（issue #68・#72。以前は 1100px まで） */
+    :root { --main-max: 1600px; --help: #c47f00; }   /* --help = 介助（オレンジ） */
     main { padding: 14px; }
 
-    /* 絞り込みバー。項目が多いので白いカードにまとめて本文と切り分ける */
-    .filters { background: var(--surface); border: 1px solid var(--border);
+    /* 時間割の上の帯（issue #72）：週の切り替え・マイビュー・絞り込みを1本にまとめ、時間割を上へ寄せる。
+       絞り込みの中身は「絞り込み」を押したときだけ出し、効いている条件は帯の下に1行で出す（気づかず「いない」と思わないように） */
+    .viewbar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 0 0 8px; }
+    .viewbar .weekbar { margin: 0; }
+    .vb-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .filters { display: none; background: var(--surface); border: 1px solid var(--border);
                border-radius: var(--radius); box-shadow: var(--shadow-1);
-               padding: 11px 14px; margin-bottom: 12px; }
-    .filterbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+               padding: 10px 14px; margin-bottom: 8px; }
+    .filters.open { display: block; }
+    .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .toolbar label { font-size: .82rem; color: var(--text-muted); font-weight: 600; }
     .toolbar select { padding: 7px 10px; font-size: .88rem; }
+    .fsum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .85rem; font-weight: 600;
+            color: var(--brand-ink); background: var(--brand-soft); border: 1px solid var(--brand-border);
+            border-radius: var(--radius-sm); padding: 5px 10px; margin: 0 0 8px; }
+    .fsum[hidden] { display: none; }
+    .vb-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+    .vb-meta .count { margin: 0; }
     .legend { font-size: .76rem; color: var(--text-faint); margin-left: auto; }
 
-    /* 「絞り込み」開閉ボタン。PCでは絞り込みを常に出すので隠す */
-    .ftoggle { display: none; gap: 5px; }
+    /* 「絞り込み」開閉ボタン（PC もスマホも） */
+    .ftoggle { display: inline-flex; align-items: center; gap: 5px; }
     .ftoggle .caret { font-size: .7rem; transition: transform .15s ease; }
-    .filters.open .ftoggle .caret { transform: rotate(180deg); }
+    .ftoggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
     /* 折りたたんでいても「何件絞り込み中か」が分かるようにバッジを出す */
     .fbadge { display: inline-flex; align-items: center; justify-content: center;
               min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill);
@@ -173,6 +184,15 @@
     .pc .ph small { display: block; color: var(--text-faint); font-weight: normal;
                     font-size: .72rem; margin-top: 2px; }
     .pc td.cell, .pc td.empty { padding: 5px; height: 56px; }
+    /* 広い画面（1400px 以上）では、コマと見出しの文字を少し大きくして読みやすくする */
+    @media (min-width: 1400px) {
+      .pc thead th { font-size: 1.05rem; padding: 12px 10px; }
+      .pc thead th small { font-size: .8rem; }
+      .pc .ph { width: 100px; font-size: 1rem; }
+      .pc .ph small { font-size: .78rem; }
+      .pc td.cell, .pc td.empty { padding: 6px; }
+      .pc .cd { font-size: 1.02rem; padding: 9px 12px; }
+    }
 
     /* 授業のあいだの枠（移動介助・D33）。授業と同じ高さにすると、ほぼ空の行で
        表が倍近くに伸びて授業が読みにくくなるので、半分以下の高さの帯として描く。 */
@@ -207,11 +227,9 @@
       .mb { display: block; }
       .legend { display: none; }
 
-      /* スマホは時間割を優先し、絞り込みは既定で閉じておく（.open で開く）。
-         マイビューは折りたたみの外なので、閉じていても1タップで切り替えられる。 */
-      .ftoggle { display: inline-flex; }
-      .toolbar { display: none; }
-      .filters.open .toolbar { display: flex; }
+      /* スマホでは週の切り替えを矢印だけにして1行に収める（文字は読み上げ用に残す） */
+      .weekbar .wk-txt { display: none; }
+      .vb-tools { margin-left: 0; }
       .mv-long { display: none; }
       .mv-short { display: inline; }
       /* 開いたときは1項目1行にして、ラベルと選択肢が横に潰れないようにする */
@@ -232,26 +250,33 @@
 
   <main>
     <?!= include('shared-dm') ?>
-    <div class="filters">
-      <!-- 常に見えている行。スマホでは「絞り込み」ボタンで下の toolbar を開閉する。
-           マイビューは1タップで切り替えたいので、折りたたみの外に置く。 -->
-      <div class="filterbar">
-        <button type="button" class="btn sm ftoggle" id="fToggle" onclick="toggleFilters()"
-                aria-expanded="false" aria-controls="toolbar">
-          絞り込み<span class="fbadge" id="fBadge" hidden></span><span class="caret">▾</span>
-        </button>
+    <!-- 時間割の上の帯（issue #72）。週の切り替え・マイビュー・絞り込みを1本にまとめる -->
+    <div class="viewbar">
+    <div class="weekbar">
+      <button type="button" class="btn sm" onclick="shiftWeek(-1)" aria-label="前の週">◀<span class="wk-txt"> 前の週</span></button>
+      <span class="wk-rangewrap" title="日付を選んでその週へ移動">
+        <span class="wk-range" id="wkRange" aria-hidden="true">—</span>
+        <input type="date" class="wk-pickover" id="wkPick" aria-label="日付を選んでその週へ移動"
+               onclick="openWkPicker(this)" onchange="jumpToPicked()">
+      </span>
+      <button type="button" class="btn sm" onclick="shiftWeek(1)" aria-label="次の週"><span class="wk-txt">次の週 </span>▶</button>
+      <button type="button" class="btn sm wk-now" id="wkNow" onclick="goThisWeek()">今週へ</button>
+      <span class="wk-tag" id="wkTag"></span>
+    </div>
+      <div class="vb-tools">
+        <!-- マイビューは1タップで切り替えたいので、絞り込みの中ではなく帯に置く -->
         <label class="myview" id="myviewLabel" style="display:none">
           <input type="checkbox" id="fMine" onchange="applyFilters()">
           <span class="mv-long">マイビュー（自分の担当＋入れる募集中）</span>
           <span class="mv-short">マイビュー</span>
         </label>
-        <span class="legend">
-          <i style="background:var(--brand)"></i>テイク（2名）
-          　<i style="background:var(--help)"></i>介助（1名）
-          　<i style="background:var(--ok)"></i>募集中
-        </span>
+        <button type="button" class="btn sm ftoggle" id="fToggle" onclick="toggleFilters()"
+                aria-expanded="false" aria-controls="filtersPanel">
+          絞り込み<span class="fbadge" id="fBadge" hidden></span><span class="caret">▾</span>
+        </button>
       </div>
-
+    </div>
+    <div class="filters" id="filtersPanel">
       <div class="toolbar" id="toolbar">
         <label for="fUser">利用者</label>
         <select id="fUser" onchange="applyFilters()"></select>
@@ -266,21 +291,20 @@
         <button class="btn sm" onclick="resetFilters()" type="button">クリア</button>
       </div>
     </div>
-    <div class="weekbar">
-      <button type="button" class="btn sm" onclick="shiftWeek(-1)" aria-label="前の週">◀ 前の週</button>
-      <span class="wk-rangewrap" title="日付を選んでその週へ移動">
-        <span class="wk-range" id="wkRange" aria-hidden="true">—</span>
-        <input type="date" class="wk-pickover" id="wkPick" aria-label="日付を選んでその週へ移動"
-               onclick="openWkPicker(this)" onchange="jumpToPicked()">
-      </span>
-      <button type="button" class="btn sm" onclick="shiftWeek(1)" aria-label="次の週">次の週 ▶</button>
-      <button type="button" class="btn sm wk-now" id="wkNow" onclick="goThisWeek()">今週へ</button>
-      <span class="wk-tag" id="wkTag"></span>
-    </div>
+    <!-- 効いている絞り込み。閉じていても、何で絞っているかが1行で分かる -->
+    <div class="fsum" id="fSum" hidden></div>
     <div id="undated"></div>
-    <p class="termnote">※ <?= TERM_BOUNDARY_NOTICE ?></p>
-    <div id="count" class="count"></div>
+    <div class="vb-meta">
+      <div id="count" class="count"></div>
+      <span class="legend">
+        <i style="background:var(--brand)"></i>テイク（2名）
+        　<i style="background:var(--help)"></i>介助（1名）
+        　<i style="background:var(--ok)"></i>募集中
+      </span>
+    </div>
     <div id="content" class="state">読み込み中…</div>
+    <!-- 学期の境目の但し書きは、時間割の下に置く（上に置くと時間割が下がるため・issue #72） -->
+    <p class="termnote" style="margin-top:12px">※ <?= TERM_BOUNDARY_NOTICE ?></p>
     <pre id="dbg" style="display:none;white-space:pre-wrap;font-size:.75rem;line-height:1.6;
       background:#1b2430;color:#e8edf5;padding:12px 14px;border-radius:8px;margin-top:16px;
       overflow-x:auto"></pre>
@@ -1050,7 +1074,7 @@
     // スマホは画面が狭く、絞り込みが常時開いていると時間割が下へ押し下げられるため
     // 既定は閉じておく。PCではCSSで常に開いた状態にしている。
     function toggleFilters() {
-      var open = document.querySelector('.filters').classList.toggle('open');
+      var open = document.getElementById('filtersPanel').classList.toggle('open');
       document.getElementById('fToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
@@ -1066,6 +1090,20 @@
       var badge = document.getElementById('fBadge');
       badge.textContent = n;
       badge.hidden = (n === 0);
+      // 効いている条件を1行で出す（閉じていても、何で絞っているかが分かるように・issue #72）
+      var parts = [];
+      if (!MYVIEW) {
+        ['fUser', 'fStaff', 'fType'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el.value !== '__all__' && el.selectedIndex >= 0) parts.push(el.options[el.selectedIndex].text);
+        });
+      }
+      var sum = document.getElementById('fSum');
+      sum.innerHTML = parts.length
+        ? '絞り込み中：' + escapeHtml(parts.join('・')) +
+          ' <button type="button" class="btn sm" onclick="resetFilters()">外す</button>'
+        : '';
+      sum.hidden = !parts.length;
     }
 
     function resetFilters() {

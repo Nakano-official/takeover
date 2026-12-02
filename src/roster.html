@@ -22,12 +22,20 @@
     .chip.on    { border-color: currentColor; box-shadow: var(--shadow-1); }
 
     /* 絞り込み */
-    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: .78rem; color: var(--text-muted); }
+    /* 検索・区分・並び順は1行にまとめる（issue #72）。見出しは左に小さく、名簿の箱を上へ寄せる */
+    .card.ctl { padding: 10px 14px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+    .controls .field { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+    .controls .field label { font-size: .78rem; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
     .field input, .field select { font-size: .9rem; padding: 7px 10px; }
     #q { min-width: 220px; }
-    .count { font-size: .82rem; color: var(--text-muted); margin: 10px 0 0; }
+    .count { font-size: .82rem; color: var(--text-muted); margin: 0 0 0 auto; }
+    @media (max-width: 560px) {
+      .controls .field { flex: 1 1 100%; }
+      .controls .field input, .controls .field select { flex: 1 1 auto; min-width: 0; }
+      #q { min-width: 0; }
+      .count { margin-left: 0; }
+    }
 
     /* ===== 入学年度ごとのまとまり（D61）===== */
     .ghead { display: flex; align-items: baseline; gap: 8px; margin: 18px 0 8px; padding-bottom: 4px;
@@ -111,11 +119,11 @@
         </p>
       </div>
 
-      <div class="card">
+      <div class="card ctl">
         <div class="controls">
           <div class="field">
-            <label for="q">氏名・ID・学籍番号で検索</label>
-            <input type="text" id="q" placeholder="例：山田 / S003 / Y24">
+            <label for="q">検索</label>
+            <input type="text" id="q" placeholder="氏名・ID・学籍番号（例：山田 / Y24）">
           </div>
           <div class="field">
             <label for="kind">区分</label>
@@ -134,8 +142,8 @@
               <option value="updated">空きコマ更新が古い順</option>
             </select>
           </div>
+          <p class="count" id="count"></p>
         </div>
-        <p class="count" id="count"></p>
       </div>
 
       <!-- 入学年度ごとに、1人1枚の箱を行列で並べる（D61） -->

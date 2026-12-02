@@ -68,11 +68,11 @@ const SHOTS = [
     clip: ['#modal .sheet'], marks: [] },
   { id: 'shift-4', page: 'student-home', device: 'phone',
     steps: [{ click: '#myviewLabel' }],
-    clip: ['.filterbar', 'button.cd >> nth=0'],
+    clip: ['.vb-tools', 'button.cd >> nth=0'],
     marks: [{ sel: '#myviewLabel' }] },
   { id: 'shift-5', page: 'student-home', device: 'phone',
     steps: [{ click: '#fToggle' }],
-    clip: ['.filters'], marks: [{ sel: '#toolbar' }] },
+    clip: ['.vb-tools', '.filters'], marks: [{ sel: '#fToggle', n: 1 }, { sel: '#toolbar', n: 2 }] },
 
   // ── 欠勤を連絡する（スマホ・学生）──
   { id: 'absence-1', page: 'student-home', device: 'phone',
