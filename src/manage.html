@@ -48,6 +48,18 @@
     .notify-warn { margin: 6px 0 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--warn-bg);
                    color: var(--warn); font-size: .85rem; font-weight: 600; }
     .alt { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+    /* 候補以外から選ぶ（issue #76・#79） */
+    .outside-tag { font-size: .72rem; color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; margin-left: 6px; }
+    .outside-open { margin-top: 8px; }
+    .op-search { width: 100%; font-size: .95rem; padding: 8px 10px; margin-bottom: 8px; }
+    .op-list { max-height: 50vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+    .op-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .op-row:last-child { border-bottom: 0; }
+    .op-row input { margin-top: 3px; }
+    .op-row .op-warn { display: block; font-size: .78rem; color: var(--warn); }
+    .op-row .op-ans { font-size: .75rem; color: var(--text-muted); margin-left: 6px; }
+    .op-note { font-size: .8rem; color: var(--text-muted); margin-top: 8px; }
+    .op-note:empty { display: none; }
     .none { font-size: .85rem; color: var(--text-faint); padding: 6px 0; }
     .done-line { font-size: .9rem; color: var(--brand-ink); font-weight: 700; }
   </style>
@@ -58,6 +70,22 @@
   <main>
     <div id="content" class="state">読み込み中…</div>
   </main>
+
+  <!-- 候補以外から選ぶ窓（issue #76・#79）。中身は開くたびに作る -->
+  <div id="outsideDialog" class="help-modal" hidden onclick="if (event.target === this) closeOutside()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="outsideTitle">
+      <div class="help-head">
+        <h2 id="outsideTitle">候補以外から選ぶ</h2>
+        <button type="button" class="help-x" onclick="closeOutside()" aria-label="閉じる">×</button>
+      </div>
+      <div class="help-body" id="outsideBody"></div>
+      <div class="help-foot" style="justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn" onclick="closeOutside()">やめる</button>
+        <button type="button" class="btn primary" id="outsideInvite" onclick="outsideInvite()" disabled>依頼を送る</button>
+        <button type="button" class="btn ok" id="outsideConfirm" onclick="outsideConfirm()" disabled>代行者に確定</button>
+      </div>
+    </div>
+  </div>
 
   <?!= include('shared-cache') ?>
   <script>
@@ -163,8 +191,11 @@
         ? '<div class="notify-warn">⚠️ 代行の依頼が' + (v.notify_status === '通知失敗' ? '届きませんでした' : '一部の人に届きませんでした') +
           '。返事の無い候補へ電話などで連絡してください。</div>'
         : '';
+      // 候補以外の人を確定する・個別に依頼を送る（issue #76・#79）
+      var outsideBtn = '<div class="outside-open"><button class="btn sm" onclick="openOutside(\'' + escapeHtml(v.vacancy_id) +
+        '\', this)">候補以外から選ぶ</button></div>';
       if (!v.candidates || v.candidates.length === 0) {
-        respHtml = '<div class="none">空きのある代行候補がいません。下のボタンで決着してください。</div>';
+        respHtml = '<div class="none">空きのある代行候補がいません。候補以外の人に頼むか、下のボタンで決着してください。</div>' + outsideBtn;
       } else {
         respHtml = notifyWarn + '<div class="resp-h">代行候補（空きコマ・電話）</div>' +
           v.candidates.map(function (c) {
@@ -185,12 +216,13 @@
             var dmWarn = (c.answer !== '辞退' && dmSt && dmSt.state !== 'joined')
               ? '<span class="dm-warn">DM 未承認・電話などで連絡</span>' : '';
             return '<div class="resp-row">' +
-              '<div>' + escapeHtml(c.name) + '<span class="ans ' + stCls + '">' + st + '</span>' + dmWarn + '</div>' +
+              '<div>' + escapeHtml(c.name) + (c.outside ? '<span class="outside-tag">候補以外・依頼済</span>' : '') +
+                '<span class="ans ' + stCls + '">' + st + '</span>' + dmWarn + '</div>' +
               '<div class="cand-right">' + phone +
                 '<button class="btn sm ok" onclick="confirmSub(\'' + v.vacancy_id + '\',\'' +
                   c.staff_id + '\',this)">確定</button>' +
               '</div></div>';
-          }).join('');
+          }).join('') + outsideBtn;
       }
 
       // 決着待ちのときは「1人テイク／職員対応」を主ボタンにする（これが求められている操作）。
@@ -248,6 +280,129 @@
 
     // 表示中の欠員（vacancy_id → 1件）。確定の確認に、日時とコマと代行者の名前を出すため（issue #53）
     var SHOWN = {};
+
+    // ── 候補以外から選ぶ（issue #76・#79）──
+    var OUT = null;   // { vacancy_id, open, people, picked }
+    function openOutside(vacancyId, btn) {
+      if (viewCacheLocked()) return;
+      var v = SHOWN[vacancyId] || {};
+      OUT = { vacancy_id: vacancyId, open: false, people: [], picked: '' };
+      document.getElementById('outsideTitle').textContent = '候補以外から選ぶ（' + (v.day || '') + (v.periodLabel || '') + '）';
+      document.getElementById('outsideBody').innerHTML = '<div class="state">読み込み中…</div>';
+      outsideButtons();
+      var modal = document.getElementById('outsideDialog');
+      modal.hidden = false;
+      document.body.classList.add('help-open');
+      dialogOpen(modal, btn);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (!OUT || OUT.vacancy_id !== vacancyId) return;
+          OUT.open = !!res.open;
+          OUT.people = res.people || [];
+          renderOutside();
+        })
+        .withFailureHandler(function (err) {
+          document.getElementById('outsideBody').innerHTML = '<div class="notice err">' + escapeHtml(err.message) + '</div>';
+        })
+        .getOutsideOptions(vacancyId);
+    }
+    function renderOutside() {
+      var body = document.getElementById('outsideBody');
+      if (!OUT.people.length) {
+        body.innerHTML = '<div class="state">選べる学生スタッフがいません。</div>';
+        return;
+      }
+      body.innerHTML =
+        '<p class="hint">候補（空きコマと業務が合う人）以外の学生スタッフです。⚠ の人も選べますが、確かめてから選んでください。</p>' +
+        '<input type="text" class="op-search" id="opSearch" placeholder="名前で探す" oninput="filterOutside()" autocomplete="off">' +
+        '<div class="op-list" id="opList">' + OUT.people.map(function (p) {
+          return '<label class="op-row" data-name="' + escapeHtml(p.name) + '">' +
+            '<input type="radio" name="opPick" value="' + escapeHtml(p.staff_id) + '" onchange="pickOutside(this.value)">' +
+            '<span>' + escapeHtml(p.name) + (p.answer ? '<span class="op-ans">（' + escapeHtml(p.answer) + '）</span>' : '') +
+            p.warnings.map(function (w) { return '<span class="op-warn">⚠ ' + escapeHtml(w) + '</span>'; }).join('') +
+            '</span></label>';
+        }).join('') + '</div>' +
+        '<div class="op-note" id="opNote"></div>';
+      outsideButtons();
+    }
+    function filterOutside() {
+      var q = String(document.getElementById('opSearch').value || '').replace(/[\s　]+/g, '');
+      Array.prototype.forEach.call(document.querySelectorAll('#opList .op-row'), function (row) {
+        row.hidden = !!q && String(row.getAttribute('data-name')).replace(/[\s　]+/g, '').indexOf(q) === -1;
+      });
+    }
+    function pickedOutside() {
+      return OUT ? OUT.people.filter(function (p) { return p.staff_id === OUT.picked; })[0] : null;
+    }
+    function pickOutside(id) {
+      OUT.picked = id;
+      outsideButtons();
+    }
+    function outsideButtons() {
+      var p = pickedOutside();
+      document.getElementById('outsideInvite').disabled = !p || !p.canInvite;
+      document.getElementById('outsideConfirm').disabled = !p;
+      var note = document.getElementById('opNote');
+      if (note) note.textContent = p && !p.canInvite ? p.inviteNote + '（代行者に確定はできます）' : '';
+    }
+    function closeOutside() {
+      var modal = document.getElementById('outsideDialog');
+      if (modal.hidden) return;
+      modal.hidden = true;
+      document.body.classList.remove('help-open');
+      dialogClose(modal);
+      OUT = null;
+    }
+    function outsideWarnText(p) {
+      return p.warnings.length ? '\n\n⚠ ' + p.warnings.join('\n⚠ ') : '';
+    }
+    function outsideInvite() {
+      var p = pickedOutside();
+      if (!p || !p.canInvite) return;
+      var vid = OUT.vacancy_id;
+      askConfirm({
+        title: '代行の依頼を送りますか？',
+        message: '「' + p.name + '」さんへ、候補と同じ代行の依頼を Chat の DM で送ります。' +
+          '本人が回答画面で承諾すると、先着で決まります。' + outsideWarnText(p),
+        ok: '依頼を送る',
+      }, function (yes) {
+        if (!yes) return;
+        closeOutside();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.sent === false) {
+              showNotice({ title: '依頼を記録しましたが、DM は届きませんでした', kind: 'warn',
+                message: (res.reason || '') + (res.phone ? '\n電話などで知らせてください：' + res.phone : '\n電話などで知らせてください。') });
+            }
+            reloadAfterWrite();
+          })
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); reloadAfterWrite(); })
+          .inviteToVacancy(vid, p.staff_id);
+      });
+    }
+    function outsideConfirm() {
+      var p = pickedOutside();
+      if (!p) return;
+      var vid = OUT.vacancy_id;
+      var v = SHOWN[vid] || {};
+      var what = [
+        (v.date || '') + ' ' + (v.day || '') + (v.periodLabel || '') + (v.time ? '（' + v.time + '）' : ''),
+        (v.support_type || '') + (v.user_student ? '・' + v.user_student : '') + (v.subject ? '・' + v.subject : ''),
+      ].filter(function (x) { return x.trim(); }).join('\n');
+      askConfirm({
+        title: '代行者を確定しますか？',
+        message: '次の欠員の代行者を「' + p.name + '」さんに確定します（候補以外の人です）。\n\n' + what +
+          outsideWarnText(p) + '\n\n確定すると、代行の人・ほかの候補・職員スペースへ Chat で知らせます。',
+        ok: '確定する',
+      }, function (yes) {
+        if (!yes) return;
+        closeOutside();
+        google.script.run
+          .withSuccessHandler(reloadAfterWrite)
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); reloadAfterWrite(); })
+          .confirmSubstitute(vid, p.staff_id);
+      });
+    }
 
     function confirmSub(vacancyId, staffId, btn) {
       if (viewCacheLocked()) return;

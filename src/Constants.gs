@@ -58,6 +58,9 @@ const COURSE_VACANCY_STATUS = {
 const ANSWER = {
   ACCEPT: '承諾',
   DECLINE: '辞退',
+  // 職員が候補以外の人へ個別に依頼を送った印（issue #79）。列を増やさず、responses の回答の欄に置く。
+  // 本人が答えると「承諾」「辞退」に書き換わる。この行がある人は、候補でなくても回答画面で答えられる
+  INVITED: '依頼済',
 };
 
 // 代行募集がクローズされた理由（notifyRecruitClosed_ が職員への文面を出し分けるために使う）。
