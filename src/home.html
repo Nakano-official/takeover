@@ -6,7 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('shared-styles') ?>
   <style>
-    :root { --main-max: 1100px; --help: #c47f00; }   /* --help = 介助（オレンジ） */
+    /* 時間割を画面の主役にするので、広い画面では横いっぱいに使う（issue #68・#72。以前は 1100px まで） */
+    :root { --main-max: 1600px; --help: #c47f00; }   /* --help = 介助（オレンジ） */
     main { padding: 14px; }
 
     /* 時間割の上の帯（issue #72）：週の切り替え・マイビュー・絞り込みを1本にまとめ、時間割を上へ寄せる。
@@ -183,6 +184,15 @@
     .pc .ph small { display: block; color: var(--text-faint); font-weight: normal;
                     font-size: .72rem; margin-top: 2px; }
     .pc td.cell, .pc td.empty { padding: 5px; height: 56px; }
+    /* 広い画面（1400px 以上）では、コマと見出しの文字を少し大きくして読みやすくする */
+    @media (min-width: 1400px) {
+      .pc thead th { font-size: 1.05rem; padding: 12px 10px; }
+      .pc thead th small { font-size: .8rem; }
+      .pc .ph { width: 100px; font-size: 1rem; }
+      .pc .ph small { font-size: .78rem; }
+      .pc td.cell, .pc td.empty { padding: 6px; }
+      .pc .cd { font-size: 1.02rem; padding: 9px 12px; }
+    }
 
     /* 授業のあいだの枠（移動介助・D33）。授業と同じ高さにすると、ほぼ空の行で
        表が倍近くに伸びて授業が読みにくくなるので、半分以下の高さの帯として描く。 */
