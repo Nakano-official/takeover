@@ -1839,7 +1839,11 @@ function inviteToVacancy(vacancyId, staffId) {
   const staff = assertOutsidePersonOk_(vacancy, staffId);
   const sid = String(staff.staff_id).trim();
   if (!isRecruitOpen_(vacancy, course)) throw new Error('この欠員の募集は閉じています（決着済み・授業が終わった・休講など）。依頼は送れません。');
-  if (isCandidate_(course, sid, vacancy.date)) throw new Error('この人は候補なので、もう依頼が届いています。');
+  // 候補かどうかは、一覧（getOutsideOptions）・自動の依頼と同じく、かたまり（D45）全体で見る（PR #81 のレビュー）。
+  // 授業の枠だけ空いていて移動の枠が空いていない人は、かたまりの候補ではないので、ここから依頼を送る
+  const blockCandidate = findCandidatesForBlock_(blockCoursesOfVacancy_(vacancy), [course.staff_a_id, course.staff_b_id], vacancy.date)
+    .some(function (c) { return String(c.staff_id).trim() === sid; });
+  if (blockCandidate) throw new Error('この人は候補なので、もう依頼が届いています。');
   const contact = findRow_(SHEET.CONTACTS, 'staff_id', sid);
   if (!contact) throw new Error('この人は連絡先DBに行がありません（スタッフ名簿の「ログイン不可」）。');
   if (isUnconfirmedContact_(contact)) throw new Error('この人は本人の確認がまだなので、依頼は送れません。');
@@ -1849,6 +1853,13 @@ function inviteToVacancy(vacancyId, staffId) {
     if (isInvited_(vacancy, sid)) return false;
     upsertRow_(SHEET.RESPONSES, { vacancy_id: String(vacancy.vacancy_id).trim(), staff_id: sid },
       { answer: ANSWER.INVITED, answered_at: '' });
+    // 候補が0人で募集せずに閉じた欠員（close_notified_at が入っている）でも、依頼を送ったら募集が始まる。
+    // 授業の終わりで「締め切りました」を依頼した人と職員へ届けるため、締切の知らせの対象に戻す（PR #81 のレビュー）
+    vacancyGroupOf_(vacancy).forEach(function (v) {
+      if (String(v.close_notified_at || '').trim() && !String(v.result || '').trim()) {
+        updateRow_(SHEET.VACANCIES, 'vacancy_id', String(v.vacancy_id).trim(), { close_notified_at: '' });
+      }
+    });
     return true;
   });
   if (!done) throw new Error('この人には、もう依頼を送っています（または回答があります）。');

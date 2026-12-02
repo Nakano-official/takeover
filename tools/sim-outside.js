@@ -142,6 +142,43 @@ h.check(dmTo('S4').some((t) => /授業が終わったため締め切りました
 h.check(/募集は閉じています/.test(errOf(() => G.inviteToVacancy(r.vacancy_id, 'S5'))), '募集が閉じたあとは依頼を送れない');
 h.check(G.getOutsideOptions(r.vacancy_id).open === false, '一覧も「募集が閉じている」を返す');
 
+h.section('5b) ★候補が0人だった欠員でも、依頼を送れば授業の終わりに「締め切りました」が届く（PR #81 のレビュー）');
+setup(FAR);
+h.row('staffs', 'staff_id', 'S3').available_slots = '';   // 候補が1人もいない
+r = G.submitAbsence('C001', T.today());
+h.check(r.recruitClosed === true && String(vac(r.vacancy_id).close_notified_at || '').trim() !== '', '候補0人で募集せずに閉じる（今まで通り）');
+asStaff();
+G.inviteToVacancy(r.vacancy_id, 'S4');
+h.check(!String(vac(r.vacancy_id).close_notified_at || '').trim(), '★依頼を送ると、締切の知らせの対象に戻る');
+h.row('periods', 'period', '3').start_time = T.hhmmIn(ENDED);
+h.row('periods', 'period', '3').end_time = T.hhmmIn(ENDED + 90);
+h.chat.log.length = 0;
+posts.length = 0;
+const t5b = G.closeExpiredRecruits();
+h.check(t5b.notified.indexOf(r.vacancy_id) !== -1, '★授業の終わりで締め切る');
+h.check(dmTo('S4').some((t) => /授業が終わったため締め切りました/.test(t)), '★依頼を送った人に「締め切りました」が届く');
+h.check(posts.some((t) => /代行が決まらないまま授業が終わりました/.test(t)), '★職員にも決着の記録を頼む');
+
+h.section('5c) ★かたまり（D45）は、かたまり全体の候補かで判定する（PR #81 のレビュー）');
+setup(FAR);
+(function () {
+  const D = T.dayJp();
+  h.add('periods', { period: '移動前3', start_time: T.hhmmIn(FAR - 15), end_time: T.hhmmIn(FAR), support_types: '介助', label: '移動介助' });
+  h.row('courses', 'course_id', 'C001').support_type = '介助';
+  h.row('courses', 'course_id', 'C001').staff_b_id = '';
+  h.add('courses', { course_id: 'C000', quarter: '2026-前期', day: D, period: '移動前3', support_type: '介助', user_student: '利用学生', staff_a_id: 'S1', staff_b_id: '' });
+  // 授業の枠にだけ空きがある人（移動の枠は空いていない）＝かたまりの候補ではない
+  h.add('staffs', { staff_id: 'S7', name: '授業だけ 七海', role: '学生', skills: '介助', assist_slots: D + '3' });
+  h.add('contacts', { staff_id: 'S7', name: '授業だけ 七海', account: 'Y259007', phone: '090-0000-0007' });
+})();
+h.setUser({ staff_id: 'S1', name: '欠勤 一郎', role: '学生' });
+r = G.submitAbsence('C001', T.today());
+h.check(r.vacancy_ids.length === 2, 'かたまり（前の移動＋授業）で募集する');
+asStaff();
+h.check(G.getOutsideOptions(r.vacancy_id).people.some((p) => p.staff_id === 'S7'), '授業だけ空いている人は「候補以外」に出る');
+const inv5c = G.inviteToVacancy(r.vacancy_id, 'S7');
+h.check(inv5c.ok && dmTo('S7').some((t) => /代行のお願いです/.test(t)), '★一覧と同じく、その人へ依頼を送れる（「候補なので」と弾かない）');
+
 h.section('6) 候補以外の人を代行者に確定する（#76）');
 setup(FAR);
 r = G.submitAbsence('C001', T.today());
