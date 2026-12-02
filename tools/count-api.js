@@ -39,6 +39,7 @@ function fixedDate(RealDate, nowMs) {
   FakeDate.now = function () { return nowMs; };
   FakeDate.UTC = RealDate.UTC;
   FakeDate.parse = RealDate.parse;
+  FakeDate.fixedClock = true;   // ハーネスが昼12時に止め直さないように（gas-harness.js の fixedClock）
   return FakeDate;
 }
 const NOW_MS = DEMO.NOW.getTime();
