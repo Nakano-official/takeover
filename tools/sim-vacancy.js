@@ -393,6 +393,30 @@ const partial = G.submitAbsence('CB2', T.today());
 h.check(partial.vacancy_ids.length === 2,
   '★別の人が担当している移動は、かたまりに入れない（その人の仕事なので）');
 
+// 別々のかたまりは、同じ時刻に登録しても group_id が分かれる（PR #84 のレビュー）。
+// 以前は秒単位の時刻で group_id を作っていて、同じ秒に登録された別の欠勤が1つのかたまりになり、
+// 片方の承諾で関係のない欠員まで確定しえた（検証の時計は止まっているので、ここでは必ず同じ時刻になる）
+h.section('13e2) ★同じ時刻に登録した別々のかたまりは、group_id が分かれ、別々に確定する');
+setupBlock(90);
+(function () {
+  const D = T.dayJp();
+  h.add('staffs', { staff_id: 'S6', name: '別の担当', role: '学生', skills: '介助', assist_slots: '' });
+  [['CC1', '移動前2'], ['CC2', '2']].forEach(function (c) {
+    h.add('courses', { course_id: c[0], quarter: '2026-前期', day: D, period: c[1], support_type: '介助',
+      user_student: '別の 利用者', staff_a_id: 'S6', staff_b_id: '' });
+  });
+})();
+h.setUser({ staff_id: 'S1', name: '欠勤する人', role: '学生' });
+const g1 = G.submitAbsence('CB2', T.today());
+h.setUser({ staff_id: 'S6', name: '別の担当', role: '学生' });
+const g2 = G.submitAbsence('CC2', T.today());
+const gidOf = (id) => String(vac(id).group_id || '');
+h.check(gidOf(g1.vacancy_id) && gidOf(g2.vacancy_id) && gidOf(g1.vacancy_id) !== gidOf(g2.vacancy_id),
+  '★同じ時刻に登録しても、別々の欠勤の group_id は違う');
+h.setUser({ staff_id: 'S3', name: '全部いける人', role: '学生' });
+G.respondToVacancy(g1.vacancy_id, '承諾');
+h.check(g2.vacancy_ids.every((id) => isBlank(vac(id).result)), '★片方のかたまりを承諾しても、もう片方は確定しない');
+
 // かたまりは1つの募集なので、締切も1つ（D67・PR #80 のレビュー）。
 // 授業の前の移動が終わったら、授業がまだ続いていても、一覧・回答・承諾・自分から入る・締切の知らせがそろって「締切」になる。
 // （承諾するとかたまり全部が決まるので、終わった移動まで「補充済」にしないため）

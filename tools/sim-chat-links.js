@@ -65,13 +65,17 @@ setup();
 const day = T.dateIn(1);
 let r;
 collect('欠員が出た（候補への依頼・職員へ）', function () { r = G.submitAbsence('C001', day); });
+collect('職員が代わりに欠勤を登録（休む本人・職員へ・#67）', function () {
+  asStaff();
+  G.submitAbsenceByStaff('C001', day, 'S2', true);
+});
 const vid = r.vacancy_id;
 asStaff();
 collect('個別の依頼（#79）', function () { G.inviteToVacancy(vid, 'S5'); });
 collect('まだ決まっていない（30分前・職員へ）', function () { G.notifyStaffUnfilled_(vid); });
 collect('職員が代行者を確定（本人・ほかの候補・職員へ）', function () { G.confirmSubstitute(vid, 'S3'); });
 collect('再オープン（解除・再募集）', function () { G.reopenVacancy(vid); });
-collect('職員の決着（候補へ）', function () { G.setVacancyResult(vid, '1人テイク'); });
+collect('職員の決着（候補へ）', function () { G.setVacancyResult(vid, '職員対応'); });   // 相方も欠勤なので「1人テイク」は選べない
 G.reopenVacancy(vid);
 collect('授業の終わりで締め切り（候補・職員へ）', function () { G.notifyRecruitClosed_(vid, 'deadline_reached', '1人テイク'); });
 collect('授業が終わってからの欠勤連絡（職員へ）', function () { G.notifyRecruitClosed_(vid, 'past_deadline', '1人テイク'); });

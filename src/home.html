@@ -85,6 +85,10 @@
     .cancelform input[type=text] { width: 100%; margin-bottom: 8px; }
     .cancelform .chk { font-weight: 600; font-size: .85rem; display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
     .cancelform .chk input { width: auto; margin: 0; }
+    /* 職員が代わりに欠勤を登録する（issue #67） */
+    .sabs-person { display: flex; gap: 6px; align-items: center; font-size: .92rem; margin-bottom: 6px; }
+    .sabs-person input { width: auto; margin: 0; }
+    .sabs-person .muted { font-size: .78rem; color: var(--text-muted); }
     .sub-name { color: var(--brand-ink); font-weight: 700; }
 
     /* ===== 週ナビ（欠員は日付に紐づくので、表示する週を必ず1つに決める・D23）===== */
@@ -628,6 +632,7 @@
       if (sb) side += '<div class="m-status">状態 ' + sb + '</div>';
       side += absenceAction(c);
       side += claimAction(c);
+      side += staffAbsenceAction(c);
       side += cancelAction(c);
       body += '<div class="m-grid"><div class="m-info">' + info + '</div>' +
         (side ? '<div class="m-side">' + side + '</div>' : '') + '</div>';
@@ -648,6 +653,127 @@
 
     // 開いている詳細のコマ。閉じたあと、時間割が描き直されていても同じコマのカードへ操作先を戻すため
     var DETAIL_COURSE = '';
+
+    // ===== 職員が代わりに欠勤を登録する（issue #67・職員だけ）=====
+    //
+    // 電話などで欠勤の連絡を受けたときに使う。登録したあとの流れ（代行の募集・締切・通知）は、学生が出したときと同じ。
+    // 休む人はそのコマの担当から選ぶ（サーバーも担当かを確かめる）。休む本人には DM で知らせる。
+    function staffAbsenceAction(c) {
+      if (!DATA.me || DATA.me.role !== '職員') return '';
+      if (!c.date || !c.inTerm || c.date < DATA.today || c.cancelled) return '';
+      if (!c.staffA && !c.staffB) return '';   // 担当未定（D38）
+      var label = ((WEEK && WEEK.labelByDay[c.day]) || c.date) + '（' + c.day + '）';
+      return '<div class="m-act cancelform" id="sabs">' +
+        '<button type="button" class="btn danger block" onclick="openStaffAbsence(\'' + escapeAttr(c.course_id) + '\', \'' +
+          escapeAttr(c.date) + '\')">' + escapeHtml(label) + ' の欠勤を登録する（代わりに）</button>' +
+        '<p class="hint">電話などで欠勤の連絡を受けたときに使います。学生が出したときと同じく、代行を募集します。</p></div>';
+    }
+
+    var SABS = null;   // { course_id, date, people }
+    function openStaffAbsence(courseId, date) {
+      var box = document.getElementById('sabs');
+      box.innerHTML = '<div class="state">読み込み中…</div>';
+      SABS = { course_id: courseId, date: date, people: [] };
+      google.script.run
+        .withSuccessHandler(function (list) {
+          if (!SABS || SABS.course_id !== courseId) return;
+          SABS.people = list || [];
+          renderStaffAbsence();
+        })
+        .withFailureHandler(function (err) {
+          box.innerHTML = '<div class="notice err">' + escapeHtml(err.message) + '</div>';
+        })
+        .getAbsenceTargets(courseId, date);
+    }
+    function renderStaffAbsence() {
+      var box = document.getElementById('sabs');
+      if (!box) return;
+      var can = SABS.people.filter(function (p) { return !p.already; });
+      if (!can.length) {
+        box.innerHTML = '<div class="notice info">この日の担当の欠勤は、もう登録されています。</div>';
+        return;
+      }
+      box.innerHTML = '<label>欠勤を代わりに登録する：休む人</label>' +
+        SABS.people.map(function (p) {
+          return '<label class="sabs-person"><input type="radio" name="sabsWho" value="' + escapeAttr(p.staff_id) + '"' +
+            (p.already ? ' disabled' : '') + (can.length === 1 && !p.already ? ' checked' : '') +
+            ' onchange="renderStaffAbsenceAttached()"> ' + escapeHtml(p.name) +
+            (p.already ? ' <span class="muted">（もう登録済み）</span>' : '') + '</label>';
+        }).join('') +
+        '<div id="sabsAttached"></div>' +
+        '<button type="button" class="btn danger block" id="sabsGo" onclick="doStaffAbsence(this)">欠勤を登録</button>' +
+        '<p class="hint">休む本人には Chat の DM で「職員が欠勤を登録しました」と知らせます。</p>';
+      renderStaffAbsenceAttached();
+    }
+    function pickedStaffAbsence() {
+      var r = document.querySelector('input[name="sabsWho"]:checked');
+      return r ? SABS.people.filter(function (p) { return p.staff_id === r.value; })[0] : null;
+    }
+    // 前後の移動介助を一緒に休むか（古い形の移動のコマがあるときだけ・D45）
+    function renderStaffAbsenceAttached() {
+      var p = pickedStaffAbsence();
+      var box = document.getElementById('sabsAttached');
+      if (!box) return;
+      box.innerHTML = p && p.attached && p.attached.length
+        ? '<label class="chk"><input type="checkbox" id="sabsWith" checked> 前後の移動介助（' + escapeHtml(p.attached.join('・')) + '）も一緒に休む</label>'
+        : '';
+    }
+    // 通知を実際に送れたか（PR #84 のレビュー）。登録の成功と分けて、届かなかった人と職員スペースの失敗を出す
+    function staffAbsenceNotifyText(n) {
+      if (!n) return '';
+      if (n.error) return '\n⚠️ Chat の知らせを送れませんでした（' + n.error + '）。候補へ電話などで連絡してください。';
+      var people = n.candidates || n.others || [];
+      var ok = people.filter(function (x) { return x.sent; }).length;
+      var ng = people.filter(function (x) { return !x.sent; }).map(function (x) { return x.name; });
+      var t = '';
+      if (people.length) t += '\nChat で依頼を送れた人：' + ok + ' 人' + (ng.length ? '（届かなかった人：' + ng.join('・') + '。電話などで連絡してください）' : '');
+      if (n.staff === false) t += '\n⚠️ 職員スペースへ知らせられませんでした。';
+      return t;
+    }
+
+    function doStaffAbsence(btn) {
+      var p = pickedStaffAbsence();
+      if (!p) {
+        showNotice({ title: '休む人', message: '休む人を選んでください。' });
+        return;
+      }
+      var withEl = document.getElementById('sabsWith');
+      var include = withEl ? withEl.checked : true;
+      var s = SABS;
+      askConfirm({
+        title: '欠勤を登録しますか？',
+        message: '「' + p.name + '」さんの ' + s.date + ' の欠勤を、代わりに登録します。\n' +
+          '学生が出したときと同じく、空いている候補へ代行を依頼し、職員スペースへ知らせます。\n' +
+          '休む本人にも Chat の DM で知らせます。登録した欠勤は、取り消せません。',
+        ok: '欠勤を登録',
+        danger: true,
+      }, function (yes) {
+        if (!yes) return;
+        btn.disabled = true;
+        btn.textContent = '登録しています…';
+        google.script.run
+          .withSuccessHandler(function (res) {
+            res = res || {};
+            var msg;
+            if (res.lateAbsence) msg = '授業がもう終わっているため、代行の募集はしていません。決着は欠員補充管理で記録してください。';
+            else if (res.recruitClosed) msg = '空きのある代行候補がいませんでした。欠員補充管理で「候補以外から選ぶ」か、決着を記録してください。';
+            else msg = '代行候補は ' + ((res.candidates || []).length) + ' 人です。';
+            msg += staffAbsenceNotifyText(res.notify);
+            var n = res.absentNotice || {};
+            if (n.sent === false) msg += '\n⚠️ 休む本人へ DM で知らせられませんでした' + (n.reason ? '（' + n.reason + '）' : '') + '。電話などで伝えてください。';
+            closeDetail();
+            showNotice({ title: '欠勤を登録しました（' + p.name + '）', message: msg });
+            viewCacheClear();
+            load(null);
+          })
+          .withFailureHandler(function (err) {
+            btn.disabled = false;
+            btn.textContent = '欠勤を登録';
+            showNotice({ title: 'エラー', message: err.message, kind: 'err' });
+          })
+          .submitAbsenceByStaff(s.course_id, s.date, p.staff_id, include);
+      });
+    }
 
     // ===== 個別の休講（D60・職員だけ）=====
     //
