@@ -479,11 +479,8 @@ function notifyNewVacancy_(vacancyId, reopened) {
 
   // 2. 職員スペースへ（DM が届かなかった候補を添える）
   // 授業開始の30分前を過ぎてからの募集なら、職員にもすぐ電話などで探してもらう（D67）。
-  // この知らせを兼ねるので、時間トリガーの「まだ決まっていません」は送らない（印を付ける）
+  // この知らせを兼ねるので、送れたら時間トリガーの「まだ決まっていません」は送らない（印を付ける・下で送れてから）
   const urgent = isPastStaffAlert_(dateText, course);
-  if (urgent) {
-    try { markStaffAlerted_(vacancy); } catch (e) { /* 印が付かなくても、知らせが1回増えるだけ */ }
-  }
   const staffMsg =
     '🚨 *欠員が発生しました' + tag + '*\n' +
     '日付: ' + dateText + '\n' +
@@ -498,6 +495,10 @@ function notifyNewVacancy_(vacancyId, reopened) {
     const staffSend = postToWebhooks_([{ key: STAFF_SPACE_KEY_, url: staffSpaceUrl, text: staffMsg }])[STAFF_SPACE_KEY_];
     result.staff = !!(staffSend && staffSend.sent);
     if (staffSend && !staffSend.sent) result.errors.push('職員スペース: ' + staffSend.reason);
+    // 送れたときだけ印を付ける（PR #80 のレビュー）。送れなければ、時間トリガーがあとで「まだ決まっていません」を送る
+    if (urgent && result.staff) {
+      try { markStaffAlerted_(vacancy); } catch (e) { /* 印が付かなくても、知らせが1回増えるだけ */ }
+    }
   } else {
     result.errors.push('職員スペース: スクリプトプロパティ ' + PROP_STAFF_WEBHOOK + ' が未設定です。');
   }

@@ -393,4 +393,33 @@ const partial = G.submitAbsence('CB2', T.today());
 h.check(partial.vacancy_ids.length === 2,
   '★別の人が担当している移動は、かたまりに入れない（その人の仕事なので）');
 
+// かたまりは1つの募集なので、締切も1つ（D67・PR #80 のレビュー）。
+// 授業の前の移動が終わったら、授業がまだ続いていても、一覧・回答・承諾・自分から入る・締切の知らせがそろって「締切」になる。
+// （承諾するとかたまり全部が決まるので、終わった移動まで「補充済」にしないため）
+h.section('13f) ★かたまりは、どれか1つの枠が終わったらまとめて締め切る（どの経路でも同じ）');
+setupBlock(90);
+b = G.submitAbsence('CB2', T.today());
+// 前の移動（開始の15分前〜開始）だけ終わった状態にする：授業は5分前に始まった
+h.row('periods', 'period', '移動前2').start_time = T.hhmmIn(-20);
+h.row('periods', 'period', '移動前2').end_time = T.hhmmIn(-5);
+h.row('periods', 'period', '2').start_time = T.hhmmIn(-5);
+h.row('periods', 'period', '2').end_time = T.hhmmIn(85);
+h.row('periods', 'period', '移動後2').start_time = T.hhmmIn(85);
+h.row('periods', 'period', '移動後2').end_time = T.hhmmIn(100);
+const repV = vac(b.vacancy_id);
+const repC = h.row('courses', 'course_id', repV.course_id);
+h.check(!G.isPastRecruitDeadline_(T.today(), repC), '代表の欠員（授業）だけを見れば、まだ終わっていない');
+h.check(G.isRecruitClosed_(repV, repC), '★それでも、かたまりとしては締め切り');
+h.setUser({ staff_id: 'S3', name: '全部いける人', role: '学生' });
+h.check(G.getVacancyForRespond(b.vacancy_id).deadlineClosed === true, '★回答の画面も「締め切り」');
+const late13 = G.respondToVacancy(b.vacancy_id, '承諾');
+h.check(late13.ok === false && late13.deadline === true, '★承諾も受け付けない');
+h.check(h.db.vacancies.every((v) => isBlank(v.result)), '終わった移動まで「補充済」にならない');
+const item13 = G.getOpenVacancies().items.filter((x) => x.vacancy_id === b.vacancy_id || b.vacancy_ids.indexOf(x.vacancy_id) !== -1)[0];
+h.check(item13 && item13.closed === true && !item13.claimable, '★欠員一覧も「締め切り」で、入れない');
+asStaff();
+h.notifyLog.length = 0;
+const tick13 = G.closeExpiredRecruits();
+h.check(tick13.notified.length === 3 && tick13.alerted.length === 0, '★時間トリガーも、かたまりの3件をまとめて締め切る');
+
 process.exitCode = h.report();

@@ -14,12 +14,22 @@
 const { Harness } = require('./gas-harness');
 
 const posts = [];   // 職員スペースへ送った文面
+let FAIL_WEBHOOK = false;   // true のあいだ、職員スペースへの送信を失敗させる（HTTP 503）
+const res = (code) => ({ getResponseCode: () => code, getContentText: () => (code === 200 ? '' : 'unavailable') });
 const h = new Harness();
 h.stub({
   UrlFetchApp: {
-    fetch: function (url, o) { posts.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '' }; },
+    fetch: function (url, o) {
+      if (FAIL_WEBHOOK) return res(503);
+      posts.push(JSON.parse(o.payload).text);
+      return res(200);
+    },
     fetchAll: function (reqs) {
-      return reqs.map(function (r) { posts.push(JSON.parse(r.payload).text); return { getResponseCode: () => 200, getContentText: () => '' }; });
+      return reqs.map(function (r) {
+        if (FAIL_WEBHOOK) return res(503);
+        posts.push(JSON.parse(r.payload).text);
+        return res(200);
+      });
     },
   },
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://example.invalid/app'; } }; } },
@@ -91,6 +101,26 @@ h.check(h.chat.log.length === dmBefore, '候補へは何も送らない（もう
 h.setUser({ staff_id: 'S3', name: '候補 三郎', role: '学生' });
 const ans = G.respondToVacancy(r.vacancy_id, '承諾');
 h.check(ans.ok === true && ans.confirmed === true, '★授業開始の10分前でも、承諾すれば先着で決まる');
+
+h.section('2b) ★職員スペースへ送れなかったら、印を付けず次の実行で送り直す（PR #80 のレビュー）');
+setup(FAR);
+r = G.submitAbsence('C001', T.today());
+moveClassTo(SOON);
+FAIL_WEBHOOK = true;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 0 && tick.errors.length === 1, '★送れなかったときは「知らせた」に数えず、理由を返す');
+FAIL_WEBHOOK = false;
+n = posts.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 1 && posts.length === n + 1 && /代行が決まっていません/.test(last()), '★次の実行で送り直す');
+
+setup(SOON);
+FAIL_WEBHOOK = true;
+r = G.submitAbsence('C001', T.today());
+FAIL_WEBHOOK = false;
+n = posts.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 1 && posts.length === n + 1, '★欠勤連絡のときの「欠員が出ました」が送れなかったら、時間トリガーが知らせる');
 
 h.section('3) 授業の終わりまで決まらなかった → 募集を閉じ、決着の記録を頼む');
 setup(FAR);

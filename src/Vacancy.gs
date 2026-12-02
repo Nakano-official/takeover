@@ -221,7 +221,8 @@ function submitAbsence(courseId, date, includeAttached) {
   // 授業（勤務）がもう終わっている → 終わった授業の代行は募集しない（D67。以前は授業開始30分前で区切っていた・D21）。
   // 欠勤の記録は残し、職員スペースへ知らせる。決着は職員が記録する。
   // 授業の30分前を過ぎていても、終わる前なら下でふつうに募集する（職員にも同時に知らせる・notifyNewVacancy_）。
-  if (isPastRecruitDeadline_(dateStr, course)) {
+  // かたまり（D45）は1つの募集なので、どれか1つでも終わっていれば募集しない（一覧・承諾・締切の知らせと揃える）
+  if (block.some(function (c) { return isPastRecruitDeadline_(dateStr, c); })) {
     const late = closeRecruitWithoutSubstitute_(RECRUIT_CLOSE_REASON.PAST_DEADLINE);
     late.lateAbsence = true;
     return late;
@@ -766,7 +767,25 @@ function workStartMinutes_(periodOrCourse) {
 function isRecruitClosed_(vacancy, course) {
   if (!vacancy || !course) return false;
   if (String(vacancy.result || '').trim()) return false;   // 決着済みは「募集中/クローズ」の軸の外
-  return isPastRecruitDeadline_(dateToStr_(vacancy.date), course);
+  return isVacancyPastDeadline_(vacancy, course);
+}
+
+/**
+ * この欠員の募集の締切（授業の終わり・D67）を過ぎているか。result は見ない（再オープンの判定にも使う）。
+ *
+ * **かたまり（D45）は1つの募集**なので、どれか1つの枠（授業の前の移動介助など）が終わった時点で、まとめて締め切る。
+ * 承諾すると全部の枠がまとめて決まる（settleBlockFor_）ので、終わった枠まで「補充済」にしないため。
+ * 一覧・回答の画面・承諾・自分から入る・締切の知らせ・再オープンが、すべてここで同じ答えを返す（PR #80 のレビュー）。
+ */
+function isVacancyPastDeadline_(vacancy, course) {
+  if (!vacancy || !course) return false;
+  if (isPastRecruitDeadline_(dateToStr_(vacancy.date), course)) return true;
+  if (!String(vacancy.group_id || '').trim()) return false;
+  return vacancyGroupOf_(vacancy).some(function (m) {
+    if (String(m.vacancy_id).trim() === String(vacancy.vacancy_id).trim()) return false;
+    const c = findRow_(SHEET.COURSES, 'course_id', String(m.course_id).trim());
+    return !!c && isPastRecruitDeadline_(dateToStr_(m.date), c);
+  });
 }
 
 /**
@@ -1043,7 +1062,7 @@ function reopenVacancy(vacancyId) {
   }
 
   const pastDeadline = cur && curCourse
-    ? isPastRecruitDeadline_(dateToStr_(cur.date), curCourse)
+    ? isVacancyPastDeadline_(cur, curCourse)
     : false;
 
   // result が非空（決着済み）のときだけ atomically 開き直す（reopen 遷移）。
@@ -1150,14 +1169,20 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const course = courseById[String(v.course_id).trim()];
     if (!course) return;                                      // コマが消えている＝判定不能
     const dateStr = dateToStr_(v.date);
-    if (!isPastRecruitDeadline_(dateStr, course)) {
-      // まだ募集中。授業開始の30分前を過ぎても決まっていなければ、職員へ一度だけ知らせる（D67）
+    if (!isVacancyPastDeadline_(v, course)) {
+      // まだ募集中。授業開始の30分前を過ぎても決まっていなければ、職員へ一度だけ知らせる（D67）。
+      // **送れてから**印を付ける（PR #80 のレビュー）。一時的に送れなかったときは、次の実行（10分後）でもう一度送る。
+      // かたまり（D45）は印が group_id ごとなので、同じ実行の中でも2つ目からは送らない
       if (dateStr === today && isPastStaffAlert_(dateStr, course) && !wasStaffAlerted_(v)) {
-        markStaffAlerted_(v);   // 先に印を付ける（送る途中で落ちたら、知らせない側に倒れる。closeExpiredRecruits と同じ考え）
         try {
-          notifyStaffUnfilled_(vid);
-          out.alerted.push(vid);
-          say('・' + vid + '（' + dateStr + ' ' + course.day + course.period + '限）はまだ決まっていないので職員へ知らせた');
+          const sent = notifyStaffUnfilled_(vid);
+          if (sent && sent.staff) {
+            markStaffAlerted_(v);
+            out.alerted.push(vid);
+            say('・' + vid + '（' + dateStr + ' ' + course.day + course.period + '限）はまだ決まっていないので職員へ知らせた');
+          } else {
+            out.errors.push(vid + ': 職員スペースへ送れませんでした（' + ((sent && sent.errors) || []).join(' / ') + '）');
+          }
         } catch (e) {
           out.errors.push(vid + ': ' + e.message);
         }
