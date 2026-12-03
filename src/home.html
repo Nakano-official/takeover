@@ -88,6 +88,11 @@
     .st-vacant { background: var(--danger-bg); color: var(--danger); font-weight: 700; }
     .st-filled { background: var(--brand-soft); color: var(--brand-ink); }
     .st-other  { background: #f1f3f6; color: var(--text-muted); }
+    /* 授業が終わって募集を閉じた欠員（D67）。まだ募集しているように見えないよう、赤ではなく灰色 */
+    .st-ended  { background: #eceff3; color: var(--text-muted); font-weight: 700; }
+    /* 過ぎたコマ（前の日と、今日のうち勤務が終わったもの）は薄く出す。押せば詳細は今まで通り開く */
+    .cd.past { opacity: .5; }
+    .cd.past:hover, .cd.past:focus-visible { opacity: .85; }
     /* 個別の休講（D60）。その日だけ授業が無い。コマは消えていないので薄く残す */
     .st-cancel { background: #eceff3; color: var(--text-muted); font-weight: 700; }
     .cd.cancelled { background: var(--surface-alt); border-left-color: var(--text-faint); opacity: .7; }
@@ -367,6 +372,17 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // そのコマが、表示中の週のその日に、もう終わっているか（前の日か、今日のうち勤務の終わりを過ぎた）。
+    // 今日の判定は画面の時計で行う（サーバーの「今日」は DATA.today）
+    function isPastClass(c) {
+      if (!c.date || !DATA) return false;
+      if (c.date < DATA.today) return true;
+      if (c.date > DATA.today || !c.workEnd) return false;
+      var d = new Date();
+      var now = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      return now >= c.workEnd;
+    }
+
     // コマ1件のカードHTML（ボタン式。顔は最小限、詳細はタップで表示）
     function card(c) {
       var isTake = c.support_type === 'テイク';
@@ -382,7 +398,7 @@
       var staff = [c.staffA || '—', c.staffB].filter(Boolean).map(function (name) {
         return '<span class="nm">' + escapeHtml(name) + '</span>';
       }).join('');
-      var html = '<button type="button" class="cd ' + cls + '" onclick="openDetail(\'' +
+      var html = '<button type="button" class="cd ' + cls + (isPastClass(c) ? ' past' : '') + '" onclick="openDetail(\'' +
         escapeAttr(c.course_id) + '\')">' +
         '<span class="cd-more">詳細 ›</span>' +
         '<span class="tag ' + cls + '">' + escapeHtml(c.support_type || 'コマ') + '</span>' +
@@ -476,6 +492,7 @@
       }
       if (!c.status || c.status === '通常') return '';
       var cls = c.status === '欠員対応中' ? 'st-vacant'
+              : c.status === '欠員（授業終了）' ? 'st-ended'
               : c.status === '補充済' ? 'st-filled' : 'st-other';
       // 欠勤者が分かるなら「誰の代わりか」を必ず添える。
       // 週表示になったので、この状態は「表示中の週のその日」の話に限定される（D23）。

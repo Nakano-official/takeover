@@ -100,8 +100,6 @@ const SHOTS = [
     // 上の説明文から写す（.bar から写すと、その上の行が半分だけ写り込む）
     clip: ['main > .hint', '.vac.can >> nth=0'],
     marks: [{ sel: '#onlyLabel', n: 1 }, { sel: '.vac.can .act button >> nth=0', n: 2 }] },
-  { id: 'substitute-4', page: 'student-vacancies', device: 'phone',
-    clip: ['.vac.closed'], marks: [{ sel: '.vac.closed .why' }] },
 
   // ── 職員の操作（PC・職員）──
   { id: 'staff-1', page: 'staff-manage', device: 'pc',

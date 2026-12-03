@@ -617,7 +617,7 @@ function getOpenVacancies() {
     groups[key].push(v);
   });
 
-  const items = order.map(function (key) {
+  var items = order.map(function (key) {
     const members = groups[key].slice().sort(function (a, b) {
       const pa = String(courseById[String(a.course_id).trim()].period).trim();
       const pb = String(courseById[String(b.course_id).trim()].period).trim();
@@ -664,6 +664,8 @@ function getOpenVacancies() {
     };
   });
 
+  // 授業（勤務）が終わった欠員は並べない（D67）。もう入れず、職員が欠員補充管理で決着を記録する
+  items = items.filter(function (it) { return !it.closed; });
   items.sort(function (a, b) {
     if (a.date !== b.date) return a.date < b.date ? -1 : 1;
     return a.slots[0].time < b.slots[0].time ? -1 : (a.slots[0].time > b.slots[0].time ? 1 : 0);

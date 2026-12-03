@@ -51,7 +51,10 @@ const VACANCY_RESULT_VALUES = [VACANCY_RESULT.FILLED, VACANCY_RESULT.SOLO, VACAN
 // 決着済みのコマは result 値（VACANCY_RESULT）がそのまま status になる。
 const COURSE_VACANCY_STATUS = {
   NORMAL: '通常',        // 欠員なし
-  OPEN: '欠員対応中',    // 未解決の欠員がある
+  OPEN: '欠員対応中',    // 未解決の欠員があり、まだ募集している
+  // 未解決の欠員があるが、授業（勤務）が終わって募集は閉じた（D67）。職員が決着を記録するのを待っている。
+  // 赤い「欠員対応中」のままだと、まだ募集しているように見えるので分ける
+  ENDED: '欠員（授業終了）',
 };
 
 // 代行依頼への回答（responses.answer に記録する値）

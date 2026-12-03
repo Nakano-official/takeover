@@ -440,7 +440,7 @@ const late13 = G.respondToVacancy(b.vacancy_id, '承諾');
 h.check(late13.ok === false && late13.deadline === true, '★承諾も受け付けない');
 h.check(h.db.vacancies.every((v) => isBlank(v.result)), '終わった移動まで「補充済」にならない');
 const item13 = G.getOpenVacancies().items.filter((x) => x.vacancy_id === b.vacancy_id || b.vacancy_ids.indexOf(x.vacancy_id) !== -1)[0];
-h.check(item13 && item13.closed === true && !item13.claimable, '★欠員一覧も「締め切り」で、入れない');
+h.check(!item13, '★欠員一覧からも外れる（授業が終わった欠員は並べない・D67）');
 asStaff();
 h.notifyLog.length = 0;
 const tick13 = G.closeExpiredRecruits();

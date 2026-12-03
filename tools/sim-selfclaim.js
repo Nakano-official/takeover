@@ -235,6 +235,35 @@ G.claimVacancy('V001');
 tt = G.getTimetable('');
 h.check(tt.vacancy[key].open.length === 0 && tt.vacancy[key].status === '補充済', '確定後は open が空になる');
 
+h.section('8b) ★授業が終わった欠員は「欠員（授業終了）」で、入れる欠員に数えず、欠員一覧にも出さない（D67）');
+setup(false);
+as('S4');
+tt = G.getTimetable('');
+h.check(tt.vacancy[key].status === '欠員対応中', '授業の前は「欠員対応中」（今まで通り）');
+h.check(tt.courses.filter((c) => c.course_id === 'C001')[0].workEnd === '14:45', 'コマに勤務の終わり（HH:mm）を付ける（過ぎたコマを薄く出すため）');
+setup(true);   // 今日・10分前に授業が終わった
+as('S4');
+tt = G.getTimetable('');
+key = 'C001|' + T.dateIn(0);
+h.check(tt.vacancy[key].status === '欠員（授業終了）', '★授業が終わった欠員は「欠員（授業終了）」（赤い「欠員対応中」にしない）');
+h.check(tt.vacancy[key].open.length === 0, '★「入れるか」を付けない（もう手を挙げる意味が無い）');
+h.check(G.getOpenVacancies().items.length === 0, '★欠員一覧にも出さない');
+as('T1');
+h.check(G.getOpenVacancies().items.length === 0, '職員の欠員一覧にも出さない（決着は欠員補充管理で）');
+
+h.section('8c) ★過ぎたコマを薄く出す（画面）');
+(function () {
+  const { loadPage } = require('./page-vm');
+  const home = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  home.ctx.DATA = { today: '2026-12-10' };
+  const past = home.ctx.isPastClass;
+  h.check(past({ date: '2026-12-09', workEnd: '23:59' }) === true, '前の日のコマは過ぎた');
+  h.check(past({ date: '2026-12-11', workEnd: '00:01' }) === false, '次の日のコマは過ぎていない');
+  h.check(past({ date: '2026-12-10', workEnd: '00:00' }) === true, '今日のうち、勤務の終わりを過ぎたコマは過ぎた');
+  h.check(past({ date: '2026-12-10', workEnd: '23:59' }) === false, '今日のうち、まだ終わっていないコマは過ぎていない');
+  h.check(past({ date: '', workEnd: '10:00' }) === false, 'その週に授業の無いコマは薄くしない');
+})();
+
 h.section('9) 学期が違っても、同じ時間に授業がある人は入れない（issue #43）');
 // 後期の欠員 V001（明日の3限）。同じ曜日・3限に 4Q のコマ（S8）と 3Q のコマ（S9）がある。
 // 後期は60日前から始まっているので、明日はもう 4Q（曜日ごとに8回数えた後半）。

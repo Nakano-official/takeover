@@ -589,6 +589,8 @@ function getTimetable(quarter) {
         periodLabel: periodLabelOf_(c.period, periodRowById[String(c.period).trim()]),
         // 前後の移動の印があるときだけ、移動を含む勤務時間と説明（D58）
         workTime: courseWorkSpan_(c, periodRowById).hasMove ? courseWorkSpan_(c, periodRowById).label : '',
+        // 勤務の終わり（HH:mm・後の移動を含む）。過ぎたコマを薄く出すのに使う（画面の時計と比べる）
+        workEnd: hhmmText_(courseWorkSpan_(c, periodRowById).end),
         moveText: courseMoveText_(c),
         // status / substitute / absent / date は週によって変わるのでサーバーでは埋めない。
         // 下の vacancy（course_id|日付 の索引）から、クライアントが表示中の週ぶんだけ組み立てる。
@@ -603,6 +605,8 @@ function getTimetable(quarter) {
   // 件数は欠勤の発生回数ぶんで、コマ数に比べて十分小さい。
   const courseIdSet = {};
   courses.forEach(function (c) { courseIdSet[c.course_id] = true; });
+  const rawCourseById = {};   // 授業が終わったかの判定に使う（courses の行そのもの）
+  allCourses.forEach(function (c) { rawCourseById[String(c.course_id).trim()] = c; });
 
   const byCourseDate = {};
   vacancies.forEach(function (v) {
@@ -630,8 +634,14 @@ function getTimetable(quarter) {
     var status = COURSE_VACANCY_STATUS.NORMAL;
     var substitute = '';
     const open = related.filter(function (v) { return !String(v.result).trim(); });
+    // 授業（勤務）が終わって募集を閉じた欠員（D67）。職員が決着を記録するまでは未解決のまま残る
+    const ended = open.filter(function (v) {
+      const vc = rawCourseById[String(v.course_id).trim()];
+      return !!vc && isVacancyPastDeadline_(v, vc);
+    });
     if (open.length > 0) {
-      status = COURSE_VACANCY_STATUS.OPEN;
+      // まだ募集している欠員が1件でもあれば「欠員対応中」。全部授業が終わっていれば「欠員（授業終了）」
+      status = ended.length === open.length ? COURSE_VACANCY_STATUS.ENDED : COURSE_VACANCY_STATUS.OPEN;
     } else {
       // 同じ日に複数件（A・B両方欠勤など）あるときは最後の行を代表にする。
       // 日付が同一なので「いつの話か分からない」問題は起きない。
@@ -643,7 +653,7 @@ function getTimetable(quarter) {
     // まだ決まっていない欠員（テイクで2人とも休むと2件ある）。今日以降のものだけ、
     // 入れるか・入れない理由を付ける。過去の欠員には手を挙げる意味が無いので付けない。
     const openForClaim = open
-      .filter(function (v) { return dateToStr_(v.date) >= today; })
+      .filter(function (v) { return dateToStr_(v.date) >= today && ended.indexOf(v) === -1; })   // 授業が終わった欠員には手を挙げる意味が無い
       .map(function (v) {
         const reason = isStudent ? selfClaimBlocker_(v, meRow, claimCtx) : '';
         return { id: String(v.vacancy_id).trim(), claimable: isStudent && !reason, reason: reason };
