@@ -122,11 +122,12 @@
       }).join('');
     }
 
-    // 欠員を1行で言う（例：'11月10日（火） 2限 10:45〜12:45 介助 経済学入門'）。ボタンの読み上げの名前に使う
+    // 欠員を1行で言う（例：'11月10日（火） 2限 10:45〜12:45 介助 経済学入門 利用者B 講義室D'）。ボタンの読み上げの名前に使う。
+    // 同じ時限・同じ科目の欠員も区別できるように、利用者と教室まで入れる（PR #88 のレビュー）
     function vacancySummary(v) {
       return [dateLabel(v.date)].concat((v.slots || []).map(function (s) {
         return [s.periodLabel, s.time, s.support_type].filter(Boolean).join(' ');
-      }), v.subject ? [v.subject] : []).join(' ');
+      }), [v.subject, v.user_student, v.room].filter(Boolean)).join(' ');
     }
 
     // 1件を3行に詰める：コマと時間（右に「代行に入る」）／利用者・科目・教室／欠勤した人と締切。
@@ -137,7 +138,7 @@
         return '<li>' + escapeHtml(s.periodLabel) + (s.time ? '　' + escapeHtml(s.time) : '') +
           '<span class="type">' + escapeHtml(s.support_type) + '</span></li>';
       }).join('') + '</ul>';
-      // 読み上げでどの欠員のボタンか分かるように、日付・コマ・科目を名前に入れる（PR #88 のレビュー）
+      // 読み上げでどの欠員のボタンか分かるように、日付・コマ・科目・利用者・教室を名前に入れる（PR #88 のレビュー）
       var btn = v.claimable
         ? '<button type="button" class="btn ok sm" aria-label="' + escapeHtml(vacancySummary(v) + ' の代行に入る') +
           '" onclick="claim(\'' + escapeHtml(v.vacancy_id) + '\', this)">代行に入る</button>'
