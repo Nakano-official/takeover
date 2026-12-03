@@ -6,24 +6,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <?!= include('shared-styles') ?>
   <style>
-    :root { --main-max: 720px; }
+    /* PC は2列に並べる（本文の幅を広げる）。スマホは1列 */
+    :root { --main-max: 960px; }
+
+    /* 日付ごとにまとめる（日付は見出しに1回だけ） */
+    .day { margin-bottom: 16px; }
+    .day h2 { font-size: .95rem; font-weight: 700; margin: 0 0 8px; color: var(--text); }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    @media (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } }
 
     /* 欠員1件（かたまりは1件にまとめる・D45）。左の色帯で「入れる／入れない」を分ける */
     .vac { background: var(--surface); border: 1px solid var(--border);
            border-left: 4px solid var(--danger); border-radius: var(--radius);
-           padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow-1); }
+           padding: 10px 12px; box-shadow: var(--shadow-1); min-width: 0; }
     .vac.can { border-left-color: var(--ok); }
     .vac.closed { border-left-color: var(--border-strong); background: var(--surface-alt); }
-    .vac h2 { font-size: 1rem; margin: 0 0 6px; font-weight: 700; }
-    .slots { margin: 0 0 8px; padding: 0; list-style: none; font-size: .9rem; }
-    .slots li { padding: 2px 0; }
-    .slots .type { display: inline-block; font-size: .75rem; padding: 1px 8px; margin-left: 6px;
+    .top { display: flex; align-items: flex-start; gap: 10px; }
+    .slots { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: .92rem; font-weight: 600; }
+    .slots li { padding: 1px 0; }
+    .slots .type { display: inline-block; font-size: .72rem; font-weight: 400; padding: 0 7px; margin-left: 4px;
                    border-radius: var(--radius-pill); background: var(--brand-soft); color: var(--brand-ink); }
-    .meta { font-size: .84rem; color: var(--text-muted); line-height: 1.8; }
-    .act { margin-top: 12px; }
-    .why { font-size: .85rem; color: var(--text-muted); margin-top: 10px; }
+    .top .btn { flex: none; white-space: nowrap; }
+    @media (max-width: 600px) { .top .btn { padding: 9px 14px; font-size: .9rem; } }   /* スマホは指で押しやすく */
+    .meta { font-size: .84rem; color: var(--text-muted); line-height: 1.6; margin-top: 4px; }
+    .meta .sep { margin: 0 4px; color: var(--border-strong); }
+    .why { font-size: .82rem; color: var(--text-muted); margin-top: 4px; }
     .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
-           flex-wrap: wrap; margin-bottom: 14px; }
+           flex-wrap: wrap; margin-bottom: 12px; }
     .bar label { font-size: .9rem; display: flex; align-items: center; gap: 6px; }
     .count { font-size: .85rem; color: var(--text-muted); }
   </style>
@@ -100,34 +109,42 @@
         return;
       }
       content.className = '';
-      content.innerHTML = list.map(renderItem).join('');
+      // 日付ごとにまとめる（サーバーは日付順に返す。並びはそのまま）
+      var days = [];
+      list.forEach(function (v) {
+        var last = days[days.length - 1];
+        if (last && last.date === v.date) last.items.push(v);
+        else days.push({ date: v.date, items: [v] });
+      });
+      content.innerHTML = days.map(function (d) {
+        return '<section class="day"><h2>' + escapeHtml(dateLabel(d.date)) + '</h2>' +
+          '<div class="grid">' + d.items.map(renderItem).join('') + '</div></section>';
+      }).join('');
     }
 
+    // 1件を3行に詰める：コマと時間（右に「代行に入る」）／利用者・科目・教室／欠勤した人と締切。
+    // 「予定が無いか確かめて」の注意は、押したあとの確認の窓に書いてある（カードごとには出さない）
     function renderItem(v) {
       var cls = v.closed ? 'closed' : (v.claimable ? 'can' : '');
       var slots = '<ul class="slots">' + v.slots.map(function (s) {
         return '<li>' + escapeHtml(s.periodLabel) + (s.time ? '　' + escapeHtml(s.time) : '') +
           '<span class="type">' + escapeHtml(s.support_type) + '</span></li>';
       }).join('') + '</ul>';
-      var meta = [
-        ['利用者', v.user_student], ['科目', v.subject], ['教室', v.room], ['欠勤', v.absentName],
-        ['締切', v.deadline ? v.deadline + '（授業の終わり）' : ''],
-      ].filter(function (r) { return r[1]; }).map(function (r) {
-        return escapeHtml(r[0]) + '：' + escapeHtml(r[1]);
-      }).join('<br>');
+      var btn = v.claimable
+        ? '<button type="button" class="btn ok sm" onclick="claim(\'' + escapeHtml(v.vacancy_id) + '\', this)">代行に入る</button>'
+        : '';
+      var sep = '<span class="sep">／</span>';
+      var line1 = [v.user_student ? '利用者：' + escapeHtml(v.user_student) : '', escapeHtml(v.subject || ''), escapeHtml(v.room || '')]
+        .filter(Boolean).join(sep);
+      var line2 = [v.absentName ? '欠勤：' + escapeHtml(v.absentName) : '',
+        v.deadline ? '締切 ' + escapeHtml(v.deadline) + '（授業の終わり）' : ''].filter(Boolean).join(sep);
 
-      var act = '';
-      if (v.claimable) {
-        act = '<div class="act"><button type="button" class="btn ok block" onclick="claim(\'' +
-          escapeHtml(v.vacancy_id) + '\', this)">この代行に入る</button>' +
-          '<p class="hint">押す前に、この時間に授業などの予定が無いか確認してください。</p></div>';
-      } else if (!DATA.isStaff && v.reason) {
-        act = '<div class="why">' + escapeHtml(v.reason) + '</div>';
-      } else if (v.closed) {
-        act = '<div class="why">授業が終わりました。職員が対応します。</div>';
-      }
-      return '<div class="vac ' + cls + '"><h2>' + escapeHtml(dateLabel(v.date)) + '</h2>' +
-        slots + '<div class="meta">' + meta + '</div>' + act + '</div>';
+      var why = '';
+      if (!v.claimable && !DATA.isStaff && v.reason) why = '<div class="why">' + escapeHtml(v.reason) + '</div>';
+      else if (!v.claimable && v.closed) why = '<div class="why">授業が終わりました。職員が対応します。</div>';
+      return '<div class="vac ' + cls + '"><div class="top">' + slots + btn + '</div>' +
+        (line1 ? '<div class="meta">' + line1 + '</div>' : '') +
+        (line2 ? '<div class="meta">' + line2 + '</div>' : '') + why + '</div>';
     }
 
     // 同じタブで再び開いたときは前回の一覧を先に出す（D49）。古い一覧の間は押させない。
