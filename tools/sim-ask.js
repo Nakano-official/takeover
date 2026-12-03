@@ -67,6 +67,27 @@ h.section('2) 代行に入ったあとの知らせは、Chat の送信結果に�
   h.check(!!err && !/知らせました/.test(err.text), file + '：送る処理が止まったときも「知らせました」と言わない');
 });
 
+h.section('2b) 欠員一覧：どの欠員の「代行に入る」かが分かる（PR #88 のレビュー）');
+{
+  const p = loadPage('vacancies', { globals: noCache });
+  // 授業が終わった欠員は画面が外すので、先の日付にする（本当の時計で動く）
+  const FUTURE = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  // 同じ時限・同じ科目で、利用者と教室だけが違う2件（カードでは見分けられる）
+  const item = (id, user, room) => ({ vacancy_id: id, date: FUTURE, claimable: true, subject: '微分方程式', room: room,
+    user_student: user, absentName: '欠勤 太郎', deadline: '12:30',
+    slots: [{ periodLabel: '2限', time: '11:00〜12:30', support_type: 'テイク' }] });
+  p.ctx.render({ isStaff: false, items: [item('V1', '利用者A', '講義室A'), item('V2', '利用者B', '講義室B')] });
+  const html = p.el('content').innerHTML;
+  const DL = p.ctx.dateLabel(FUTURE);
+  h.check(html.indexOf('aria-label="' + DL + ' 2限 11:00〜12:30 テイク 微分方程式 利用者A 講義室A の代行に入る"') !== -1 &&
+    /aria-label="[^"]*微分方程式 利用者B 講義室B の代行に入る"/.test(html), '★ボタンの読み上げの名前に、日付・コマ・科目・利用者・教室が入る（同じ時限・同じ科目の欠員も区別できる）');
+  p.ctx.claim('V2', p.el('btnV2'));
+  const ask = p.ask();
+  h.check(!!ask && ask.text.indexOf('日付：' + DL) !== -1 && /2限　11:00〜12:30（テイク）/.test(ask.text) && /利用者B/.test(ask.text) && /講義室B/.test(ask.text) &&
+    !/利用者A/.test(ask.text) && !/講義室A/.test(ask.text), '★確認の窓に、選んだ欠員の日付・コマ・科目を出す（ほかの欠員と取り違えない）');
+  h.check(p.calls.every((c) => c.name !== 'claimVacancy'), '確認の前には確定しない');
+}
+
 h.section('3) 確認・お知らせの窓は、ほかの窓より上に出る（#63）');
 {
   const z = (css, sel) => {
