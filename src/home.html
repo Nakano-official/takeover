@@ -372,15 +372,34 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    // そのコマが、表示中の週のその日に、もう終わっているか（前の日か、今日のうち勤務の終わりを過ぎた）。
-    // 今日の判定は画面の時計で行う（サーバーの「今日」は DATA.today）
+    // 今の日本時間（'yyyy-MM-dd' と 'HH:mm'）。端末のタイムゾーンが日本でなくても、日本時間で比べる（PR #86 のレビュー）
+    function jstNow() {
+      var d = new Date(Date.now() + 9 * 3600 * 1000);   // UTC に9時間足して、UTC の読み方で日本時間を読む
+      var p2 = function (n) { return ('0' + n).slice(-2); };
+      return { date: d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()),
+               hm: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) };
+    }
+
+    // そのコマが、表示中の週のその日に、もう終わっているか（前の日か、今日のうち勤務の終わりを過ぎた）。日本時間で比べる
     function isPastClass(c) {
-      if (!c.date || !DATA) return false;
-      if (c.date < DATA.today) return true;
-      if (c.date > DATA.today || !c.workEnd) return false;
-      var d = new Date();
-      var now = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-      return now >= c.workEnd;
+      if (!c.date) return false;
+      var now = jstNow();
+      if (c.date < now.date) return true;
+      if (c.date > now.date || !c.workEnd) return false;
+      return now.hm >= c.workEnd;
+    }
+
+    // 画面を開いたまま授業が終わったときも、サーバーに聞き直さずに表示を変える（PR #86 のレビュー）。
+    // 「欠員対応中」のまま勤務の終わりを過ぎたコマは「欠員（授業終了）」にして、「代行に入る」を消す。
+    // 受け付けはサーバーが締切で止めるので、ここは見た目を合わせるだけ
+    function applyLiveEnd() {
+      if (!DATA || !DATA.courses) return;
+      DATA.courses.forEach(function (c) {
+        if (c.status === '欠員対応中' && isPastClass(c)) {
+          c.status = '欠員（授業終了）';
+          c.open = [];
+        }
+      });
     }
 
     // コマ1件のカードHTML（ボタン式。顔は最小限、詳細はタップで表示）
@@ -1364,9 +1383,17 @@
         c.absent = s.absent;
         c.open = s.open;
       });
+      applyLiveEnd();
       renderWeekBar();
       applyFilters();
     }
+
+    // 1分ごとに、授業が終わったコマを薄くし、終わった欠員の表示を変える（開いたままの画面でも合うように）
+    setInterval(function () {
+      if (!DATA || !WEEK) return;
+      applyLiveEnd();
+      applyFilters();
+    }, 60 * 1000);
 
     function shiftWeek(deltaWeeks) {
       if (!WEEK) return;

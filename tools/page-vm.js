@@ -107,6 +107,7 @@ function loadPage(file, opts) {
     confirm(m) { page.confirms.push(String(m)); return page.confirmAnswer; },
     sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
     setTimeout: function (f) { return 0; }, clearTimeout() {},
+    setInterval: function (f) { return 0; }, clearInterval() {},   // 繰り返しは動かさない（試験では1回の描き直しで見る）
     location: { search: '', href: '' },
   }, opts.globals || {});
   ctx.window = ctx;

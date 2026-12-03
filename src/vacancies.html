@@ -64,12 +64,26 @@
       return Number(m[2]) + '月' + Number(m[3]) + '日（' + WEEKDAY[d.getUTCDay()] + '）';
     }
 
+    // 欠員の授業（勤務）が、今の日本時間でもう終わっているか（締切＝授業の終わり・D67。deadline は 'HH:mm'）
+    function isEndedNow(v) {
+      var d = new Date(Date.now() + 9 * 3600 * 1000);
+      var p2 = function (n) { return ('0' + n).slice(-2); };
+      var today = d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate());
+      var hm = p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
+      if (v.date < today) return true;
+      return v.date === today && !!v.deadline && hm >= v.deadline;
+    }
+    // 1分ごとに、授業が終わった欠員を一覧から外す（開いたままの画面でも合うように）
+    setInterval(function () { if (DATA) render(DATA); }, 60 * 1000);
+
     function render(data) {
       DATA = data;
       document.getElementById('staffNote').hidden = !data.isStaff;
       document.getElementById('bar').hidden = false;
       document.getElementById('onlyLabel').style.display = data.isStaff ? 'none' : '';
 
+      // 画面を開いたまま授業が終わった欠員は、聞き直さずに外す（PR #86 のレビュー。サーバーは授業が終わった欠員を返さない）
+      data.items = data.items.filter(function (v) { return !isEndedNow(v); });
       var only = !data.isStaff && document.getElementById('onlyMine').checked;
       var list = data.items.filter(function (v) { return !only || v.claimable; });
       var canN = data.items.filter(function (v) { return v.claimable; }).length;

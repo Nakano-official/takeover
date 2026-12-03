@@ -251,17 +251,56 @@ h.check(G.getOpenVacancies().items.length === 0, '★欠員一覧にも出さな
 as('T1');
 h.check(G.getOpenVacancies().items.length === 0, '職員の欠員一覧にも出さない（決着は欠員補充管理で）');
 
-h.section('8c) ★過ぎたコマを薄く出す（画面）');
+h.section('8c) ★過ぎたコマを薄く出す（画面・日本時間で比べる・PR #86 のレビュー）');
 (function () {
   const { loadPage } = require('./page-vm');
-  const home = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
-  home.ctx.DATA = { today: '2026-12-10' };
+  const { fixedClock } = require('./gas-harness');
+  // 画面の時計を「日本時間 2026-12-10 15:00」（＝ UTC 06:00）に止める
+  const at = Date.UTC(2026, 11, 10, 6, 0, 0);
+  const home = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {}, Date: fixedClock(Date, at) } });
   const past = home.ctx.isPastClass;
-  h.check(past({ date: '2026-12-09', workEnd: '23:59' }) === true, '前の日のコマは過ぎた');
-  h.check(past({ date: '2026-12-11', workEnd: '00:01' }) === false, '次の日のコマは過ぎていない');
-  h.check(past({ date: '2026-12-10', workEnd: '00:00' }) === true, '今日のうち、勤務の終わりを過ぎたコマは過ぎた');
-  h.check(past({ date: '2026-12-10', workEnd: '23:59' }) === false, '今日のうち、まだ終わっていないコマは過ぎていない');
-  h.check(past({ date: '', workEnd: '10:00' }) === false, 'その週に授業の無いコマは薄くしない');
+  const all = function () {
+    return [
+      past({ date: '2026-12-09', workEnd: '23:59' }) === true,    // 前の日
+      past({ date: '2026-12-11', workEnd: '00:01' }) === false,   // 次の日
+      past({ date: '2026-12-10', workEnd: '14:45' }) === true,    // 今日・15時の前に終わった
+      past({ date: '2026-12-10', workEnd: '16:45' }) === false,   // 今日・まだ終わっていない
+      past({ date: '', workEnd: '10:00' }) === false,             // その週に授業が無い
+    ];
+  };
+  const r = all();
+  h.check(r[0] && r[1], '前の日のコマは過ぎた・次の日のコマは過ぎていない');
+  h.check(r[2] && r[3], '★今日のうち、勤務の終わり（日本時間）を過ぎたコマだけが過ぎた');
+  h.check(r[4], 'その週に授業の無いコマは薄くしない');
+  // 端末のタイムゾーンが日本でなくても同じ答え（UTC・ニューヨーク）
+  const tz = process.env.TZ;
+  ['UTC', 'America/New_York'].forEach(function (z) {
+    process.env.TZ = z;
+    h.check(all().every(Boolean), '★端末のタイムゾーンが ' + z + ' でも、日本時間で比べる');
+  });
+  if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+
+  // 開いたまま授業が終わったら、「欠員対応中」を「欠員（授業終了）」にして「代行に入る」を消す
+  home.ctx.DATA = { courses: [
+    { status: '欠員対応中', date: '2026-12-10', workEnd: '14:45', open: [{ id: 'V1', claimable: true }] },
+    { status: '欠員対応中', date: '2026-12-10', workEnd: '16:45', open: [{ id: 'V2', claimable: true }] },
+  ] };
+  home.ctx.applyLiveEnd();
+  const cs = home.ctx.DATA.courses;
+  h.check(cs[0].status === '欠員（授業終了）' && cs[0].open.length === 0, '★開いたまま授業が終わった欠員は「欠員（授業終了）」になり、入れなくなる');
+  h.check(cs[1].status === '欠員対応中' && cs[1].open.length === 1, 'まだ授業中の欠員はそのまま');
+})();
+
+h.section('8d) ★欠員一覧も、開いたまま授業が終わった欠員を外す');
+(function () {
+  const { loadPage } = require('./page-vm');
+  const { fixedClock } = require('./gas-harness');
+  const at = Date.UTC(2026, 11, 10, 6, 0, 0);   // 日本時間 15:00
+  const page = loadPage('vacancies', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {}, Date: fixedClock(Date, at) } });
+  const ended = page.ctx.isEndedNow;
+  h.check(ended({ date: '2026-12-10', deadline: '14:45' }) === true, '★今日・授業が終わった欠員は外す');
+  h.check(ended({ date: '2026-12-10', deadline: '16:45' }) === false, 'まだ授業中の欠員は残す');
+  h.check(ended({ date: '2026-12-11', deadline: '09:00' }) === false, '次の日の欠員は残す');
 })();
 
 h.section('9) 学期が違っても、同じ時間に授業がある人は入れない（issue #43）');
