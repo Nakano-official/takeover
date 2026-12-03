@@ -15,7 +15,7 @@
  *
  * ■ どこで使うか
  *   「このコマがこの日にあるか」は isCourseHeldOn_ に集める。時間割（getTimetable）・欠勤連絡
- *   （getMyCourses / submitAbsence）はこれを使う。
+ *   （submitAbsence）はこれを使う。
  *
  * ■ 速さ
  *   計算結果はスクリプトキャッシュに持つ（シートを毎回読むと1回 200〜400ms 増える・D48）。

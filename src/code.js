@@ -20,7 +20,6 @@ const PAGES = {
   input:   { file: 'input',   title: 'シフト入力',         staffOnly: true  },
   // 欠勤連絡は「学生スタッフが自分の担当コマの欠勤を出す」画面。職員には担当コマが
   // 無く常に空になるため、職員のナビには並べない。
-  absence: { file: 'absence', title: '欠勤連絡',           staffOnly: false, hideInStaffNav: true },
   respond: { file: 'respond', title: '代行依頼への回答',   staffOnly: false },
   // まだ決まっていない欠員の一覧（D50）。学生はここから自分で代行に入れる（先着）。
   // 職員にも出す（学生から見えている状態の確認用。確定・決着は manage で行う）。
@@ -75,7 +74,8 @@ const CONFIRM_PAGE = { file: 'confirm', title: 'はじめに', staffOnly: false,
 // respond は通知リンクから ?vacancy= 付きで開く画面なので、ナビには出さない。
 // ここに足せば全画面のナビに一斉に反映される（staffOnly は PAGES 側で自動判定）。
 // マイページはここに入れない。ヘッダー右上のユーザーアイコンから入る（renderChrome_）。
-const NAV_PAGES = ['home', 'absence', 'vacancies', 'input', 'manage', 'roster', 'staffreg', 'terms'];
+// 欠勤連絡の画面はなくした（2026-12-04）。欠勤はシフト確認のコマの詳細から出す。古い ?page=absence はシフト確認が開く（PAGES に無い画面は DEFAULT_PAGE）
+const NAV_PAGES = ['home', 'vacancies', 'input', 'manage', 'roster', 'staffreg', 'terms'];
 
 const DEFAULT_PAGE = 'home';
 // ROLE_STAFF（'職員'）はドメイン定数なので Constants.gs にある（関数内から参照すること）。
@@ -591,6 +591,11 @@ function getTimetable(quarter) {
         workTime: courseWorkSpan_(c, periodRowById).hasMove ? courseWorkSpan_(c, periodRowById).label : '',
         // 勤務の終わり（HH:mm・後の移動を含む）。過ぎたコマを薄く出すのに使う（画面の時計と比べる）
         workEnd: hhmmText_(courseWorkSpan_(c, periodRowById).end),
+        // 自分の担当コマで、欠勤すると一緒に休む前後の移動介助（D45・古い形の移動のコマがあるときだけ）。
+        // シフト確認から欠勤を出すときの確認に出す（以前は欠勤連絡の画面が getMyCourses で受け取っていた）
+        attached: (user.staff_id && isAssigned_(c, String(user.staff_id).trim()))
+          ? absenceBlockOf_(c, String(user.staff_id).trim(), '').filter(function (x) { return x !== c; }).map(labelOfCourse_)
+          : [],
         moveText: courseMoveText_(c),
         // status / substitute / absent / date は週によって変わるのでサーバーでは埋めない。
         // 下の vacancy（course_id|日付 の索引）から、クライアントが表示中の週ぶんだけ組み立てる。

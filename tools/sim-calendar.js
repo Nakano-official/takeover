@@ -164,11 +164,10 @@ const tt = G.getTimetable('');
 h.check(tt.noClass[OFF] && tt.noClass[OFF].reason === '架空の祝日' && !tt.noClass[OFF].from, '時間割へ授業の無い日（終日）を渡す');
 h.check(tt.noClass[HALF] && tt.noClass[HALF].from === 5, '〇講時以降も渡す');
 
-const mine = G.getMyCourses();
-const c1 = mine.filter((c) => c.course_id === 'C1')[0];
-const c5 = mine.filter((c) => c.course_id === 'C5')[0];
-h.check(c1.skipDates.indexOf(OFF) !== -1 && c1.skipDates.indexOf(HALF) === -1, '欠勤日の候補から外す日：1限は終日休みの日だけ');
-h.check(c5.skipDates.indexOf(OFF) !== -1 && c5.skipDates.indexOf(HALF) !== -1, '5限は〇講時以降休講の日も外す');
+const { homeAbsence } = require('./page-vm');
+const at = (id, d) => homeAbsence(tt, '学生A', d)(id).action;
+h.check(at('C1', OFF).indexOf('の欠勤を連絡する') === -1 && at('C1', HALF).indexOf('の欠勤を連絡する') !== -1, 'シフト確認から欠勤を出せない日：1限は終日休みの日だけ');
+h.check(at('C5', OFF).indexOf('の欠勤を連絡する') === -1 && at('C5', HALF).indexOf('の欠勤を連絡する') === -1, '5限は〇講時以降休講の日も出せない');
 
 let threw = '';
 try { G.submitAbsence('C1', OFF, true); } catch (e) { threw = e.message; }

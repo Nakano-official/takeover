@@ -72,7 +72,7 @@ as(STAFF);
 h.check(G.getStudentAccess().open === true, '職員の画面には「公開中」と出る');
 as(STUDENT);
 h.check(pageOf('home') === 'home', '学生がシフト確認を開ける');
-h.check(errOf(() => G.getMyCourses()) === null, '学生が欠勤連絡のコマを読める');
+h.check(errOf(() => G.getTimetable('')) === null, '学生がシフト確認を読める');
 
 h.section('2) 切り替えられるのは職員だけ');
 as(STUDENT);
@@ -96,7 +96,6 @@ h.check(/\?page=mypage"/.test(chrome), '右上からマイページへ入れる'
 
 // 画面を介さず google.script.run で呼ばれても通さない
 [
-  ['getMyCourses', () => G.getMyCourses()],
   ['submitAbsence', () => G.submitAbsence('C001', '2026-11-16')],
   ['getVacancyForRespond', () => G.getVacancyForRespond('V001')],
   ['respondToVacancy', () => G.respondToVacancy('V001', '承諾')],
@@ -126,6 +125,6 @@ as(STAFF);
 h.check(G.setStudentAccess(true).open === true, '職員が公開に戻せる');
 as(STUDENT);
 h.check(pageOf('home') === 'home', '学生がシフト確認を開ける');
-h.check(errOf(() => G.getMyCourses()) === null, '学生がまたサーバー関数を呼べる');
+h.check(errOf(() => G.getTimetable('')) === null, '学生がまたサーバー関数を呼べる');
 
 process.exit(h.report());

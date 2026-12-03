@@ -555,12 +555,9 @@
       return escapeHtml(t) + (s ? '（' + s + '）' : '');
     }
 
-    // 詳細モーダルの下部に「この日の欠勤を連絡」への導線を出す（D24）。
-    //
-    // ここでは登録せず、コマと日付を選んだ状態で欠勤連絡（absence）画面を開くだけにする。
-    // 欠勤登録は候補者全員へ Chat 通知が飛ぶ取り消しにくい操作なので、時間割のセルから
-    // 2タップで確定できる形にはしない。送信ボタンは absence 画面の1つに保つ
-    // （締切超過の案内・候補0人の自動決着・通知結果の要約もあちらに集約されている）。
+    // 詳細モーダルの下部に「この日の欠勤を連絡する」を出す（D24）。ここからそのまま欠勤を登録する
+    // （以前は欠勤連絡の画面を開いていたが、画面を1つ余分に開くだけなのでなくした・2026-12-04）。
+    // 欠勤の登録は候補全員へ Chat が届き取り消せないので、押したら**確認の窓**を挟む（#54 と同じ考え）
     function absenceAction(c) {
       if (!isMine(c)) return '';            // 自分の担当コマ以外には出さない
       if (!c.date || !c.inTerm) return '';  // その週に授業が無い（学期の期間外）
@@ -582,14 +579,92 @@
         return note('warn', '過ぎた日には欠勤を登録できません。');
       }
 
-      var url = APP_URL + '?page=absence&course=' + encodeURIComponent(c.course_id) +
-                '&date=' + encodeURIComponent(c.date);
       var label = ((WEEK && WEEK.labelByDay[c.day]) || c.date) + '（' + c.day + '）';
-      return '<div class="m-act">' +
-        '<a class="btn danger block" href="' + escapeAttr(url) + '">' +
-          escapeHtml(label) + ' の欠勤を連絡する</a>' +
-        '<p class="hint">欠勤連絡の画面が、このコマと日付を選んだ状態で開きます。</p>' +
+      // 一緒に休む前後の移動介助（D45・古い形の移動のコマがあるときだけ）。既定で一緒に休む
+      var withMove = (c.attached && c.attached.length)
+        ? '<label class="chk"><input type="checkbox" id="absWith" checked> 前後の移動介助（' +
+          escapeHtml(c.attached.join('・')) + '）も一緒に休む</label>'
+        : '';
+      return '<div class="m-act cancelform">' + withMove +
+        '<button type="button" class="btn danger block" id="absGo" onclick="doAbsence(\'' + escapeAttr(c.course_id) + '\', \'' +
+          escapeAttr(c.date) + '\', this)">' + escapeHtml(label) + ' の欠勤を連絡する</button>' +
+        '<p class="hint">押すと確認が出ます。登録すると職員へ知らせ、空いている代行候補にも代行を依頼します。</p>' +
       '</div>';
+    }
+
+    // 欠勤を登録したあとの結果の文。登録できたことと、Chat を実際に送れたかを分けて書く（PR #87 のレビュー）。
+    // notify は Notify.gs の結果：募集したとき { staff, candidates:[{name,sent}] }・募集しなかったとき { staff, ... } か { error }
+    function absenceResultText(res) {
+      res = res || {};
+      var n = res.notify || {};
+      var staffOk = !n.error && n.staff !== false;
+      var staffLine = staffOk ? '職員へ知らせました。' : '⚠️ 職員へ知らせられませんでした。支援室へ直接連絡してください。';
+      if (res.lateAbsence) {
+        return { title: '欠勤を登録しました（代行の募集は行いません）',
+          message: '授業の時間がもう終わっているため、代行候補への依頼は送っていません。' + staffLine + '\n' +
+            'この後の対応（1人テイク／職員対応）は職員が決めます。\n' +
+            'お手数ですが、Google Classroom にも欠勤の連絡を投稿してください。' };
+      }
+      if (res.recruitClosed) {
+        return { title: '欠勤を登録しました',
+          message: '空きのある代行候補がいませんでした。' + staffLine + '\nこの後の対応は職員が決めます。' };
+      }
+      var cands = n.candidates || [];
+      var sent = cands.filter(function (x) { return x.sent; });
+      var msg;
+      if (n.error) {
+        msg = '代行候補は ' + (res.candidates || []).length + ' 人ですが、Chat の依頼を送れませんでした。\n' + staffLine;
+      } else if (cands.length && !sent.length) {
+        msg = '代行候補 ' + cands.length + ' 人へ Chat の依頼を送れませんでした。\n' + staffLine;
+      } else {
+        msg = '代行候補 ' + sent.length + ' 人に Chat で依頼しました：' + sent.map(function (x) { return x.name; }).join('・') +
+          (sent.length < cands.length ? '\n（' + (cands.length - sent.length) + ' 人には届きませんでした。職員が電話などで連絡します）' : '') + '\n' +
+          'だれかが引き受けると、先着でその人に決まり、Chat でお知らせが届きます。' + (staffOk ? '' : '\n' + staffLine);
+      }
+      return { title: '欠勤を登録しました', message: msg };
+    }
+
+    // 欠勤を登録する（確認の窓のあと）。結果はその場で出す
+    function doAbsence(courseId, date, btn) {
+      var c = (DATA && DATA.courses || []).filter(function (x) { return x.course_id === courseId; })[0] || {};
+      // 前後の移動介助を一緒に休むか。移動のコマが無いコマでは選ぶ欄が無いので、いつも true（サーバーは移動が無ければ1コマだけ出す）
+      var hasMove = !!(c.attached && c.attached.length);
+      var withEl = hasMove ? document.getElementById('absWith') : null;
+      var include = withEl ? withEl.checked : true;
+      var label = ((WEEK && WEEK.labelByDay[c.day]) || date) + '（' + (c.day || '') + '）' + (c.periodLabel || '');
+      var lines = [
+        '日付・コマ：' + label + (c.workTime ? '（勤務 ' + c.workTime + '）' : ''),
+        '業務：' + (c.support_type || '—') + (c.user_student ? '　利用者：' + c.user_student : ''),
+        c.subject ? '科目：' + c.subject : '',
+        c.room ? '教室：' + c.room : '',
+        (withEl && include) ? '一緒に休む：前後の移動介助（' + c.attached.join('・') + '）' : '',
+      ].filter(Boolean);
+      askConfirm({
+        title: 'この日の欠勤を登録しますか？',
+        message: lines.join('\n') + '\n\n' +
+          '登録すると職員へ知らせ、授業の終わりまで、空いている代行候補に代行を依頼します' +
+          '（授業がもう終わっていたら募集はしません）。\n登録した欠勤は、自分では取り消せません。',
+        ok: 'この内容で欠勤を登録',
+        danger: true,
+      }, function (yes) {
+        if (!yes) return;
+        btn.disabled = true;
+        btn.textContent = '登録しています…';
+        google.script.run
+          .withSuccessHandler(function (res) {
+            res = res || {};
+            closeDetail();
+            showNotice(absenceResultText(res));
+            viewCacheClear();
+            load(null);
+          })
+          .withFailureHandler(function (err) {
+            btn.disabled = false;
+            btn.textContent = label + ' の欠勤を連絡する';
+            showNotice({ title: 'エラー', message: err.message, kind: 'err' });
+          })
+          .submitAbsence(courseId, date, include);
+      });
     }
 
     /**

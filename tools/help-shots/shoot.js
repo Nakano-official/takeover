@@ -77,14 +77,19 @@ const SHOTS = [
   // ── 欠勤を連絡する（スマホ・学生）──
   { id: 'absence-1', page: 'student-home', device: 'phone',
     steps: [{ click: day('木') }, { click: card('C40') }],
-    clip: ['#modal .sheet'], marks: [{ sel: '#modal .m-act a.btn.danger' }] },
-  { id: 'absence-2', page: 'student-absence', device: 'phone',
-    clip: ['#form'], marks: [{ sel: '#submit' }] },
-  // 登録の前に確認のシートが出る（issue #54）。確認の「この内容で欠勤を登録」まで押してから撮る
-  { id: 'absence-3', page: 'student-absence', device: 'phone',
-    steps: [{ click: '#submit' }, { click: '#absConfirmGo' }], clip: ['#result'], marks: [] },
-  { id: 'absence-4', page: 'student-absence-late', device: 'phone',
-    steps: [{ click: '#submit' }, { click: '#absConfirmGo' }], clip: ['#result'], marks: [] },
+    clip: ['#modal .sheet'], marks: [{ sel: '#absGo' }] },
+  // 押すと確認の窓が出る（issue #54）。欠勤連絡の画面はなくし、シフト確認からそのまま出す（2026-12-04）
+  { id: 'absence-2', page: 'student-home', device: 'phone',
+    steps: [{ click: day('木') }, { click: card('C40') }, { click: '#absGo' }],
+    clip: ['#askModal .ask-sheet'], marks: [{ sel: '#askOk' }] },
+  // 「この内容で欠勤を登録」を押したあとの結果
+  { id: 'absence-3', page: 'student-home', device: 'phone',
+    steps: [{ click: day('木') }, { click: card('C40') }, { click: '#absGo' }, { click: '#askOk' }],
+    clip: ['#askModal .ask-sheet'], marks: [] },
+  // 授業が終わってからの欠勤連絡（代行を募集しない）
+  { id: 'absence-4', page: 'student-home', device: 'phone',
+    steps: [{ click: day('火') }, { click: card('C12') }, { click: '#absGo' }, { click: '#askOk' }],
+    clip: ['#askModal .ask-sheet'], marks: [] },
 
   // ── 代行に入る（スマホ・学生）──
   { id: 'substitute-1', page: 'candidate-respond', device: 'phone',

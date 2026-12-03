@@ -14,6 +14,11 @@ const { Harness } = require('./gas-harness');
 
 const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Setup.js']);
+// シフト確認の中身（getTimetable）を使うので code.js も読み込む。本人確認はハーネスの差し替えのまま使う
+const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, requireStaff_: h.context.requireStaff_,
+  getAppUrl_: h.context.getAppUrl_, getPublicAppUrl_: h.context.getPublicAppUrl_ };
+h.load(['code.js']);
+Object.assign(h.context, keepUser_);
 const G = h.G;
 const T = h.time;
 
@@ -103,10 +108,10 @@ h.section('3) 欠勤連絡（単発は実施日1日だけが対象）');
 setup(90);
 const once = G.addCourse(Object.assign({}, base, { date: TOMORROW })).course_id;
 asAbsentee();
-let mine = G.getMyCourses();
-let mineOnce = mine.filter((c) => c.course_id === once)[0];
-h.check(!!mineOnce, '担当している単発コマが欠勤連絡の選択肢に出る');
-h.check(mineOnce.oneOffDate === TOMORROW, '実施日を画面へ渡す（欠勤日の候補を1日に絞るため）');
+const { homeAbsence } = require('./page-vm');
+const absenceOn = (courseId, date) => homeAbsence(G.getTimetable(''), h.row('staffs', 'staff_id', 'S1').name, date)(courseId).action;
+h.check(absenceOn(once, TOMORROW).indexOf('の欠勤を連絡する') !== -1, '担当している単発コマは、実施日のシフト確認から欠勤を連絡できる');
+h.check(absenceOn(once, T.dateIn(8)).indexOf('の欠勤を連絡する') === -1, '実施日でない週には出さない（単発は1日だけ）');
 
 threw = '';
 try { G.submitAbsence(once, T.dateIn(8)); } catch (e) { threw = e.message; }
@@ -122,8 +127,7 @@ setup(90);
 const outside = T.dateIn(70);        // 学期終了（+60日）より後
 const ev = G.addCourse(Object.assign({}, base, { date: outside })).course_id;
 asAbsentee();
-mine = G.getMyCourses();
-h.check(mine.some((c) => c.course_id === ev), '★学期の期間外でも欠勤連絡の選択肢に出る');
+h.check(absenceOn(ev, outside).indexOf('の欠勤を連絡する') !== -1, '★学期の期間外でも、シフト確認から欠勤を連絡できる');
 threw = '';
 try { G.submitAbsence(ev, outside); } catch (e) { threw = e.message; }
 h.check(threw === '', '★学期の開講期間チェックは単発には適用しない');
@@ -146,7 +150,7 @@ h.add('courses', {
   user_student: '利用学生', staff_a_id: 'S1', staff_b_id: 'S2', date: T.dateIn(-3),
 });
 asAbsentee();
-h.check(!G.getMyCourses().some((c) => c.course_id === 'C900'), '実施日を過ぎた単発は選択肢から消える');
+h.check(absenceOn('C900', T.dateIn(-3)).indexOf('の欠勤を連絡する') === -1, '実施日を過ぎた単発からは欠勤を連絡できない');
 
 // ── 6) 代行候補は従来どおりのロジック ───────────────────────
 h.section('6) 欠員の代行候補は毎週コマと同じロジック（空きコマ × スキル）');
@@ -489,9 +493,11 @@ h.check(h.G.isAssigned_(unassigned, 'S1') === false, '担当判定：空の担�
 
 // 欠勤連絡：担当者本人しか出せないので、担当未定のコマは出てこない
 h.setUser({ staff_id: 'S1', name: '学生 一郎', role: '学生' });
-const myList = h.G.getMyCourses();
-h.check(myList.filter(function (c) { return c.course_id === bareRes.course_id; }).length === 0,
-  '★欠勤連絡に担当未定のコマは出ない（担当者本人しか出せないので当然そうなる）');
+const bareTt = h.G.getTimetable('');
+const bareC = bareTt.courses.filter(function (c) { return c.course_id === bareRes.course_id; })[0];
+h.check(!bareC || bareC.attached.length === 0, '担当未定のコマに「一緒に休む」は付かない');
+h.check(homeAbsence(bareTt, '学生 一郎', T.dateIn(1))(bareRes.course_id).action.indexOf('の欠勤を連絡する') === -1,
+  '★担当未定のコマから欠勤は連絡できない（担当者本人しか出せないので当然そうなる）');
 h.setUser({ staff_id: 'T1', name: '職員', role: '職員' });
 
 // 二重起用チェックは空を飛ばす（担当未定のコマが他の登録を邪魔しない）

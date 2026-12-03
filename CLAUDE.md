@@ -198,8 +198,8 @@ GAS は src/ 一式（.gs と .html を同居）を clasp で push する。html
 `.github/workflows/demo-site.yml` が `tools/demo-site/build.js` を回して GitHub Pages に載せる。
 本物の `src/` を架空データ（`tools/help-shots/demo-data.js`）で動かして書き出すので、画面の変更は自動で追従する。
 - **誰でも見られる**。`demo-data.js` には架空の名前・番号しか書かない
-- 欠勤連絡の `var PRE_COURSE = '<?= params.course || "" ?>'` のように、テンプレートで埋めた値を URL から読むよう
-  差し替えている箇所がある（`absence` / `respond`）。この行の書き方を変えると `build.js` が止まるので、あわせて直す
+- 回答の画面の `var VACANCY_ID = '<?= params.vacancy || "" ?>'` のように、テンプレートで埋めた値を URL から読むよう
+  差し替えている箇所がある（`respond`）。この行の書き方を変えると `build.js` が止まるので、あわせて直す
 
 ### 画面（HTML）の共通ルール（D20）
 
@@ -212,7 +212,7 @@ GAS は src/ 一式（.gs と .html を同居）を clasp で push する。html
 - **画面を追加するとき**は `PAGES` に足し、ナビに出すなら `NAV_PAGES` にも足す。それだけで全画面の
   ナビに載り、`staffOnly` による出し分け・現在地ハイライトも自動で効く（各HTMLの編集は不要）。
   - `staffOnly: true` … 職員限定（`doGet` がアクセスも拒否する）
-  - `hideInStaffNav: true` … 職員のナビに出さないだけ（アクセスは拒否しない。例：`absence`）
+  - `hideInStaffNav: true` … 職員のナビに出さないだけ（アクセスは拒否しない）
 - **CSSは `shared-styles.html` を先に読む**。`<?!= include('shared-styles') ?>` を画面固有の `<style>`
   より**前**に置くこと（後に書いたものが勝つため、画面固有で上書きできる順序にする）。
   色・余白・角丸は `:root` のCSS変数を使い、生の色コードを新たに書かない。

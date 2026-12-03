@@ -5,8 +5,8 @@
  * 「確認の前にサーバーを呼んでいないか」（issue #54）は見つからない。画面の関数を実際に呼んで確かめるための道具。
  *
  *     const { loadPage } = require('./page-vm');
- *     const p = loadPage('absence', { include: ['shared-dialog'] });
- *     p.ctx.COURSES = ...; p.el('course').value = 'C1'; p.ctx.rebuildDates();
+ *     const p = loadPage('respond');
+ *     p.ctx.VACANCY_ID = 'V001'; …（シフト確認の欠勤の欄は下の homeAbsence が使いやすい）
  *     p.el('submit').disabled  /  p.calls（google.script.run の呼び出し）
  *
  * ■ できること・できないこと
@@ -119,4 +119,28 @@ function loadPage(file, opts) {
   return page;
 }
 
-module.exports = { loadPage };
+/**
+ * シフト確認（home.html）で、ある日の自分の担当コマの詳細に出る「欠勤を連絡する」の欄を見る（欠勤連絡の画面はなくした・2026-12-04）。
+ * サーバーの判定（submitAbsence）と画面の判定（授業がある日か・休講か・過ぎた日か）が揃っているかを確かめるのに使う。
+ *   const at = homeAbsence(G.getTimetable(''), '学生 一郎', '2026-12-10');
+ *   at('C1').action  … その日のそのコマの詳細に出る欠勤の欄（HTML）。ボタンが出るなら「の欠勤を連絡する」を含む
+ *   at('C1').page.asked … 確認の窓（askConfirm）とお知らせ（showNotice）に渡した内容
+ */
+function homeAbsence(timetable, myName, dateISO) {
+  // 確認の窓（shared-ask）は画面の外（renderChrome_）にあるので、ここでは開いた内容と答えの関数を控える
+  const asked = [];
+  const page = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  // 本物（shared-ask）を読み込んだあとで差し替える（画面は呼ぶときにこの名前を引くので、差し替えが効く）
+  page.ctx.askConfirm = function (o, cb) { asked.push({ opts: o, cb: cb }); };
+  page.ctx.showNotice = function (o) { asked.push({ notice: o }); };
+  page.asked = asked;
+  page.ctx.DATA = JSON.parse(JSON.stringify(timetable));   // 画面に届くのは JSON にした値
+  page.ctx.ME = myName;
+  page.ctx.applyWeek(dateISO);
+  return function (courseId) {
+    const c = page.ctx.DATA.courses.filter(function (x) { return x.course_id === courseId; })[0];
+    return { course: c, action: c ? page.ctx.absenceAction(c) : '', page: page };
+  };
+}
+
+module.exports = { loadPage, homeAbsence };

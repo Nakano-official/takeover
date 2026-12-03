@@ -11,23 +11,22 @@
  *   5. 職員だけが操作できる。取り消せる
  */
 const { Harness, time: T } = require('./gas-harness');
-const { loadPage } = require('./page-vm');
+const { homeAbsence } = require('./page-vm');
 
 /**
- * 欠勤連絡の画面（src/absence.html）のスクリプトを動かし、指定のコマで rebuildDates() を呼んだあとの状態を返す。
+ * シフト確認（home.html）で、その日のそのコマの詳細に出る欠勤の欄（欠勤連絡の画面はなくした・2026-12-04）。
  * サーバーの判定と画面の判定が食い違う不具合（issue #49）は、サーバー側のテストだけでは見つからないため。
  */
-function absencePageFor(courses, courseId) {
-  const p = loadPage('absence', { include: ['shared-dialog'] });
-  p.ctx.COURSES = JSON.parse(JSON.stringify(courses));   // 画面に届くのは JSON にした値
-  p.el('course').value = courseId;
-  p.ctx.rebuildDates();
-  return { disabled: p.el('submit').disabled, hint: p.el('datehint').textContent, options: p.el('dateWrap').innerHTML };
-}
+const absenceOn = (courseId, date) => homeAbsence(G.getTimetable(''), '学生 一郎', date)(courseId).action;
 
 const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Input.gs', 'Notify.gs']);
+// シフト確認の中身（getTimetable）を使うので code.js も読み込む。本人確認はハーネスの差し替えのまま使う
+const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, requireStaff_: h.context.requireStaff_,
+  getAppUrl_: h.context.getAppUrl_, getPublicAppUrl_: h.context.getPublicAppUrl_ };
+h.load(['code.js']);
+Object.assign(h.context, keepUser_);
 const G = h.G;
 // Notify.gs を読み込んだので、送信の一番下だけ差し替える（宛先と本文を記録する）。
 // 学生へは DM（Chat API の偽物・h.fakeChat）、職員スペースへは Webhook（postToWebhooks_）
@@ -119,8 +118,7 @@ h.check(r1.notify.people.every((p) => p.sent), '担当には DM で届いたと�
 // 欠勤連絡
 asStudent();
 h.check(/休講です/.test(errOf(() => G.submitAbsence('C1', D)) || ''), '★休講の日は欠勤連絡を受け付けない');
-const mine = G.getMyCourses().filter((c) => c.course_id === 'C1')[0];
-h.check(mine.skipDates.indexOf(D) !== -1, '欠勤連絡の日付の選択肢から外す');
+h.check(/この日は休講です/.test(absenceOn('C1', D)) && absenceOn('C1', D).indexOf('の欠勤を連絡する') === -1, 'シフト確認でも「休講」と出し、欠勤の連絡を出さない');
 // 二重
 asStaff();
 h.check(/休講です/.test(errOf(() => G.cancelClass({ course_id: 'C1', date: D, reason: 'もう一度' })) || ''), 'もう休講の日は休講にできない');
@@ -200,8 +198,7 @@ asStudent();
 const vBefore = h.db.vacancies.length;
 h.check(/休講です/.test(errOf(() => G.submitAbsence('C9', D)) || ''), '★休講の単発コマは欠勤連絡を受け付けない');
 h.check(h.db.vacancies.length === vBefore, '欠員を作らない（代行の募集も動かない）');
-const one = G.getMyCourses().filter((c) => c.course_id === 'C9')[0];
-h.check(one && one.oneOffDate === D && one.skipDates.indexOf(D) !== -1, '★画面へ「その日は休講」と分かる形で渡す（欠勤連絡で選べない）');
+h.check(/この日は休講です/.test(absenceOn('C9', D)) && absenceOn('C9', D).indexOf('の欠勤を連絡する') === -1, '★シフト確認でも「休講」と出し、欠勤の連絡を出さない');
 // 個別の休講でなければ、授業の無い日でも単発コマは今まで通り（学期外の行事・補講）
 asStaff();
 G.uncancelClass({ course_id: 'C9', date: D });
@@ -250,23 +247,19 @@ h.add('courses', { course_id: 'C10', quarter: 'X-後期', day: G.weekdayOf_(OUT)
 h.add('no_class_days', { no_class_id: 'N1', start_date: D, end_date: '', from_period: '', reason: '全学休講' });
 G.clearClassCalendarCache_();
 asStudent();
-var mine9 = G.getMyCourses();
-var p9 = absencePageFor(mine9, 'C9');
-h.check(!p9.disabled && p9.hint.indexOf('休講') === -1, '★全学休講の日の単発コマは、画面で欠勤の登録ボタンが押せる（休講と出さない）：' + p9.hint);
-h.check(p9.options.indexOf('value="' + D + '"') !== -1, '実施日が選択肢に出る');
-const pOut = absencePageFor(mine9, 'C10');
-h.check(!pOut.disabled && pOut.options.indexOf('value="' + OUT + '"') !== -1, '学期の外の単発コマも今まで通り選べる');
-const p1 = absencePageFor(mine9, 'C1');
-h.check(p1.options.indexOf(D) === -1 && p1.options.indexOf(NEXT) !== -1, '★毎週のコマは、全学休講の日を今まで通り選択肢から外す');
+var p9 = absenceOn('C9', D);
+h.check(p9.indexOf('の欠勤を連絡する') !== -1 && p9.indexOf('休講') === -1, '★全学休講の日の単発コマは、シフト確認から欠勤を連絡できる（休講と出さない）');
+h.check(absenceOn('C10', OUT).indexOf('の欠勤を連絡する') !== -1, '学期の外の単発コマも今まで通り連絡できる');
+h.check(absenceOn('C1', D).indexOf('の欠勤を連絡する') === -1 && absenceOn('C1', NEXT).indexOf('の欠勤を連絡する') !== -1,
+  '★毎週のコマは、全学休講の日には今まで通り欠勤の連絡を出さない（翌週は出す）');
 const s9 = G.submitAbsence('C9', D);
 h.check(!!s9.vacancy_id, 'サーバーも受け付ける（画面とサーバーの判定が揃う）');
 // 同じ単発コマを個別に休講にしたら、画面もサーバーも止める
 asStaff();
 G.cancelClass({ course_id: 'C9', date: D, reason: '教員の都合' });
 asStudent();
-mine9 = G.getMyCourses();
-p9 = absencePageFor(mine9, 'C9');
-h.check(p9.disabled && p9.hint.indexOf('休講') !== -1, '★個別に休講にした単発コマは、画面で登録ボタンを押せない');
+p9 = absenceOn('C9', D);
+h.check(p9.indexOf('の欠勤を連絡する') === -1 && /休講/.test(p9), '★個別に休講にした単発コマは、シフト確認から欠勤を連絡できない');
 h.check(/休講です/.test(errOf(() => G.submitAbsence('C9', D)) || ''), '★サーバーも受け付けない');
 
 h.section('10) 休講のあとで同じ日を全学休講にしても、休講を見落とさない（issue #50）');
