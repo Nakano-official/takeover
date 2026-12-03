@@ -88,6 +88,11 @@
     .st-vacant { background: var(--danger-bg); color: var(--danger); font-weight: 700; }
     .st-filled { background: var(--brand-soft); color: var(--brand-ink); }
     .st-other  { background: #f1f3f6; color: var(--text-muted); }
+    /* 授業が終わって募集を閉じた欠員（D67）。まだ募集しているように見えないよう、赤ではなく灰色 */
+    .st-ended  { background: #eceff3; color: var(--text-muted); font-weight: 700; }
+    /* 過ぎたコマ（前の日と、今日のうち勤務が終わったもの）は薄く出す。押せば詳細は今まで通り開く */
+    .cd.past { opacity: .5; }
+    .cd.past:hover, .cd.past:focus-visible { opacity: .85; }
     /* 個別の休講（D60）。その日だけ授業が無い。コマは消えていないので薄く残す */
     .st-cancel { background: #eceff3; color: var(--text-muted); font-weight: 700; }
     .cd.cancelled { background: var(--surface-alt); border-left-color: var(--text-faint); opacity: .7; }
@@ -367,6 +372,36 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // 今の日本時間（'yyyy-MM-dd' と 'HH:mm'）。端末のタイムゾーンが日本でなくても、日本時間で比べる（PR #86 のレビュー）
+    function jstNow() {
+      var d = new Date(Date.now() + 9 * 3600 * 1000);   // UTC に9時間足して、UTC の読み方で日本時間を読む
+      var p2 = function (n) { return ('0' + n).slice(-2); };
+      return { date: d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()),
+               hm: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) };
+    }
+
+    // そのコマが、表示中の週のその日に、もう終わっているか（前の日か、今日のうち勤務の終わりを過ぎた）。日本時間で比べる
+    function isPastClass(c) {
+      if (!c.date) return false;
+      var now = jstNow();
+      if (c.date < now.date) return true;
+      if (c.date > now.date || !c.workEnd) return false;
+      return now.hm >= c.workEnd;
+    }
+
+    // 画面を開いたまま授業が終わったときも、サーバーに聞き直さずに表示を変える（PR #86 のレビュー）。
+    // 「欠員対応中」のまま勤務の終わりを過ぎたコマは「欠員（授業終了）」にして、「代行に入る」を消す。
+    // 受け付けはサーバーが締切で止めるので、ここは見た目を合わせるだけ
+    function applyLiveEnd() {
+      if (!DATA || !DATA.courses) return;
+      DATA.courses.forEach(function (c) {
+        if (c.status === '欠員対応中' && isPastClass(c)) {
+          c.status = '欠員（授業終了）';
+          c.open = [];
+        }
+      });
+    }
+
     // コマ1件のカードHTML（ボタン式。顔は最小限、詳細はタップで表示）
     function card(c) {
       var isTake = c.support_type === 'テイク';
@@ -382,7 +417,7 @@
       var staff = [c.staffA || '—', c.staffB].filter(Boolean).map(function (name) {
         return '<span class="nm">' + escapeHtml(name) + '</span>';
       }).join('');
-      var html = '<button type="button" class="cd ' + cls + '" onclick="openDetail(\'' +
+      var html = '<button type="button" class="cd ' + cls + (isPastClass(c) ? ' past' : '') + '" onclick="openDetail(\'' +
         escapeAttr(c.course_id) + '\')">' +
         '<span class="cd-more">詳細 ›</span>' +
         '<span class="tag ' + cls + '">' + escapeHtml(c.support_type || 'コマ') + '</span>' +
@@ -476,6 +511,7 @@
       }
       if (!c.status || c.status === '通常') return '';
       var cls = c.status === '欠員対応中' ? 'st-vacant'
+              : c.status === '欠員（授業終了）' ? 'st-ended'
               : c.status === '補充済' ? 'st-filled' : 'st-other';
       // 欠勤者が分かるなら「誰の代わりか」を必ず添える。
       // 週表示になったので、この状態は「表示中の週のその日」の話に限定される（D23）。
@@ -1347,9 +1383,17 @@
         c.absent = s.absent;
         c.open = s.open;
       });
+      applyLiveEnd();
       renderWeekBar();
       applyFilters();
     }
+
+    // 1分ごとに、授業が終わったコマを薄くし、終わった欠員の表示を変える（開いたままの画面でも合うように）
+    setInterval(function () {
+      if (!DATA || !WEEK) return;
+      applyLiveEnd();
+      applyFilters();
+    }, 60 * 1000);
 
     function shiftWeek(deltaWeeks) {
       if (!WEEK) return;
