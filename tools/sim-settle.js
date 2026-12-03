@@ -174,9 +174,20 @@ h.check(sent5.length === 1 && sent5[0].args[0] === 'CT' && sent5[0].args[1] === 
   '★確認のあとで、そのコマとその日を1回だけ送る');
 h.check(btn5.disabled === true, '送っているあいだはボタンを押せない（二度押ししない）');
 // 結果をその場で出す
-sent5[0].ok({ vacancy_id: 'V9', candidates: [{ name: '候補 一郎' }, { name: '候補 二郎' }], notify: { staff: true } });
+const cands5 = [{ name: '候補 一郎' }, { name: '候補 二郎' }];
+sent5[0].ok({ vacancy_id: 'V9', candidates: cands5, notify: { staff: true, candidates: [{ name: '候補 一郎', sent: true }, { name: '候補 二郎', sent: true }] } });
 const done5 = at5.page.asked.filter((x) => x.notice).pop();
-h.check(done5 && /代行候補 2 人に依頼しました：候補 一郎・候補 二郎/.test(done5.notice.message), '★結果（候補に依頼したこと）をその場で出す');
+h.check(done5 && /代行候補 2 人に Chat で依頼しました：候補 一郎・候補 二郎/.test(done5.notice.message), '★結果（候補に依頼したこと）をその場で出す');
+// Chat を実際に送れたかで出し分ける（PR #87 のレビュー）
+const txt5 = (n) => at5.page.ctx.absenceResultText({ vacancy_id: 'V9', candidates: cands5, notify: n }).message;
+let t5 = txt5({ staff: true, candidates: [{ name: '候補 一郎', sent: true }, { name: '候補 二郎', sent: false }] });
+h.check(/1 人に Chat で依頼しました：候補 一郎/.test(t5) && /1 人には届きませんでした/.test(t5), '★一部に届かなかったら、届いた人数と届かなかった人数を分けて出す');
+t5 = txt5({ staff: true, candidates: [{ name: '候補 一郎', sent: false }, { name: '候補 二郎', sent: false }] });
+h.check(/2 人へ Chat の依頼を送れませんでした/.test(t5) && !/依頼しました/.test(t5), '★全員に届かなかったら「依頼しました」と書かない');
+t5 = txt5({ error: '通信できません' });
+h.check(/送れませんでした/.test(t5) && /職員へ知らせられませんでした/.test(t5), '通知そのものが失敗したら、職員へも知らせられなかったと書く');
+t5 = at5.page.ctx.absenceResultText({ vacancy_id: 'V9', candidates: [], recruitClosed: true, notify: { staff: false } }).message;
+h.check(/職員へ知らせられませんでした/.test(t5) && !/職員へ知らせました/.test(t5), '★候補0人で職員への知らせが失敗したら「知らせました」と並べない');
 // 授業が終わってからなら Classroom への連絡を案内する
 at5.page.ctx.doAbsence('CT', D7, { disabled: false, textContent: '' });
 at5.page.asked.filter((x) => x.opts).pop().cb(true);

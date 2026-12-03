@@ -592,6 +592,38 @@
       '</div>';
     }
 
+    // 欠勤を登録したあとの結果の文。登録できたことと、Chat を実際に送れたかを分けて書く（PR #87 のレビュー）。
+    // notify は Notify.gs の結果：募集したとき { staff, candidates:[{name,sent}] }・募集しなかったとき { staff, ... } か { error }
+    function absenceResultText(res) {
+      res = res || {};
+      var n = res.notify || {};
+      var staffOk = !n.error && n.staff !== false;
+      var staffLine = staffOk ? '職員へ知らせました。' : '⚠️ 職員へ知らせられませんでした。支援室へ直接連絡してください。';
+      if (res.lateAbsence) {
+        return { title: '欠勤を登録しました（代行の募集は行いません）',
+          message: '授業の時間がもう終わっているため、代行候補への依頼は送っていません。' + staffLine + '\n' +
+            'この後の対応（1人テイク／職員対応）は職員が決めます。\n' +
+            'お手数ですが、Google Classroom にも欠勤の連絡を投稿してください。' };
+      }
+      if (res.recruitClosed) {
+        return { title: '欠勤を登録しました',
+          message: '空きのある代行候補がいませんでした。' + staffLine + '\nこの後の対応は職員が決めます。' };
+      }
+      var cands = n.candidates || [];
+      var sent = cands.filter(function (x) { return x.sent; });
+      var msg;
+      if (n.error) {
+        msg = '代行候補は ' + (res.candidates || []).length + ' 人ですが、Chat の依頼を送れませんでした。\n' + staffLine;
+      } else if (cands.length && !sent.length) {
+        msg = '代行候補 ' + cands.length + ' 人へ Chat の依頼を送れませんでした。\n' + staffLine;
+      } else {
+        msg = '代行候補 ' + sent.length + ' 人に Chat で依頼しました：' + sent.map(function (x) { return x.name; }).join('・') +
+          (sent.length < cands.length ? '\n（' + (cands.length - sent.length) + ' 人には届きませんでした。職員が電話などで連絡します）' : '') + '\n' +
+          'だれかが引き受けると、先着でその人に決まり、Chat でお知らせが届きます。' + (staffOk ? '' : '\n' + staffLine);
+      }
+      return { title: '欠勤を登録しました', message: msg };
+    }
+
     // 欠勤を登録する（確認の窓のあと）。結果はその場で出す
     function doAbsence(courseId, date, btn) {
       var c = (DATA && DATA.courses || []).filter(function (x) { return x.course_id === courseId; })[0] || {};
@@ -621,23 +653,8 @@
         google.script.run
           .withSuccessHandler(function (res) {
             res = res || {};
-            var msg, title = '欠勤を登録しました';
-            if (res.lateAbsence) {
-              title = '欠勤を登録しました（代行の募集は行いません）';
-              msg = '授業の時間がもう終わっているため、代行候補への依頼は送っていません。職員へ連絡済みです。' +
-                'この後の対応（1人テイク／職員対応）は職員が決めます。\n' +
-                'お手数ですが、Google Classroom にも欠勤の連絡を投稿してください。';
-            } else if (res.recruitClosed) {
-              msg = '空きのある代行候補がいませんでした。職員へ連絡済みです。この後の対応は職員が決めます。';
-            } else {
-              msg = '代行候補 ' + (res.candidates || []).length + ' 人に依頼しました：' +
-                (res.candidates || []).map(function (x) { return x.name; }).join('・') + '\n' +
-                'だれかが引き受けると、先着でその人に決まり、Chat でお知らせが届きます。';
-            }
-            var n = res.notify || {};
-            if (n.error || n.staff === false) msg += '\n⚠️ 職員へ知らせられませんでした。支援室へ直接連絡してください。';
             closeDetail();
-            showNotice({ title: title, message: msg });
+            showNotice(absenceResultText(res));
             viewCacheClear();
             load(null);
           })
