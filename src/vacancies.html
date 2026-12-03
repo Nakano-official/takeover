@@ -122,6 +122,13 @@
       }).join('');
     }
 
+    // 欠員を1行で言う（例：'11月10日（火） 2限 10:45〜12:45 介助 経済学入門'）。ボタンの読み上げの名前に使う
+    function vacancySummary(v) {
+      return [dateLabel(v.date)].concat((v.slots || []).map(function (s) {
+        return [s.periodLabel, s.time, s.support_type].filter(Boolean).join(' ');
+      }), v.subject ? [v.subject] : []).join(' ');
+    }
+
     // 1件を3行に詰める：コマと時間（右に「代行に入る」）／利用者・科目・教室／欠勤した人と締切。
     // 「予定が無いか確かめて」の注意は、押したあとの確認の窓に書いてある（カードごとには出さない）
     function renderItem(v) {
@@ -130,8 +137,10 @@
         return '<li>' + escapeHtml(s.periodLabel) + (s.time ? '　' + escapeHtml(s.time) : '') +
           '<span class="type">' + escapeHtml(s.support_type) + '</span></li>';
       }).join('') + '</ul>';
+      // 読み上げでどの欠員のボタンか分かるように、日付・コマ・科目を名前に入れる（PR #88 のレビュー）
       var btn = v.claimable
-        ? '<button type="button" class="btn ok sm" onclick="claim(\'' + escapeHtml(v.vacancy_id) + '\', this)">代行に入る</button>'
+        ? '<button type="button" class="btn ok sm" aria-label="' + escapeHtml(vacancySummary(v) + ' の代行に入る') +
+          '" onclick="claim(\'' + escapeHtml(v.vacancy_id) + '\', this)">代行に入る</button>'
         : '';
       var sep = '<span class="sep">／</span>';
       var line1 = [v.user_student ? '利用者：' + escapeHtml(v.user_student) : '', escapeHtml(v.subject || ''), escapeHtml(v.room || '')]
@@ -164,9 +173,18 @@
 
     function claim(vacancyId, btn) {
       if (viewCacheLocked()) return;
+      // どの欠員を選んだかを確認の窓に出す（同じ日・同じ時限の欠員を取り違えないように・PR #88 のレビュー）
+      var v = ((DATA && DATA.items) || []).filter(function (x) { return x.vacancy_id === vacancyId; })[0] || {};
+      var lines = ['日付：' + dateLabel(v.date)].concat((v.slots || []).map(function (s) {
+        return 'コマ：' + [s.periodLabel, s.time].filter(Boolean).join('　') + (s.support_type ? '（' + s.support_type + '）' : '');
+      }));
+      if (v.user_student) lines.push('利用者：' + v.user_student);
+      if (v.subject) lines.push('科目：' + v.subject);
+      if (v.room) lines.push('教室：' + v.room);
       askConfirm({
         title: 'この欠員の代行に入りますか？',
-        message: '先着で確定し、職員と関係者へ通知されます。\nこの時間に授業などの予定が無いことを確かめてから押してください。',
+        message: (v.date ? lines.join('\n') + '\n\n' : '') +
+          '先着で確定し、職員と関係者へ通知されます。\nこの時間に授業などの予定が無いことを確かめてから押してください。',
         ok: '代行に入る',
       }, function (yes) {
       if (!yes) return;
