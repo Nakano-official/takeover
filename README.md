@@ -128,8 +128,7 @@ sequenceDiagram
 
 | 画面 | URL | 対象 | 概要 |
 |---|---|---|---|
-| シフト確認（時間割） | `?page=home` | 全員 | 利用学生中心の時間割を週ごとに表示。PC＝曜日×時限グリッド／スマホ＝曜日タブ＋カード。空き枠を緑、欠員対応中を赤で区別。**赤いコマから自分で代行に入れる**。**マイビュー**で自分の担当と、自分が入れる枠・欠員だけに絞る。授業の無い日・休講のコマは灰色で出す。職員は**コマの詳細から、その日だけの休講を登録**できる（[D60](docs/spec/decisions.md)） |
-| 欠勤連絡 | `?page=absence` | 学生 | 担当コマを選んで欠勤登録 → 候補抽出 → Chat 通知まで自動 |
+| シフト確認（時間割） | `?page=home` | 全員 | 利用学生中心の時間割を週ごとに表示。PC＝曜日×時限グリッド／スマホ＝曜日タブ＋カード。空き枠を緑、欠員対応中を赤で区別。**赤いコマから自分で代行に入れる**。**マイビュー**で自分の担当と、自分が入れる枠・欠員だけに絞る。授業の無い日・休講のコマは灰色で出す。学生は**自分の担当コマの詳細から欠勤を連絡**する（確認の窓のあと登録・候補抽出・Chat 通知まで自動。欠勤連絡の画面はなくした・D68）。職員は**コマの詳細から、その日だけの休講**や**代わりの欠勤**を登録できる（[D60](docs/spec/decisions.md)・#67） |
 | 欠員一覧 | `?page=vacancies` | 全員 | 今日以降の、まだ決まっていない欠員。学生は**ここから自分で代行に入れる**（先着）。職員は学生から見えている状態の確認用 |
 | 代行依頼への回答 | `?page=respond` | 候補者 | 通知リンク専用。承諾／辞退。先着で自動確定 |
 | シフト入力 | `?page=input` | 職員 | 時間割の追加・編集・削除。**受講登録確認表（PDF）を読み込むと授業ごとのカードが並ぶ**（ブラウザ内で読み、PDF は送らない）。学期はカードごとに選ぶ。担当欄は**その枠に入れる人だけ**を自動表示し、名前で探せる。**カードを増やして複数コマをまとめて登録**。登録済みのコマは学期ごとの時間割で見せ、編集は別の窓で開く（[D57](docs/spec/decisions.md)・[D61](docs/spec/decisions.md)） |
@@ -161,7 +160,7 @@ flowchart TB
   D["M5Stack 端末<br/>※別メンバー担当"]
 
   subgraph App["GAS Web App"]
-    UI["HTML Service 画面<br/>home / absence / vacancies / respond / input / manage<br/>mypage / roster / signup / confirm / staffreg / terms / closed"]
+    UI["HTML Service 画面<br/>home / vacancies / respond / input / manage<br/>mypage / roster / signup / confirm / staffreg / terms / closed"]
     Logic["サーバーロジック<br/>code.js・Vacancy・Input・Notify・DmStatus・Profile・StaffAdmin・Registration<br/>Roster・Terms・ClassCalendar・Cancellation・Access<br/>Triggers・Identity・Calendar・Sheets・Device・Util"]
     UI --> Logic
   end
@@ -553,7 +552,7 @@ src/                  GAS スクリプト（.gs / .js）と画面（.html）※c
   shared-chat-install.html  Google Chat アプリの案内（QR コード）
   shared-timetable-pdf.html  受講登録確認表（PDF）の読み取り（ブラウザ内・pdf.js）
   help-*.html         ヘルプの中身（9の話題）。押したときだけ読み込む
-  *.html              home / absence / vacancies / respond / input / manage / mypage
+  *.html              home / vacancies / respond / input / manage / mypage
                       roster / signup / confirm / staffreg / terms / closed / device-relay
 tools/                push 前に手元で回す検証スクリプト（Node）※clasp push の対象外
   help-shots/         架空データで画面を組み立て、ヘルプの画像を自動で撮る

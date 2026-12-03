@@ -1,8 +1,7 @@
 /**
  * 欠員補充ロジック
  *
- * 欠勤連絡画面（absence.html）から呼ばれるサーバー関数群。
- *  - getMyCourses     : ログイン中スタッフの担当コマ一覧（欠勤対象の選択肢）
+ * シフト確認（home.html）のコマの詳細から呼ばれるサーバー関数群（欠勤連絡の画面はなくした・2026-12-04）。
  *  - submitAbsence    : 欠勤を登録し、代行候補を抽出して返す
  *  - findCandidates_  : 該当スロットに空きのある学生を抽出（内部）
  *
@@ -12,79 +11,6 @@
 const NOTIFY_STATUS_PENDING = '未通知';
 
 // ─── 画面用API（google.script.run から呼ぶ）────────────────
-
-/**
- * ログイン中スタッフが担当しているコマ一覧を返す（欠勤報告の選択肢用）。
- */
-function getMyCourses() {
-  const user = getOpenUser_();
-  if (!user) throw new Error('利用登録がありません。');
-
-  const nameById = buildNameMap_();
-  const periodById = buildPeriodMap_();
-
-  // 現在の学期に限定する（過去学期の古いコマは選択肢に出さない・review #3）。
-  // 「過去分は削除しない」方針のため courses には旧学期が累積している。
-  // 学期は term マスタで解決する（今日を含む学期の集合・11-3/D16）。
-  // 先端理工のクォーターと他学部のセメスターが同時に走るため「現在」は集合になりうる。
-  const allCourses = readRows_(SHEET.COURSES);
-  const courseTermIds = [];
-  allCourses.forEach(function (c) {
-    const q = String(c.quarter).trim();
-    if (q && courseTermIds.indexOf(q) === -1) courseTermIds.push(q);
-  });
-  const activeSet = {};
-  activeTermIds_(courseTermIds).forEach(function (id) { activeSet[id] = true; });
-
-  // 曜日ごとの学期の範囲と授業の無い日（D53）。欠勤日の選択肢を「授業のある日」に限るため画面へ渡す
-  const cal = classCalendar_();
-
-  // 単発コマ（D27）は学期の「現在」判定に載せない。学期外の説明会などもありうるため、
-  // 「実施日が今日以降か」だけで出す。毎週のコマは従来どおり現在の学期で絞る。
-  const today = todayJst_();
-  return allCourses
-    .filter(function (c) {
-      if (!isAssigned_(c, user.staff_id)) return false;
-      const d = courseDate_(c);
-      if (d) return d >= today;
-      return !!activeSet[String(c.quarter).trim()];
-    })
-    .map(function (c) {
-      const partnerId = String(c.staff_a_id).trim() === user.staff_id ? c.staff_b_id : c.staff_a_id;
-      const p = periodById[String(c.period).trim()] || {};
-      const range = termRangeOn_(cal, c.quarter, String(c.day).trim()) || {};
-      return {
-        course_id: c.course_id,
-        quarter: c.quarter,
-        day: c.day,
-        period: String(c.period).trim(),
-      periodLabel: periodLabelOf_(c.period, p),
-        time: courseTimeText_(c, periodById),     // 移動の印があれば移動を含む勤務時間（D58）
-        // 登録前の確認に出す（issue #54）。自分の担当のコマなので、シフト確認で見えている範囲と同じ
-        support_type: String(c.support_type || '').trim(),
-        user_student: String(c.user_student || '').trim(),
-        subject: String(c.subject || '').trim(),
-        room: String(c.room || '').trim(),
-        partner: nameById[String(partnerId).trim()] || partnerId || '',
-        oneOffDate: courseDate_(c),      // 単発コマの実施日（空＝毎週・D27）
-        // このコマにくっついている移動介助のうち、**自分が担当のもの**（D45）。
-        // 欠勤するとこれも一緒に休むことになるので、画面で見せて確認させる。
-        attached: absenceBlockOf_(c, user.staff_id, '')
-          .filter(function (x) { return String(x.course_id).trim() !== String(c.course_id).trim(); })
-          .map(labelOfCourse_),
-        termStart: range.start || '',
-        termEnd: range.end || '',
-        // 範囲の中で授業の無い日（祝日・全学休講・この時限が休みの日）。選択肢から外す
-        skipDates: Object.keys(cal.noClass).filter(function (d) {
-          return range.start && d >= range.start && d <= range.end && weekdayOf_(d) === String(c.day).trim()
-            && isNoClassAt_(cal.noClass, d, c.period);
-        }).concat(cancelledDatesOf_(cal, c.course_id)),
-        // 個別の休講（D60）の日だけ。単発コマはこれだけを見る（issue #49）。
-        // skipDates には全学の授業の無い日も入るが、単発コマ（補講・行事）はその日にも行うことがある
-        cancelledDates: cancelledDatesOf_(cal, c.course_id),
-      };
-    });
-}
 
 /**
  * 欠勤を登録し、代行候補を抽出して返す。

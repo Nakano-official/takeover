@@ -234,7 +234,6 @@ run('画面を開く（doGet・本人確認キャッシュなし）', STU, () =>
 run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null));
 run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus(),
   { ok: (r) => (r && r.state === 'joined' ? '' : 'DM の状態が承認済みになりません：' + JSON.stringify(r)) });
-run('欠勤連絡の画面の中身（getMyCourses）', 'S01', () => G.getMyCourses());
 // 欠勤連絡の結果（欠員 ID・候補）を、続く回答・承諾に使う
 const absence = run('欠勤連絡を出す（submitAbsence・木4 に空きのある候補へ）', 'S01', () => G.submitAbsence('C40', DEMO.WEEK.木, false),
   { ok: (r) => (r && r.vacancy_id && !r.recruitClosed && (r.candidates || []).length ? '' : '代行の募集になりませんでした') });

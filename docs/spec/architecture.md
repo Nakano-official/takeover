@@ -18,8 +18,7 @@
 
 | 画面 | `page` | 対象 | 主な用途 |
 |---|---|---|---|
-| シフト確認（時間割） | `home` | 全体 | 週ごとの時間割・欠員・代行の確認。既定の画面。学生は赤いコマから自分で代行に入れる（D50） |
-| 欠勤連絡 | `absence` | 学生スタッフ | 自分の担当コマの欠勤を出す |
+| シフト確認（時間割） | `home` | 全体 | 週ごとの時間割・欠員・代行の確認。既定の画面。学生は赤いコマから自分で代行に入れる（D50）。**自分の担当コマの詳細から欠勤を出す**（欠勤連絡の画面はなくした・2026-12-04）。職員は代わりに登録できる（#67） |
 | 欠員一覧 | `vacancies` | 全体 | 今日以降の未決着の欠員。学生はここから自分で代行に入れる（先着・D50）。職員は確認のみ |
 | シフト入力 | `input` | 職員 | 時間割（コマ）の登録・修正 |
 | 欠員補充管理 | `manage` | 職員 | 回答状況の確認・代行確定・決着 |
@@ -33,7 +32,7 @@
 | はじめに（本人の確認） | （なし） | 職員が登録した人 | 本人がまだ確かめていない人が、どの画面を開いても出る（`confirm.html`・D64）。「はい」で確認済み。`PAGES` には入れない |
 | USB欠員通知 | `deviceRelay` | 職員 | M5Stack への中継。開きっぱなしにする（ナビには出ない） |
 
-- ナビに出るのは `home` / `absence` / `vacancies` / `input` / `manage` / `roster` / `approvals` / `terms`。
+- ナビに出るのは `home` / `vacancies` / `input` / `manage` / `roster` / `staffreg` / `terms`。
   `respond` / `mypage` / `signup` / `deviceRelay` は出さない（`code.js` の `NAV_PAGES`）。
 - マイページへは**右上のユーザー名**から入る。ナビの項目を増やさないため。
 - その隣の「**？ ヘルプ**」はどの画面からも同じ話題の一覧を開ける（職員向けは職員にだけ・D51）。未登録の人の申請画面と USB 中継の画面には出さない（申請画面は「詳細はこちら」から通知先URLの作り方だけ開ける・D54）。
@@ -115,10 +114,12 @@ flowchart LR
 - 絞り込みは利用者・スタッフ・内容（テイク/介助）と、マイビュー（自分の担当＋入れる募集中）
 - 読み込み元：メインDB（staffs・courses・vacancies・periods・terms）
 
-### 欠勤連絡（学生スタッフ・`absence`）
+### 欠勤連絡（シフト確認のコマの詳細から・`submitAbsence`）
 
-- 学生スタッフが欠勤を報告する。**自分が担当のコマしか出ない**
-  （担当未定のコマは誰も出せない＝正しい挙動・D38）
+- 学生スタッフが、シフト確認で自分の担当コマを押し、「◯/◯（曜）の欠勤を連絡する」→ 確認の窓 → 登録する。
+  **自分が担当のコマにしか出ない**（担当未定のコマは誰も出せない＝正しい挙動・D38）。
+  以前は欠勤連絡の画面（`absence`）を開いていたが、画面を1つ余分に開くだけなのでなくした（2026-12-04）。
+  古い `?page=absence` はシフト確認が開く。前後の移動を一緒に休むかは、`getTimetable` が自分の担当コマに付ける `attached` で出す
 - 送信後、GASが自動で以下を実行：
   1. vacancies シートに欠員を登録
   2. 人材プールから代行候補をスクリーニング
@@ -219,7 +220,7 @@ flowchart LR
 |---|---|---|
 | シフト確認（時間割） | メインDB（courses・staffs・vacancies・periods・terms） | — |
 | シフト入力 | メインDB（courses・staffs・periods・terms・**vacancies**） | メインDB（courses） |
-| 欠勤連絡 | メインDB（courses・periods・**staffs**）／**連絡先DB（webhook_url・通知用）** | メインDB（vacancies） |
+| 欠勤連絡（シフト確認から） | メインDB（courses・periods・**staffs**）／**連絡先DB（通知用）** | メインDB（vacancies） |
 | 代行依頼への回答 | メインDB（vacancies・courses・responses・**staffs**）／**連絡先DB（webhook_url・通知用）** | メインDB（responses・vacancies） |
 | 欠員補充管理 | メインDB（vacancies・responses・courses・staffs）／連絡先DB（phone・webhook_url） | メインDB（vacancies） |
 | スタッフ名簿 | メインDB（staffs・courses）／連絡先DB（contacts・registrations） | メインDB（staffs）／連絡先DB（contacts）※直すとき（D64） |
@@ -556,7 +557,6 @@ Web App のURLは1本のみ（`/exec`）。`page` パラメータで `doGet` 内
 | URL | 画面 | アクセス制限 |
 |---|---|---|
 | `?page=home`（既定） | シフト確認（時間割） | 全体 |
-| `?page=absence` | 欠勤連絡 | 全体（職員のナビには出さない） |
 | `?page=input` | シフト入力 | 職員のみ |
 | `?page=manage` | 欠員補充管理 | 職員のみ |
 | `?page=roster` | スタッフ名簿 | 職員のみ |

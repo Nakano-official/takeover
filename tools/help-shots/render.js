@@ -90,7 +90,6 @@ function precompute(pages, params, opts) {
     try { out[key] = JSON.parse(JSON.stringify(fn())); } catch (e) { if (process.env.RENDER_DEBUG) console.log('  x', key, e.message); }
   };
   tryPut('getTimetable', function () { return G.getTimetable(null); });
-  tryPut('getMyCourses', function () { return G.getMyCourses(); });
   tryPut('getOpenVacancies', function () { return G.getOpenVacancies(); });
   tryPut('getVacanciesForManage', function () { return G.getVacanciesForManage(); });
   tryPut('getInputData', function () { return G.getInputData(null); });
@@ -144,14 +143,42 @@ function precompute(pages, params, opts) {
       tryPut('getHelp|' + key, function () { return G.getHelp(key); });
     });
   }
-  // 欠勤連絡の「登録」を押した後の画面を撮るため、登録の返事も本物で作る。
+  // シフト確認から欠勤を連絡したあとの結果を撮るため、自分の担当コマごとに登録の返事も本物で作る（欠勤連絡の画面はなくした）。
   // データを書き換えるので**最後に**呼ぶ（renderPage が画面ごとにデータを入れ直す）
-  if (pages.indexOf('absence') !== -1 && params.course) {
-    tryPut('submitAbsence|' + params.course, function () {
-      return G.submitAbsence(params.course, params.date, true);
-    });
+  if (pages.indexOf('home') !== -1) {
+    const me = G.getCurrentUser_();
+    if (me && me.role !== '職員') {
+      h.db.courses.filter(function (c) {
+        return String(c.staff_a_id).trim() === me.staff_id || String(c.staff_b_id).trim() === me.staff_id;
+      }).forEach(function (c) {
+        const d = DEMO.WEEK[String(c.day).trim()];
+        if (d) tryPut('submitAbsence|' + c.course_id, function () { return G.submitAbsence(c.course_id, d, true); });
+      });
+    }
   }
   return out;
+}
+
+/**
+ * 画面の中の時計を NOW に合わせる（読み込んだ時点を NOW とし、そこから進める）。
+ * 合わせないと、過ぎたコマを薄くする判断（home.html の isPastClass）などがブラウザの本当の日付で動き、
+ * 架空データの週のコマが全部「終わった」扱いになる。ヘルプの画像（shoot.js）とデモ（demo-site）の両方で使う。
+ */
+function clockShim() {
+  return '<script>(function () {\n' +
+    '  var R = Date, shift = ' + DEMO.NOW.getTime() + ' - R.now();\n' +
+    '  function D() {\n' +
+    '    var a = Array.prototype.slice.call(arguments);\n' +
+    '    if (!(this instanceof D)) return new R(R.now() + shift).toString();\n' +
+    '    var d = a.length ? new (Function.prototype.bind.apply(R, [null].concat(a)))() : new R(R.now() + shift);\n' +
+    '    Object.setPrototypeOf(d, D.prototype);\n' +
+    '    return d;\n' +
+    '  }\n' +
+    '  D.prototype = R.prototype;\n' +
+    '  D.now = function () { return R.now() + shift; };\n' +
+    '  D.UTC = R.UTC; D.parse = R.parse;\n' +
+    '  window.Date = D;\n' +
+    '})();</script>';
 }
 
 // google.script.run の偽物。先に計算した結果を少し遅らせて返す（本物と同じく非同期）
@@ -232,15 +259,14 @@ function renderPage(viewerKey, pageKey, params, opts) {
   const responses = precompute([pageKey], params || {}, opts);
   if (opts.extra) opts.extra(responses);
   const stub = gasStub(responses, opts.helpBase);
-  // 画面のスクリプトより前に差し込む（読み込み直後に google.script.run を呼ぶため）
-  return html.replace(/<head>/i, '<head>\n' + stub);
+  // 画面のスクリプトより前に差し込む（読み込み直後に google.script.run を呼ぶため）。
+  // 画面の時計も NOW に合わせる（過ぎたコマを薄くする判断などが、ブラウザの本当の日付で動かないように）
+  return html.replace(/<head>/i, function () { return '<head>\n' + clockShim() + stub; });
 }
 
 // 書き出す画面（ヘルプで写す画面）。ファイル名 → [見る人, page, パラメータ]
 const SHOTS = {
   'student-home': ['student', 'home', {}],
-  'student-absence': ['student', 'absence', { course: 'C40', date: DEMO.WEEK['木'] }],
-  'student-absence-late': ['student', 'absence', { course: 'C12', date: DEMO.WEEK['火'] }],
   'student-vacancies': ['student', 'vacancies', {}],
   'candidate-respond': ['candidate', 'respond', { vacancy: 'V005' }],
   'staff-home': ['staff', 'home', {}],

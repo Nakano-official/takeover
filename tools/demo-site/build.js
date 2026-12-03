@@ -37,11 +37,11 @@ const APP_URL = 'https://example.invalid/app';   // help-shots の ScriptApp の
 const PERSONAS = {
   student: {
     label: '学生スタッフ（山田 太郎）', viewer: 'student',
-    pages: ['home', 'absence', 'vacancies', 'respond', 'mypage'],
+    pages: ['home', 'vacancies', 'respond', 'mypage'],
   },
   candidate: {
     label: '代行候補の学生（小林 健太）', viewer: 'candidate',
-    pages: ['home', 'absence', 'vacancies', 'respond', 'mypage'],
+    pages: ['home', 'vacancies', 'respond', 'mypage'],
   },
   staff: {
     label: '職員（支援室 職員）', viewer: 'staff',
@@ -65,8 +65,6 @@ const PERSONAS = {
 const INDEX = [
   ['学生スタッフの画面', [
     ['student', 'home', '', '自分のシフトと、欠員が出ているコマ'],
-    ['student', 'absence', '?course=C40&date=' + DEMO.WEEK['木'], '欠勤連絡（木曜4限を選んだ状態）'],
-    ['student', 'absence', '?course=C12&date=' + DEMO.WEEK['火'], '授業が終わってからの欠勤連絡（代行を募集しない）'],
     ['student', 'vacancies', '', '欠員一覧（自分から代行に入れる）'],
     ['candidate', 'respond', '?vacancy=V005', '代行依頼への回答（Chat の通知から開く画面）'],
     ['student', 'mypage', '', 'マイページ（連絡先・空きコマ）'],
@@ -111,7 +109,8 @@ function extraResponses(persona) {
       R.viewAs(staffId);
       try { out[key] = JSON.parse(JSON.stringify(fn())); } catch (e) { if (process.env.RENDER_DEBUG) console.log('  x', key, e.message); }
     };
-    if (persona.pages.indexOf('absence') !== -1) {
+    // シフト確認から欠勤を連絡したあとの返事（自分の担当コマごと・欠勤連絡の画面はなくした）
+    if (persona.pages.indexOf('home') !== -1 && persona.viewer !== 'staff') {
       myCourseIds(staffId).forEach(function (id) {
         const c = h.db.courses.filter(function (x) { return x.course_id === id; })[0];
         tryPut('submitAbsence|' + id, function () { return G.submitAbsence(id, DEMO.WEEK[c.day], true); });
@@ -147,40 +146,14 @@ function demoBar(personaKey, pageKey) {
   return template.replace('/*DEMO_CONF*/null', function () { return JSON.stringify(conf).replace(/</g, '\\u003c'); });
 }
 
-/**
- * 画面の中の時計も NOW に合わせる（読み込んだ時点を NOW とし、そこから進める）。
- * 合わせないと、欠勤日の選択肢などがブラウザの「今日」で作られ、架空データの週とずれる。
- * 画面のスクリプトより前に置く。
- */
-function clockShim() {
-  return '<script>(function () {\n' +
-    '  var R = Date, shift = ' + DEMO.NOW.getTime() + ' - R.now();\n' +
-    '  function D() {\n' +
-    '    var a = Array.prototype.slice.call(arguments);\n' +
-    '    if (!(this instanceof D)) return new R(R.now() + shift).toString();\n' +
-    '    var d = a.length ? new (Function.prototype.bind.apply(R, [null].concat(a)))() : new R(R.now() + shift);\n' +
-    '    Object.setPrototypeOf(d, D.prototype);\n' +
-    '    return d;\n' +
-    '  }\n' +
-    '  D.prototype = R.prototype;\n' +
-    '  D.now = function () { return R.now() + shift; };\n' +
-    '  D.UTC = R.UTC; D.parse = R.parse;\n' +
-    '  window.Date = D;\n' +
-    '})();</script>';
-}
-
 function buildPage(personaKey, pageKey) {
   const persona = PERSONAS[personaKey];
   let html = R.renderPage(persona.viewer, pageKey, persona.closed ? { closed: true } : {}, {
     helpBase: '../help/',
     extra: extraResponses(persona),
   });
-  if (pageKey === 'absence') {
-    html = readFromUrl(html, "var PRE_COURSE = '';", 'course');
-    html = readFromUrl(html, "var PRE_DATE = '';", 'date');
-  }
   if (pageKey === 'respond') html = readFromUrl(html, "var VACANCY_ID = '';", 'vacancy');
-  html = html.replace(/<head>/i, function () { return '<head>\n' + clockShim(); });
+  // 画面の時計は render.js が NOW に合わせている（clockShim）
   html = html.replace(/<\/body>/i, function () { return demoBar(personaKey, pageKey) + '\n</body>'; });
   return html;
 }

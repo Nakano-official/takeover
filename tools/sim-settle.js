@@ -144,41 +144,57 @@ page.ctx.render(Object.assign({}, r, { room: '', subject: '<script>x</script>' }
 const rh2 = page.el('content').innerHTML;
 h.check(rh2.indexOf('未設定') !== -1 && rh2.indexOf('<script>x') === -1, '空欄は「未設定」、値はエスケープする');
 
-h.section('5) 欠勤連絡は確認を挟む（#54）');
+h.section('5) シフト確認から欠勤を連絡するときは確認を挟む（#54・欠勤連絡の画面はなくした）');
 setup();
 as('S1');
-const mine = JSON.parse(JSON.stringify(G.getMyCourses()));
-page = loadPage('absence', { include: ['shared-dialog'] });
-page.ctx.COURSES = mine;
-page.el('course').value = 'CT';
-page.ctx.rebuildDates();
-page.el('date').value = D;
-page.ctx.submit();
-const sheet = page.el('absConfirm');
-const body = page.el('absConfirmBody').innerHTML;
-h.check(!sheet.hidden, '★「欠勤を登録」を押すと確認が出る');
-h.check(!page.calls.some((c) => c.name === 'submitAbsence'), '★確認の時点ではサーバーを呼ばない');
-h.check(body.indexOf(D + '（' + DAY + '）') !== -1 && body.indexOf('1限') !== -1 && body.indexOf('線形代数') !== -1 &&
-  body.indexOf('架空 花子') !== -1 && body.indexOf('講義室A') !== -1, '確認に日付（曜日つき）・コマ・科目・利用者・教室を出す');
-h.check(/職員へ知らせ/.test(body) && /授業の終わりまで募集します/.test(body) && /終わっていたら募集はしません/.test(body),
-  '通知の説明は実際の動き（授業の終わりまで募集・終わっていたら募集しない・D67）と合わせる');
-page.ctx.cancelConfirm();
-h.check(sheet.hidden && !page.calls.some((c) => c.name === 'submitAbsence') && page.el('course').value === 'CT' &&
-  page.el('date').value === D, '★「戻って修正」で閉じる。何も送らず、入力はそのまま');
-page.ctx.submit();
-page.el('date').value = T.dateIn(30);   // 確認を開いたあとに入力が変わっても
-page.ctx.confirmGo();
-page.ctx.confirmGo();                    // 二度押し
-const sent = page.calls.filter((c) => c.name === 'submitAbsence');
-h.check(sent.length === 1, '★確定は1回だけ送る（二度押ししても1回）');
-h.check(sent[0] && sent[0].args[0] === 'CT' && sent[0].args[1] === D, '★送るのは確認に出した内容（あとで入力が変わっても）');
-// 介助で前後の移動のかたまり（D45）があるときは、一緒に休む範囲を出す
-page = loadPage('absence', { include: ['shared-dialog'] });
-page.ctx.COURSES = [Object.assign({}, mine[0], { course_id: 'CX', attached: ['火移動前2'] })];
-page.el('course').value = 'CX';
-page.el('date').value = D;
-page.el('withAttached').checked = true;
-page.ctx.submit();
-h.check(page.el('absConfirmBody').innerHTML.indexOf('火移動前2') !== -1, 'かたまりで一緒に休む移動も確認に出す');
+const { homeAbsence } = require('./page-vm');
+// D には S1 の欠勤がもうある（「登録済み」と出るのが正しい）ので、翌週の同じ曜日で試す
+const D7 = (function () { const d = new Date(D + 'T00:00:00'); d.setDate(d.getDate() + 7); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+h.check(/登録済み/.test(homeAbsence(G.getTimetable(''), h.row('staffs', 'staff_id', 'S1').name, D)('CT').action), 'もう欠勤を出した日は「登録済み」と出す');
+const tt5 = G.getTimetable('');
+let at5 = homeAbsence(tt5, h.row('staffs', 'staff_id', 'S1').name, D7)('CT');
+h.check(at5.action.indexOf('の欠勤を連絡する') !== -1, 'シフト確認のコマの詳細に「欠勤を連絡する」が出る');
+let btn5 = { disabled: false, textContent: '' };
+at5.page.ctx.doAbsence('CT', D7, btn5);
+let asked5 = at5.page.asked.filter((x) => x.opts)[0];
+h.check(!!asked5, '★押すと確認の窓が出る');
+h.check(!at5.page.calls.some((c) => c.name === 'submitAbsence'), '★確認の時点ではサーバーを呼ばない');
+const body5 = asked5.opts.message;
+h.check(body5.indexOf('（' + DAY + '）') !== -1 && body5.indexOf('1限') !== -1 && body5.indexOf('線形代数') !== -1 &&
+  body5.indexOf('架空 花子') !== -1 && body5.indexOf('講義室A') !== -1, '確認に日付（曜日つき）・コマ・科目・利用者・教室を出す');
+h.check(/職員へ知らせ/.test(body5) && /授業の終わりまで/.test(body5) && /終わっていたら募集はしません/.test(body5) && /取り消せません/.test(body5),
+  '通知の説明は実際の動き（授業の終わりまで募集・終わっていたら募集しない・D67）と合わせ、取り消せないことも書く');
+h.check(asked5.opts.danger === true, '取り消せない操作なので、確認のボタンを赤くする（Enter で決まらない）');
+asked5.cb(false);
+h.check(!at5.page.calls.some((c) => c.name === 'submitAbsence') && btn5.disabled === false, '★「やめる」なら何も送らない');
+at5.page.ctx.doAbsence('CT', D7, btn5);
+at5.page.asked.filter((x) => x.opts).pop().cb(true);
+const sent5 = at5.page.calls.filter((c) => c.name === 'submitAbsence');
+h.check(sent5.length === 1 && sent5[0].args[0] === 'CT' && sent5[0].args[1] === D7 && sent5[0].args[2] === true,
+  '★確認のあとで、そのコマとその日を1回だけ送る');
+h.check(btn5.disabled === true, '送っているあいだはボタンを押せない（二度押ししない）');
+// 結果をその場で出す
+sent5[0].ok({ vacancy_id: 'V9', candidates: [{ name: '候補 一郎' }, { name: '候補 二郎' }], notify: { staff: true } });
+const done5 = at5.page.asked.filter((x) => x.notice).pop();
+h.check(done5 && /代行候補 2 人に依頼しました：候補 一郎・候補 二郎/.test(done5.notice.message), '★結果（候補に依頼したこと）をその場で出す');
+// 授業が終わってからなら Classroom への連絡を案内する
+at5.page.ctx.doAbsence('CT', D7, { disabled: false, textContent: '' });
+at5.page.asked.filter((x) => x.opts).pop().cb(true);
+at5.page.calls.filter((c) => c.name === 'submitAbsence').pop().ok({ vacancy_id: 'V10', candidates: [], recruitClosed: true, lateAbsence: true, notify: { staff: true } });
+h.check(/Google Classroom にも欠勤の連絡を投稿/.test(at5.page.asked.filter((x) => x.notice).pop().notice.message), '授業が終わってからなら Classroom への連絡を案内する');
+// 介助で前後の移動のかたまり（D45）があるときは、一緒に休む範囲を出し、外せる
+const tt5b = JSON.parse(JSON.stringify(tt5));
+tt5b.courses.filter((c) => c.course_id === 'CT')[0].attached = ['火移動前2'];
+at5 = homeAbsence(tt5b, h.row('staffs', 'staff_id', 'S1').name, D7)('CT');
+h.check(at5.action.indexOf('火移動前2') !== -1 && at5.action.indexOf('absWith') !== -1, 'かたまりで一緒に休む移動を、外せるチェックで出す');
+at5.page.el('absWith').checked = true;
+at5.page.ctx.doAbsence('CT', D7, { disabled: false, textContent: '' });
+h.check(at5.page.asked.filter((x) => x.opts).pop().opts.message.indexOf('火移動前2') !== -1, 'かたまりで一緒に休む移動も確認に出す');
+at5.page.asked.filter((x) => x.opts).pop().cb(true);
+h.check(at5.page.calls.filter((c) => c.name === 'submitAbsence').pop().args[2] === true, '一緒に休むなら includeAttached=true で送る');
+at5.page.el('absWith').checked = false;
+at5.page.ctx.doAbsence('CT', D7, { disabled: false, textContent: '' });
+at5.page.asked.filter((x) => x.opts).pop().cb(true);
+h.check(at5.page.calls.filter((c) => c.name === 'submitAbsence').pop().args[2] === false, '外したら includeAttached=false で送る（授業だけ休む）');
 
 process.exit(h.report());
