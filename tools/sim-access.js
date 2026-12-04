@@ -45,7 +45,7 @@ h.stub({
   },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Profile.gs',
-  'Identity.gs', 'code.js']);
+  'Identity.gs', 'DmSender.gs', 'code.js']);
 const G = h.G;
 
 const STAFF = { staff_id: 'T1', name: '職員 花子', role: '職員', email: 'staff@mail.ryukoku.ac.jp' };

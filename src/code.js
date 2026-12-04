@@ -103,6 +103,11 @@ function doGet(e) {
 
   const user = getCurrentUser_();
 
+  // DM の送り主の許可（Google の同意画面）から戻ってきた（D69・DmSender.gs）。職員かは中で確かめる
+  if (isDmAuthReturn_(params)) {
+    return handleDmAuthReturn_(params, user);
+  }
+
   // 名簿（contacts）に無いアカウントは、行き止まりにせず**申請画面へ回す**（D28）。
   // かつては「職員にお問い合わせください」で終わりだったため、名簿登録が全部職員の手作業だった。
   // ここを開けても名簿は汚れない。申請は registrations に溜まるだけで、

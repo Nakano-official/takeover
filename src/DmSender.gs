@@ -15,15 +15,16 @@
  *
  * 最初に1回だけ要るもの（手順は docs/guides/dm-sender.md）：
  *  - Cloud のプロジェクト（GAS にひも付けたもの・Chat API を有効にしたもの）で OAuth クライアント ID（ウェブアプリケーション）を作る。
- *    承認済みのリダイレクト URI は dmSenderRedirectUri_()（名簿の画面にも出す）
+ *    承認済みのリダイレクト URI は dmSenderRedirectUri_()＝公開用の /exec の URL（名簿の画面にも出す）
  *  - クライアント ID とシークレットをスクリプトのプロパティ DM_OAUTH_CLIENT_ID / DM_OAUTH_CLIENT_SECRET に入れる
  *  - 名簿の画面で、支援室アカウントで「許可する」を押す
  *
  * 公開関数（google.script.run から呼ぶ・職員だけ）:
  *  - getDmSenderStatus() … 名簿の「DM の送り主」の欄
  *  - forgetDmSender()    … 鍵を消して、デプロイした人から送る形に戻す
- * 許可の戻り先（Google の同意画面から戻ってくる）:
- *  - dmSenderCallback(request)
+ * 許可の戻り先は **公開用の /exec**（doGet → handleDmAuthReturn_）。デプロイした人として動くので、
+ * 開いた人ごとの GAS の許可に左右されない。以前は GAS の usercallback（/macros/d/<ID>/usercallback）に戻していたが、
+ * 本番では Chat の権限を許可したあと「この操作を実行するには承認が必要です」で止まった（2026-12-04・支援室アカウントだけの PC でも同じ）
  */
 
 const DM_PROP = {
@@ -40,6 +41,7 @@ const DM_ACCESS_CACHE_KEY_ = 'dmAccessToken';
 const DM_ALERT_CACHE_KEY_ = 'dmSenderAlert';
 const DM_ALERT_EVERY_SEC_ = 21600;         // 鍵が切れた知らせは6時間に1回まで
 const DM_AUTH_TIMEOUT_SEC_ = 1800;         // 許可のリンクは30分有効
+const DM_AUTH_STATE_PREFIX_ = 'dmauth-';   // /exec に戻ってきたとき、許可の戻りだと見分ける印（state の頭）
 // 鍵で使う権限。sendDms_（探す・作る・送る）と dmStatesOf_（参加者の状態）で使うもの＋許可したアカウントを知るための email
 const DM_SCOPES_ = [
   'https://www.googleapis.com/auth/chat.spaces.create',
@@ -55,8 +57,10 @@ function dmEscape_(s) {
 function dmProps_() { return PropertiesService.getScriptProperties(); }
 function dmProp_(k) { return String(dmProps_().getProperty(k) || '').trim(); }
 
+/** 許可のあとの戻り先＝公開用の /exec（getPublicAppUrl_）。/exec がまだ一度も開かれていなければ空（許可のリンクを出さない） */
 function dmSenderRedirectUri_() {
-  return 'https://script.google.com/macros/d/' + ScriptApp.getScriptId() + '/usercallback';
+  const url = getPublicAppUrl_();
+  return isExecUrl_(url) ? url : '';
 }
 
 function dmBrokenInfo_() {
@@ -164,25 +168,28 @@ function alertDmSenderBroken_() {
   }
 }
 
-/** 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える） */
-function dmSenderAuthUrl_() {
+/**
+ * 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える）。戻り先は /exec。
+ * 合言葉（state）には、リンクを作った職員（staff_id）と戻り先の URL を覚えておく（PR #90 のレビュー）：
+ * 戻ってきた人が別の職員なら保存しない・鍵の受け取りには作ったときの戻り先をそのまま渡す（途中で APP_URL が変わっても合う）
+ * @param {Object} by  リンクを作る職員（requireStaff_ の戻り値）
+ */
+function dmSenderAuthUrl_(by) {
   const clientId = dmProp_(DM_PROP.CLIENT_ID);
-  if (!clientId || !dmProp_(DM_PROP.CLIENT_SECRET)) return '';
+  const redirect = dmSenderRedirectUri_();
+  const staffId = String((by && by.staff_id) || '').trim();
+  if (!clientId || !dmProp_(DM_PROP.CLIENT_SECRET) || !redirect || !staffId) return '';
   const nonce = Utilities.getUuid();
-  CacheService.getScriptCache().put('dmAuthNonce:' + nonce, '1', DM_AUTH_TIMEOUT_SEC_);
-  const state = ScriptApp.newStateToken()
-    .withMethod('dmSenderCallback')
-    .withArgument('nonce', nonce)
-    .withTimeout(DM_AUTH_TIMEOUT_SEC_)
-    .createToken();
+  CacheService.getScriptCache().put('dmAuthNonce:' + nonce,
+    JSON.stringify({ by: staffId, redirect: redirect }), DM_AUTH_TIMEOUT_SEC_);
   const q = {
     client_id: clientId,
-    redirect_uri: dmSenderRedirectUri_(),
+    redirect_uri: redirect,
     response_type: 'code',
     scope: DM_SCOPES_.concat(['openid', 'email']).join(' '),
     access_type: 'offline',            // 長く使える鍵（リフレッシュトークン）をもらう
     prompt: 'consent select_account',  // 毎回アカウントを選ばせ、鍵を必ず出させる
-    state: state,
+    state: DM_AUTH_STATE_PREFIX_ + nonce,
   };
   return DM_AUTH_URL_ + '?' + Object.keys(q).map(function (k) {
     return k + '=' + encodeURIComponent(q[k]);
@@ -191,8 +198,8 @@ function dmSenderAuthUrl_() {
 
 /** 送り主の状態（名簿の「DM の送り主」の欄）。職員だけ */
 function getDmSenderStatus() {
-  requireStaff_();
-  const ready = !!(dmProp_(DM_PROP.CLIENT_ID) && dmProp_(DM_PROP.CLIENT_SECRET));
+  const me = requireStaff_();
+  const ready = !!(dmProp_(DM_PROP.CLIENT_ID) && dmProp_(DM_PROP.CLIENT_SECRET) && dmSenderRedirectUri_());
   const hasKey = !!dmProp_(DM_PROP.REFRESH_TOKEN);
   const broken = hasKey ? dmBrokenInfo_() : null;
   return {
@@ -202,7 +209,7 @@ function getDmSenderStatus() {
     brokenAt: broken ? String(broken.at || '') : '',
     brokenReason: broken ? String(broken.reason || '') : '',
     ready: ready,
-    authUrl: ready ? dmSenderAuthUrl_() : '',
+    authUrl: ready ? dmSenderAuthUrl_(me) : '',
     redirectUri: dmSenderRedirectUri_(),
   };
 }
@@ -248,30 +255,47 @@ function forgetDmSender() {
   return st;
 }
 
+/** /exec に来たのが、許可の戻り（Google の同意画面から）かどうか。doGet が画面を選ぶ前に見る */
+function isDmAuthReturn_(params) {
+  return String((params && params.state) || '').indexOf(DM_AUTH_STATE_PREFIX_) === 0;
+}
+
 /**
- * Google の同意画面から戻ってくる先（ScriptApp.newStateToken の withMethod）。
- * 許可したアカウントで実行されるので、利用者＝実行者になる（requireEditorRun_ と同じ確かめ方）。
- * 画面（google.script.run）から直接呼ばれても、利用者≠実行者なので止まる。さらに、リンクを作ったときの合言葉（nonce）を確かめる。
+ * 許可の戻り（doGet から）。/exec なのでデプロイした人として動く。開いた人が職員で、
+ * リンクを作ったときの合言葉（state）が合うときだけ、鍵を受け取って保存する。Chat の権限が足りなければ保存しない。
+ * @param {Object} params  e.parameter（code・state・error）
+ * @param {Object} user    getCurrentUser_()
  */
-function dmSenderCallback(request) {
-  const active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-  const effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  const p = (request && request.parameter) || {};
+function handleDmAuthReturn_(params, user) {
+  const p = params || {};
+  const back = getPublicAppUrl_() + '?page=roster';
   const page = function (title, body, ok) {
     return HtmlService.createHtmlOutput(
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<div style="font-family:sans-serif;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.7">' +
       '<h2 style="color:' + (ok ? '#1b7a44' : '#b3261e') + '">' + dmEscape_(title) + '</h2>' +
-      '<p>' + body + '</p><p>このタブを閉じて、名簿の画面で「状態を確かめ直す」を押してください。</p></div>'
-    ).setTitle(title);
+      '<p>' + body + '</p><p><a href="' + dmEscape_(back) + '" target="_top">名簿の画面へ戻る</a></p></div>'
+    ).setTitle(title + ' | 支援室シフト管理');
   };
-  if (!active || active !== effective) return page('許可できませんでした', 'この画面は、許可のリンクから開いてください。', false);
-  const cache = CacheService.getScriptCache();
-  const nonceKey = 'dmAuthNonce:' + String(p.nonce || '');
-  if (!p.nonce || !cache.get(nonceKey)) {
-    return page('許可できませんでした', 'リンクの期限（30分）が切れたか、もう使われています。名簿の画面からもう一度開いてください。', false);
+  if (!user || String(user.role).trim() !== ROLE_STAFF) {
+    return page('許可できませんでした', '職員のアカウントで、名簿の画面の「許可する」から始めてください。', false);
   }
-  cache.remove(nonceKey);
+  const cache = CacheService.getScriptCache();
+  const nonce = String(p.state).slice(DM_AUTH_STATE_PREFIX_.length);
+  const nonceKey = 'dmAuthNonce:' + nonce;
+  // 確かめて消すのを1つのロックの中で行う（同じ戻りが2つ同時に来ても、通すのは1つだけ・PR #90 のレビュー）
+  const issued = !nonce ? null : withLock_(function () {
+    const raw = cache.get(nonceKey);
+    if (!raw) return null;
+    cache.remove(nonceKey);
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  });
+  if (!issued || !issued.redirect) {
+    return page('許可できませんでした', 'リンクの期限（30分）が切れたか、もう使われています。名簿の画面からもう一度始めてください。', false);
+  }
+  if (String(issued.by) !== String(user.staff_id).trim()) {
+    return page('許可できませんでした', '許可のリンクを開いた職員と、戻ってきたときのアカウントが違います。同じアカウントで、名簿の画面からもう一度始めてください。', false);
+  }
   if (p.error || !p.code) {
     return page('許可できませんでした', '許可が取り消されました（' + dmEscape_(String(p.error || 'コードがありません')) + '）。', false);
   }
@@ -282,7 +306,7 @@ function dmSenderCallback(request) {
       code: String(p.code),
       client_id: dmProp_(DM_PROP.CLIENT_ID),
       client_secret: dmProp_(DM_PROP.CLIENT_SECRET),
-      redirect_uri: dmSenderRedirectUri_(),
+      redirect_uri: issued.redirect,   // リンクを作ったときと同じ戻り先（Google が一致を求める）
       grant_type: 'authorization_code',
     },
     muteHttpExceptions: true,
@@ -297,7 +321,7 @@ function dmSenderCallback(request) {
   const granted = String(json.scope || '').split(/\s+/);
   const missing = DM_SCOPES_.filter(function (s) { return granted.indexOf(s) === -1; });
   if (missing.length) {
-    return page('許可できませんでした', 'Chat の権限のチェックが外れていました。もう一度開き、すべてにチェックを入れて許可してください。', false);
+    return page('許可できませんでした', 'Chat の権限のチェックが外れていました。もう一度始め、すべてにチェックを入れて許可してください。', false);
   }
   const email = dmEmailOfIdToken_(json.id_token);
   // 鍵の作り直し（chatApiToken_）と同じロックの中で入れ替える（古い鍵の返事が、新しい鍵の後から書かれないように）
