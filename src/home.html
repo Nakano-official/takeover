@@ -133,7 +133,15 @@
     /* 曜日見出しの日付（PC表・スマホタブ共通の見た目） */
     .pc thead th small { display: block; font-weight: normal; font-size: .74rem; opacity: .85; margin-top: 2px; }
     .tabs button small { display: block; font-size: .72rem; opacity: .8; }
-    .tabs button.today, .pc thead th.today { outline: 2px solid var(--ok); outline-offset: -2px; }
+    /* 今日（issue #91）。色だけに頼らず「今日」の印も出す。PC は列全体に薄い緑を敷く */
+    .todaymark { display: inline-block; font-size: .66rem; font-weight: 700; line-height: 1.35; margin-left: 5px;
+                 padding: 1px 7px; border-radius: var(--radius-pill); background: var(--ok); color: #fff; vertical-align: 1px; }
+    .pc thead th.today { background: var(--ok); border-color: var(--ok); }
+    .pc thead th.today .todaymark { background: #fff; color: var(--ok); }
+    .pc td.today, .pc tr.between td.today { background: var(--ok-bg); }
+    .tabs button.today { outline: 2px solid var(--ok); outline-offset: -2px; }
+    .tabs button.on.today { background: var(--ok); border-color: var(--ok); }
+    .tabs button.on.today .todaymark { background: #fff; color: var(--ok); }
     /* 学期境界の但し書き（terms は曜日ごとのズレを表現できないため・D23） */
     .termnote { font-size: .8rem; color: var(--text-muted); line-height: 1.6; margin: 0 0 10px; }
 
@@ -1033,6 +1041,10 @@
       return (WEEK && WEEK.labelByDay[day]) || '';
     }
     // 「今日」はサーバーのJST（DATA.today）で判定する。端末の時計やタイムゾーンに依存させない
+    // 「今日」の印（issue #91）。色の見分けにくい人にも分かるよう文字で出す
+    function todayMark(day) {
+      return isToday(day) ? '<span class="todaymark">今日</span>' : '';
+    }
     function isToday(day) {
       return !!(WEEK && DATA && WEEK.dateByDay[day] === DATA.today);
     }
@@ -1043,7 +1055,7 @@
       var h = '<div class="pc"><table><thead><tr><th class="ph">時限</th>';
       d.days.forEach(function (day) {
         var nc = noClassOf(day);
-        h += '<th' + (isToday(day) ? ' class="today"' : '') + '>' + escapeHtml(day) +
+        h += '<th' + (isToday(day) ? ' class="today"' : '') + '>' + escapeHtml(day) + todayMark(day) +
              '<small>' + escapeHtml(dayLabel(day)) + '</small>' +
              (nc ? '<span class="nocls">' + escapeHtml(noClassText(nc)) + '</span>' : '') + '</th>';
       });
@@ -1054,8 +1066,9 @@
              (p.time ? '<small>' + escapeHtml(p.time) + '</small>' : '') + '</th>';
         d.days.forEach(function (day) {
           var list = cellCourses(day, p.period);
-          if (list.length === 0) { h += '<td class="cell empty"></td>'; return; }
-          h += '<td class="cell">' + list.map(card).join('') + '</td>';
+          var td = isToday(day) ? ' today' : '';   // 今日の列は全体に色を敷く（issue #91）
+          if (list.length === 0) { h += '<td class="cell empty' + td + '"></td>'; return; }
+          h += '<td class="cell' + td + '">' + list.map(card).join('') + '</td>';
         });
         h += '</tr>';
       });
@@ -1070,7 +1083,7 @@
         // data-day で曜日を持つ（ラベルに日付を足したので textContent 比較では判定できない）
         var cls = (day === curDay ? 'on' : '') + (isToday(day) ? ' today' : '');
         h += '<button class="' + cls + '" data-day="' + escapeAttr(day) + '" onclick="selDay(\'' +
-             day + '\')">' + escapeHtml(day) +
+             day + '\')">' + escapeHtml(day) + todayMark(day) +
              '<small>' + escapeHtml(dayLabel(day)) + '</small>' +
              (noClassOf(day) ? '<span class="nocls">休</span>' : '') + '</button>';
       });
