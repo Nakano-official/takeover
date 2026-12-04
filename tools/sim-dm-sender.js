@@ -10,6 +10,7 @@
  *  - 許可の戻り先は、許可のリンクから開いたとき（利用者＝実行者・合言葉が合う）だけ鍵を保存する
  * Google（トークンの窓口）と Chat API は偽物。外へは何も送らない。
  */
+const fs = require('fs');
 const { Harness } = require('./gas-harness');
 
 const h = new Harness();
@@ -223,6 +224,10 @@ throwsMsg(() => G.chatApiToken_());
 h.check(google.staffTries === 1 && (h.cache.get('dmSenderAlert') || {}).value === '1', '送る前に印を置き、届いたら6時間の止めに替える');
 
 h.section('5) 名簿の「DM の送り主」（職員だけ）');
+// 戻り先は公開用の /exec（2026-12-04 に usercallback から替えた）
+const EXEC = 'https://script.google.com/a/macros/example.ac.jp/s/DEPLOYID/exec';
+let publicUrl = '';
+h.context.getPublicAppUrl_ = () => publicUrl;
 resetProps();
 h.deployerEmail = 'dev@mail.ryukoku.ac.jp';
 h.setUser({ staff_id: 'S1', name: '学生', role: '学生', email: 's1@mail.ryukoku.ac.jp' });
@@ -232,51 +237,66 @@ h.setUser({ staff_id: 'T1', name: '職員', role: '職員', email: 'staff@exampl
 let st = G.getDmSenderStatus();
 h.check(st.mode === 'deployer' && st.deployer === 'dev@mail.ryukoku.ac.jp' && st.ready === false && st.authUrl === '',
   '鍵も Cloud の設定も無いとき：デプロイした人から届く・許可のリンクは出さない');
-h.check(st.redirectUri === 'https://script.google.com/macros/d/SCRIPTID/usercallback', 'Cloud に登録する戻り先の URL を出す');
 P('DM_OAUTH_CLIENT_ID', 'cid'); P('DM_OAUTH_CLIENT_SECRET', 'secret');
 st = G.getDmSenderStatus();
+h.check(st.ready === false && st.authUrl === '', '★/exec がまだ一度も開かれていない（戻り先が分からない）うちは、許可のリンクを出さない');
+publicUrl = EXEC;
+st = G.getDmSenderStatus();
+h.check(st.redirectUri === EXEC, '★戻り先は公開用の /exec（名簿に出して Cloud に登録してもらう）');
 const u = new URL(st.authUrl);
 h.check(st.ready && u.origin + u.pathname === 'https://accounts.google.com/o/oauth2/v2/auth', 'Cloud の設定があれば許可のリンクを出す');
-h.check(u.searchParams.get('client_id') === 'cid' && u.searchParams.get('redirect_uri') === st.redirectUri &&
+h.check(u.searchParams.get('client_id') === 'cid' && u.searchParams.get('redirect_uri') === EXEC &&
   u.searchParams.get('access_type') === 'offline' && /consent/.test(u.searchParams.get('prompt')) && /select_account/.test(u.searchParams.get('prompt')),
-  '★長く使える鍵をもらう設定（offline・毎回同意とアカウントの選択）');
+  '★長く使える鍵をもらう設定（/exec に戻る・offline・毎回同意とアカウントの選択）');
 h.check(ALL_SCOPES.split(' ').slice(0, 4).every((s) => u.searchParams.get('scope').split(' ').indexOf(s) !== -1),
   'Chat の4つの権限を求める');
-const tok = stateTokens[stateTokens.length - 1];
-h.check(tok.method === 'dmSenderCallback' && tok.args.nonce && tok.timeout === 1800, '戻り先は dmSenderCallback・合言葉付き・30分有効');
+const state1 = u.searchParams.get('state');
+h.check(/^dmauth-/.test(state1) && h.cache.has('dmAuthNonce:' + state1.slice(7)) &&
+  h.cache.get('dmAuthNonce:' + state1.slice(7)).ttl === 1800, '合言葉（state）は dmauth- で始まり、30分有効');
 
-h.section('6) 許可の戻り先：許可のリンクから開いたときだけ鍵を保存する');
-const nonce = tok.args.nonce;
+h.section('6) 許可の戻り（/exec の doGet）：職員が、許可のリンクから戻ったときだけ鍵を保存する');
+const staffUser = { staff_id: 'T1', name: '職員', role: '職員', email: 'shien@example.ac.jp' };
+const ret = (params, user) => G.handleDmAuthReturn_(params, user);
 google.codeReply = { code: 200, json: { access_token: 'a1', refresh_token: 'r-new', expires_in: 3599, scope: ALL_SCOPES, id_token: idToken('shien@example.ac.jp') } };
-// 画面（google.script.run）から直接呼ばれた：利用者≠実行者
-h.deployerEmail = 'dev@mail.ryukoku.ac.jp';
-let out = G.dmSenderCallback({ parameter: { code: 'c', nonce: nonce } });
-h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★画面から直接呼ばれても保存しない（利用者≠実行者）');
-// 許可した人として実行（利用者＝実行者）
-h.deployerEmail = ''; h.setUser(null); h.setEmail('shien@example.ac.jp');
-out = G.dmSenderCallback({ parameter: { code: 'c', nonce: 'wrong' } });
+h.check(G.isDmAuthReturn_({ state: state1, code: 'c' }) && !G.isDmAuthReturn_({ page: 'home' }) && !G.isDmAuthReturn_({ state: 'other' }),
+  'state が dmauth- で始まるときだけ、許可の戻りとして扱う');
+let out = ret({ state: state1, code: 'c' }, { staff_id: 'S1', name: '学生', role: '学生' });
+h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★職員でなければ保存しない');
+out = ret({ state: state1, code: 'c' }, null);
+h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '名簿に無いアカウントでも保存しない');
+out = ret({ state: 'dmauth-wrong', code: 'c' }, staffUser);
 h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★合言葉が違えば保存しない');
 // 権限のチェックを外して許可された
 google.codeReply = { code: 200, json: { access_token: 'a1', refresh_token: 'r-new', expires_in: 3599,
   scope: 'openid https://www.googleapis.com/auth/chat.messages.create', id_token: idToken('shien@example.ac.jp') } };
-out = G.dmSenderCallback({ parameter: { code: 'c', nonce: nonce } });
+out = ret({ state: state1, code: 'c' }, staffUser);
 h.check(/チェックが外れて/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★Chat の権限が足りなければ保存しない');
-out = G.dmSenderCallback({ parameter: { code: 'c', nonce: nonce } });
+out = ret({ state: state1, code: 'c' }, staffUser);
 h.check(/期限|使われて/.test(out.html), '合言葉は1回だけ使える');
+// Google の画面で「許可しない」を押した
+const state2 = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
+out = ret({ state: state2, error: 'access_denied' }, staffUser);
+h.check(/取り消されました/.test(out.html) && /access_denied/.test(out.html) && !h.props.DM_REFRESH_TOKEN, 'Google の画面で断ったら保存しない');
 // 正しく許可
-h.setUser({ staff_id: 'T1', name: '職員', role: '職員', email: 'staff@example.ac.jp' });
-const tok2 = (G.getDmSenderStatus(), stateTokens[stateTokens.length - 1]);
-h.setUser(null); h.setEmail('shien@example.ac.jp');
+const state3 = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
 P('DM_SENDER_BROKEN', '{"at":"2026-12-01 10:00","reason":"invalid_grant"}');
 h.cache.set('dmSenderAlert', { value: '1', ttl: 21600 });
 google.codeReply = { code: 200, json: { access_token: 'a1', refresh_token: 'r-new', expires_in: 3599, scope: ALL_SCOPES, id_token: idToken('shien@example.ac.jp') } };
-out = G.dmSenderCallback({ parameter: { code: 'c', nonce: tok2.args.nonce } });
+out = ret({ state: state3, code: 'c' }, staffUser);
 h.check(/許可できました/.test(out.html) && /shien@example\.ac\.jp/.test(out.html), '★許可できたら、送り主のアカウントを出す');
+h.check(out.html.indexOf(EXEC + '?page=roster') !== -1 && /target="_top"/.test(out.html), '名簿の画面へ戻るリンクを出す');
 h.check(h.props.DM_REFRESH_TOKEN === 'r-new' && h.props.DM_SENDER_EMAIL === 'shien@example.ac.jp', '鍵と送り主を保存する');
 h.check(!h.props.DM_SENDER_BROKEN && !h.cache.has('dmSenderAlert'), '★許可し直したら「切れた」を消し、次に切れたらすぐ知らせられるようにする');
 const codeCall = google.calls.filter((c) => c.payload && c.payload.grant_type === 'authorization_code').pop();
-h.check(codeCall.payload.redirect_uri === 'https://script.google.com/macros/d/SCRIPTID/usercallback', '鍵の受け取りにも同じ戻り先を渡す');
+h.check(codeCall.payload.redirect_uri === EXEC, '鍵の受け取りにも同じ戻り先（/exec）を渡す');
 h.check(G.chatApiToken_() === 'a1', '受け取った鍵をすぐ使える');
+// doGet が、画面を選ぶ前に許可の戻りを受ける
+{
+  const src = fs.readFileSync(require('path').join(__dirname, '..', 'src', 'code.js'), 'utf8');
+  const body = src.slice(src.indexOf('function doGet('));
+  const iRet = body.indexOf('isDmAuthReturn_(params)'), iSignup = body.indexOf('SIGNUP_PAGE'), iUser = body.indexOf('getCurrentUser_()');
+  h.check(iRet > iUser && iRet < iSignup, '★doGet は、本人を確かめたあと・画面を選ぶ前に、許可の戻りを受ける');
+}
 
 h.section('7) 許可を外す：鍵を消し、デプロイした人から送る形に戻す');
 h.setUser({ staff_id: 'T1', name: '職員', role: '職員', email: 'staff@example.ac.jp' });

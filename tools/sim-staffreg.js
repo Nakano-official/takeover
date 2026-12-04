@@ -42,7 +42,7 @@ h.stub({
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://example.invalid/app'; } }; } },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js', 'DmStatus.gs']);
+  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js', 'DmStatus.gs', 'DmSender.gs']);
 const G = h.G;
 const HOOK = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t';
 // Notify.gs を読み込んだので、Chat への送信の一番下だけ記録にする

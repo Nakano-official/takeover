@@ -26,7 +26,9 @@
    - アプリケーションの種類：**ウェブ アプリケーション**
    - 名前：`支援室シフト管理 DM` など
    - 承認済みのリダイレクト URI：名簿の画面の「DM の送り主」に出ている URL
-     （`https://script.google.com/macros/d/<スクリプトID>/usercallback`）
+     （公開用の `/exec` の URL。`https://script.google.com/…/exec` の形。名簿の画面の表示を**そのまま写す**。1文字でも違うと
+     Google の画面で `redirect_uri_mismatch` になる）
+   - 以前の版は `https://script.google.com/macros/d/<スクリプトID>/usercallback` を登録していた。もう使わないので、消してよい
 4. **クライアント ID とシークレットを、スクリプトのプロパティに入れる**
    GAS エディタの「プロジェクトの設定 → スクリプト プロパティ」
    | プロパティ | 値 |
