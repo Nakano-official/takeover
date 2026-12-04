@@ -253,9 +253,14 @@ h.check(ALL_SCOPES.split(' ').slice(0, 4).every((s) => u.searchParams.get('scope
 const state1 = u.searchParams.get('state');
 h.check(/^dmauth-/.test(state1) && h.cache.has('dmAuthNonce:' + state1.slice(7)) &&
   h.cache.get('dmAuthNonce:' + state1.slice(7)).ttl === 1800, '合言葉（state）は dmauth- で始まり、30分有効');
+{
+  const saved = JSON.parse(h.cache.get('dmAuthNonce:' + state1.slice(7)).value);
+  h.check(saved.by === 'T1' && saved.redirect === EXEC, '★合言葉に、リンクを作った職員と戻り先を覚える');
+}
 
 h.section('6) 許可の戻り（/exec の doGet）：職員が、許可のリンクから戻ったときだけ鍵を保存する');
 const staffUser = { staff_id: 'T1', name: '職員', role: '職員', email: 'shien@example.ac.jp' };
+const otherStaff = { staff_id: 'T2', name: '別の職員', role: '職員', email: 'other@example.ac.jp' };
 const ret = (params, user) => G.handleDmAuthReturn_(params, user);
 google.codeReply = { code: 200, json: { access_token: 'a1', refresh_token: 'r-new', expires_in: 3599, scope: ALL_SCOPES, id_token: idToken('shien@example.ac.jp') } };
 h.check(G.isDmAuthReturn_({ state: state1, code: 'c' }) && !G.isDmAuthReturn_({ page: 'home' }) && !G.isDmAuthReturn_({ state: 'other' }),
@@ -277,18 +282,35 @@ h.check(/期限|使われて/.test(out.html), '合言葉は1回だけ使える')
 const state2 = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
 out = ret({ state: state2, error: 'access_denied' }, staffUser);
 h.check(/取り消されました/.test(out.html) && /access_denied/.test(out.html) && !h.props.DM_REFRESH_TOKEN, 'Google の画面で断ったら保存しない');
-// 正しく許可
+// リンクを作った職員と、戻ってきたアカウントが違う（途中で Google のログインが別の職員に替わった）
+const stateOther = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
+out = ret({ state: stateOther, code: 'c' }, otherStaff);
+h.check(/アカウントが違います/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★リンクを作った職員でなければ保存しない（PR #90 のレビュー）');
+h.check(!h.cache.has('dmAuthNonce:' + stateOther.slice(7)), '使われた合言葉は、別の職員の戻りでも消える（もう使えない）');
+// 同じ戻りが2つ同時に来た：確かめて消すのはロックの中なので、通るのは1つだけ
+{
+  const stateTwice = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
+  const src = fs.readFileSync(require('path').join(__dirname, '..', 'src', 'DmSender.gs'), 'utf8');
+  const fn = src.slice(src.indexOf('function handleDmAuthReturn_('));
+  const iLock = fn.indexOf('withLock_('), iGet = fn.indexOf('cache.get(nonceKey)'), iRemove = fn.indexOf('cache.remove(nonceKey)');
+  h.check(iLock !== -1 && iLock < iGet && iGet < iRemove && fn.indexOf('});', iLock) > iRemove,
+    '★合言葉を確かめて消すのは、1つのロックの中（同時の戻りで2回通らない・PR #90 のレビュー）');
+  h.cache.delete('dmAuthNonce:' + stateTwice.slice(7));
+}
+// 正しく許可（途中で APP_URL が別のデプロイの URL に替わっても、作ったときの戻り先で受け取る）
 const state3 = new URL(G.getDmSenderStatus().authUrl).searchParams.get('state');
+publicUrl = 'https://script.google.com/a/macros/example.ac.jp/s/OTHERDEPLOY/exec';
 P('DM_SENDER_BROKEN', '{"at":"2026-12-01 10:00","reason":"invalid_grant"}');
 h.cache.set('dmSenderAlert', { value: '1', ttl: 21600 });
 google.codeReply = { code: 200, json: { access_token: 'a1', refresh_token: 'r-new', expires_in: 3599, scope: ALL_SCOPES, id_token: idToken('shien@example.ac.jp') } };
 out = ret({ state: state3, code: 'c' }, staffUser);
 h.check(/許可できました/.test(out.html) && /shien@example\.ac\.jp/.test(out.html), '★許可できたら、送り主のアカウントを出す');
-h.check(out.html.indexOf(EXEC + '?page=roster') !== -1 && /target="_top"/.test(out.html), '名簿の画面へ戻るリンクを出す');
+h.check(/\?page=roster/.test(out.html) && /target="_top"/.test(out.html), '名簿の画面へ戻るリンクを出す');
 h.check(h.props.DM_REFRESH_TOKEN === 'r-new' && h.props.DM_SENDER_EMAIL === 'shien@example.ac.jp', '鍵と送り主を保存する');
 h.check(!h.props.DM_SENDER_BROKEN && !h.cache.has('dmSenderAlert'), '★許可し直したら「切れた」を消し、次に切れたらすぐ知らせられるようにする');
 const codeCall = google.calls.filter((c) => c.payload && c.payload.grant_type === 'authorization_code').pop();
-h.check(codeCall.payload.redirect_uri === EXEC, '鍵の受け取りにも同じ戻り先（/exec）を渡す');
+h.check(codeCall.payload.redirect_uri === EXEC, '★鍵の受け取りには、リンクを作ったときの戻り先を渡す（途中で APP_URL が替わっても合う・PR #90 のレビュー）');
+publicUrl = EXEC;
 h.check(G.chatApiToken_() === 'a1', '受け取った鍵をすぐ使える');
 // doGet が、画面を選ぶ前に許可の戻りを受ける
 {

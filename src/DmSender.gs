@@ -168,14 +168,20 @@ function alertDmSenderBroken_() {
   }
 }
 
-/** 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える）。戻り先は /exec */
-function dmSenderAuthUrl_() {
+/**
+ * 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える）。戻り先は /exec。
+ * 合言葉（state）には、リンクを作った職員（staff_id）と戻り先の URL を覚えておく（PR #90 のレビュー）：
+ * 戻ってきた人が別の職員なら保存しない・鍵の受け取りには作ったときの戻り先をそのまま渡す（途中で APP_URL が変わっても合う）
+ * @param {Object} by  リンクを作る職員（requireStaff_ の戻り値）
+ */
+function dmSenderAuthUrl_(by) {
   const clientId = dmProp_(DM_PROP.CLIENT_ID);
   const redirect = dmSenderRedirectUri_();
-  if (!clientId || !dmProp_(DM_PROP.CLIENT_SECRET) || !redirect) return '';
-  // 合言葉（state）。戻ってきたときに、このリンクから始めた許可かを確かめる（1回だけ・30分）
+  const staffId = String((by && by.staff_id) || '').trim();
+  if (!clientId || !dmProp_(DM_PROP.CLIENT_SECRET) || !redirect || !staffId) return '';
   const nonce = Utilities.getUuid();
-  CacheService.getScriptCache().put('dmAuthNonce:' + nonce, '1', DM_AUTH_TIMEOUT_SEC_);
+  CacheService.getScriptCache().put('dmAuthNonce:' + nonce,
+    JSON.stringify({ by: staffId, redirect: redirect }), DM_AUTH_TIMEOUT_SEC_);
   const q = {
     client_id: clientId,
     redirect_uri: redirect,
@@ -192,7 +198,7 @@ function dmSenderAuthUrl_() {
 
 /** 送り主の状態（名簿の「DM の送り主」の欄）。職員だけ */
 function getDmSenderStatus() {
-  requireStaff_();
+  const me = requireStaff_();
   const ready = !!(dmProp_(DM_PROP.CLIENT_ID) && dmProp_(DM_PROP.CLIENT_SECRET) && dmSenderRedirectUri_());
   const hasKey = !!dmProp_(DM_PROP.REFRESH_TOKEN);
   const broken = hasKey ? dmBrokenInfo_() : null;
@@ -203,7 +209,7 @@ function getDmSenderStatus() {
     brokenAt: broken ? String(broken.at || '') : '',
     brokenReason: broken ? String(broken.reason || '') : '',
     ready: ready,
-    authUrl: ready ? dmSenderAuthUrl_() : '',
+    authUrl: ready ? dmSenderAuthUrl_(me) : '',
     redirectUri: dmSenderRedirectUri_(),
   };
 }
@@ -277,10 +283,19 @@ function handleDmAuthReturn_(params, user) {
   const cache = CacheService.getScriptCache();
   const nonce = String(p.state).slice(DM_AUTH_STATE_PREFIX_.length);
   const nonceKey = 'dmAuthNonce:' + nonce;
-  if (!nonce || !cache.get(nonceKey)) {
+  // 確かめて消すのを1つのロックの中で行う（同じ戻りが2つ同時に来ても、通すのは1つだけ・PR #90 のレビュー）
+  const issued = !nonce ? null : withLock_(function () {
+    const raw = cache.get(nonceKey);
+    if (!raw) return null;
+    cache.remove(nonceKey);
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  });
+  if (!issued || !issued.redirect) {
     return page('許可できませんでした', 'リンクの期限（30分）が切れたか、もう使われています。名簿の画面からもう一度始めてください。', false);
   }
-  cache.remove(nonceKey);
+  if (String(issued.by) !== String(user.staff_id).trim()) {
+    return page('許可できませんでした', '許可のリンクを開いた職員と、戻ってきたときのアカウントが違います。同じアカウントで、名簿の画面からもう一度始めてください。', false);
+  }
   if (p.error || !p.code) {
     return page('許可できませんでした', '許可が取り消されました（' + dmEscape_(String(p.error || 'コードがありません')) + '）。', false);
   }
@@ -291,7 +306,7 @@ function handleDmAuthReturn_(params, user) {
       code: String(p.code),
       client_id: dmProp_(DM_PROP.CLIENT_ID),
       client_secret: dmProp_(DM_PROP.CLIENT_SECRET),
-      redirect_uri: dmSenderRedirectUri_(),
+      redirect_uri: issued.redirect,   // リンクを作ったときと同じ戻り先（Google が一致を求める）
       grant_type: 'authorization_code',
     },
     muteHttpExceptions: true,
