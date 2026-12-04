@@ -211,6 +211,17 @@ h.check(h.cache.has('dmSenderAlert'), '届いたら6時間止める');
 throwsMsg(() => G.chatApiToken_());
 h.check(google.staffTries === 2, '届いたあとは続けて送らない');
 
+// 画面とトリガーが同時に来たとき：だれかが送っている最中なら送らない（PR #89 の再レビュー）
+resetProps();
+P('DM_OAUTH_CLIENT_ID', 'cid'); P('DM_OAUTH_CLIENT_SECRET', 'secret'); P('DM_REFRESH_TOKEN', 'refresh-1');
+P('DM_SENDER_BROKEN', '{"at":"2026-12-04 10:00","reason":"invalid_grant"}');
+h.cache.set('dmSenderAlert', { value: 'sending', ttl: 120 });   // ほかの実行が送っている最中
+throwsMsg(() => G.chatApiToken_());
+h.check(google.staffTries === 0, '★ほかの実行が送っている最中なら、重ねて送らない（並んだ数だけ届かない）');
+h.cache.delete('dmSenderAlert');
+throwsMsg(() => G.chatApiToken_());
+h.check(google.staffTries === 1 && (h.cache.get('dmSenderAlert') || {}).value === '1', '送る前に印を置き、届いたら6時間の止めに替える');
+
 h.section('5) 名簿の「DM の送り主」（職員だけ）');
 resetProps();
 h.deployerEmail = 'dev@mail.ryukoku.ac.jp';
@@ -291,6 +302,17 @@ h.check(st.revoke === 'ok', '鍵がもう使えなかった（invalid_token）�
 google.revokeReply = { code: 200, json: {} };
 st = G.forgetDmSender();
 h.check(st.revoke === 'none', '鍵が無かったら none');
+// 取り消しを待っているあいだに、別のタブで許可し直された（PR #89 の再レビュー）
+P('DM_REFRESH_TOKEN', 'r-old'); P('DM_SENDER_EMAIL', 'old@example.ac.jp');
+const fetch0 = h.context.UrlFetchApp.fetch;
+h.context.UrlFetchApp.fetch = function (url, o) {
+  if (/revoke/.test(url)) { P('DM_REFRESH_TOKEN', 'r-again'); P('DM_SENDER_EMAIL', 'shien@example.ac.jp'); }
+  return fetch0(url, o);
+};
+st = G.forgetDmSender();
+h.context.UrlFetchApp.fetch = fetch0;
+h.check(st.superseded === true && h.props.DM_REFRESH_TOKEN === 'r-again' && h.props.DM_SENDER_EMAIL === 'shien@example.ac.jp' && st.mode === 'key',
+  '★外している途中で許可し直されたら、新しい鍵と送り主は消さない');
 
 h.section('8) 名簿の欄の出し分け');
 {
@@ -319,6 +341,10 @@ h.section('8) 名簿の欄の出し分け');
   p.ctx.forgetSender(p.el('fbtn2'));
   p.reply(p.calls.length - 1, { mode: 'deployer', deployer: 'dev@x', ready: true, authUrl: 'x', revoke: 'ok' });
   h.check(asked.length === 1, '取り消せたときは案内を出さない');
+  p.ctx.forgetSender(p.el('fbtn3'));
+  p.reply(p.calls.length - 1, { mode: 'key', sender: 'shien@example.ac.jp', ready: true, authUrl: 'x', revoke: 'ok', superseded: true });
+  h.check(asked.length === 2 && /外していません/.test(asked[1].title) && /shien@example\.ac\.jp/.test(asked[1].message),
+    '★外している途中で許可し直されていたら、外していないと知らせる');
 }
 
 h.section('9) id_token からメールを取り出す');

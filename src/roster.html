@@ -648,6 +648,12 @@
           .withSuccessHandler(function (st) {
             SENDER = st;
             renderSender();
+            // 外しているあいだに、別のタブで許可し直されていた（新しい許可は残す・PR #89 のレビュー）
+            if (st && st.superseded) {
+              showNotice({ title: '許可は外していません', message: '外している途中で、別の画面から許可し直されていました。新しい許可をそのまま使います。' +
+                '\n送り主：' + (st.sender || '不明') });
+              return;
+            }
             // このシステムでは使わなくなったが、Google 側で鍵を無効にできなかった（PR #89 のレビュー）
             if (st && st.revoke === 'failed') {
               showNotice({ title: '許可を外しました（Google 側の取り消しはできませんでした）', kind: 'err',

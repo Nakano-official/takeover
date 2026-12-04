@@ -135,12 +135,19 @@ function chatApiToken_(retried) {
 
 /**
  * 鍵が切れたことを職員スペースへ知らせる（6時間に1回まで）。知らせられなくても例外にしない。
- * 6時間止めるのは**届いたときだけ**。届かなかったら次の機会（次の DM・10分ごとのトリガー）にまた送る（PR #89 のレビュー）
+ * 6時間止めるのは**届いたときだけ**。届かなかったら次の機会（次の DM・10分ごとのトリガー）にまた送る（PR #89 のレビュー）。
+ * 画面とトリガーが同時に来ても1通にするため、送る前にロックの中で「送っている最中」の印を置く（印は2分で消える）
  */
+const DM_ALERT_SENDING_SEC_ = 120;
 function alertDmSenderBroken_() {
   try {
     const cache = CacheService.getScriptCache();
-    if (cache.get(DM_ALERT_CACHE_KEY_)) return;
+    const mine = withLock_(function () {
+      if (cache.get(DM_ALERT_CACHE_KEY_)) return false;   // 送った（6時間以内）か、だれかが送っている最中
+      cache.put(DM_ALERT_CACHE_KEY_, 'sending', DM_ALERT_SENDING_SEC_);
+      return true;
+    });
+    if (!mine) return;
     const info = dmBrokenInfo_() || {};
     const r = postToWebhooks_([{
       key: 'staff', url: getStaffSpaceWebhookOrEmpty_(),
@@ -151,7 +158,10 @@ function alertDmSenderBroken_() {
         '名簿: ' + appLink_('roster'),
     }]);
     if (r.staff && r.staff.sent) cache.put(DM_ALERT_CACHE_KEY_, '1', DM_ALERT_EVERY_SEC_);
-  } catch (e) { /* 知らせは次の機会に */ }
+    else cache.remove(DM_ALERT_CACHE_KEY_);   // 届かなかった：次の機会に送り直せるよう印を外す
+  } catch (e) {
+    try { CacheService.getScriptCache().remove(DM_ALERT_CACHE_KEY_); } catch (e2) { /* 2分で消える */ }
+  }
 }
 
 /** 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える） */
@@ -202,7 +212,8 @@ function getDmSenderStatus() {
  * Google 側でも鍵を無効にする。無効にできなかったときも、このシステムでは使わなくする（外したいという操作を優先）。
  * そのときは revoke: 'failed' を返し、画面で「支援室アカウントの Google アカウントから取り消してください」と案内する（PR #89 のレビュー）。
  * 鍵がもう使えなかった（invalid_token）ときは、取り消すものが無いので成功と同じ扱い。
- * @return {Object} getDmSenderStatus() の中身＋ revoke: 'ok' | 'failed' | 'none'（鍵が無かった）, revokeError
+ * 取り消しを待っているあいだに許可し直されたら、新しい鍵は消さない（superseded: true）。
+ * @return {Object} getDmSenderStatus() の中身＋ revoke: 'ok' | 'failed' | 'none'（鍵が無かった）, revokeError, superseded
  */
 function forgetDmSender() {
   requireStaff_();
@@ -220,16 +231,20 @@ function forgetDmSender() {
       revoke = 'failed'; revokeError = e.message;
     }
   }
-  withLock_(function () {
+  // 取り消しを待っているあいだに別のタブで許可し直されたら、新しい鍵は消さない（PR #89 のレビュー）
+  const superseded = withLock_(function () {
+    if (dmProp_(DM_PROP.REFRESH_TOKEN) !== refresh) return true;
     const p = dmProps_();
     [DM_PROP.REFRESH_TOKEN, DM_PROP.SENDER_EMAIL, DM_PROP.BROKEN].forEach(function (k) { p.deleteProperty(k); });
     const c = CacheService.getScriptCache();
     c.remove(DM_ACCESS_CACHE_KEY_);
     c.remove(DM_ALERT_CACHE_KEY_);
+    return false;
   });
   const st = getDmSenderStatus();
   st.revoke = revoke;
   st.revokeError = revokeError;
+  st.superseded = superseded;
   return st;
 }
 
