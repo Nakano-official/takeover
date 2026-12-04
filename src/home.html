@@ -142,6 +142,8 @@
     .tabs button.today { outline: 2px solid var(--ok); outline-offset: -2px; }
     .tabs button.on.today { background: var(--ok); border-color: var(--ok); }
     .tabs button.on.today .todaymark { background: #fff; color: var(--ok); }
+    /* 緑の上では日付を薄くしない（白の不透明度を下げると小さい文字のコントラストが 4.5:1 を下回る・PR #92 のレビュー） */
+    .pc thead th.today small, .tabs button.on.today small { opacity: 1; }
     /* 学期境界の但し書き（terms は曜日ごとのズレを表現できないため・D23） */
     .termnote { font-size: .8rem; color: var(--text-muted); line-height: 1.6; margin: 0 0 10px; }
 
