@@ -143,13 +143,15 @@ const DM_ACCEPT_NOTE =
   '承認しないと、次からの代行の依頼などに気づけないことがあります。';
 
 /**
- * Chat API をまとめて呼ぶ（UrlFetchApp.fetchAll）。スクリプトを動かすアカウントの権限で呼ぶ。
+ * Chat API をまとめて呼ぶ（UrlFetchApp.fetchAll）。鍵は chatApiToken_（DmSender.gs・issue #75）。
  * @param {Array<{method:string, path:string, body:Object}>} reqs  path は 'spaces:setup' などの v1/ より後ろ
  * @return {Array<{code:number, json:Object, text:string}>}
  */
 function chatApiFetchAll_(reqs) {
   if (!reqs.length) return [];
-  const token = ScriptApp.getOAuthToken();
+  // 支援室アカウントの鍵があればそれで（だれがデプロイしても支援室から届く・issue #75）。無ければデプロイした人の鍵。
+  // 鍵が切れていたら例外（呼び出し側の try で、まだ送れていない人を全員失敗にする）
+  const token = chatApiToken_();
   const responses = UrlFetchApp.fetchAll(reqs.map(function (r) {
     const o = {
       url: CHAT_API_BASE_ + r.path,

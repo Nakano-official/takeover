@@ -105,6 +105,11 @@ function precompute(pages, params, opts) {
     try { return G.getMyProfile(); } finally { c.confirmed_at = was; h.cache.clear(); }
   });
   tryPut('getStaffRoster', function () { return G.getStaffRoster(); });
+  // 名簿の「DM の送り主」（issue #75）。鍵は Google とのやり取りなので、許可済みの形を架空のアカウントで出す
+  tryPut('getDmSenderStatus', function () {
+    return { mode: 'key', sender: 'shienshitsu@example.invalid', deployer: 'developer@example.invalid', brokenAt: '', brokenReason: '',
+      ready: true, authUrl: '#', redirectUri: 'https://script.google.com/macros/d/SCRIPT_ID/usercallback' };
+  });
   tryPut('getRegistrations', function () { return G.getRegistrations(); });
   tryPut('getRegisteredAccounts', function () { return G.getRegisteredAccounts(); });
   // DM を承認したか（D65）。デモには Chat が無いので架空の答えを入れる（先に入れておかないと「保存されません」と出る）。
