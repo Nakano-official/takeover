@@ -147,7 +147,7 @@
 | データ保存 | SpreadsheetApp（GAS組み込み） | 大学Google管理下・職員が直接確認可能 |
 | 認証 | GAS組み込み（大学Googleアカウント自動） | OAuth設定不要 |
 | カレンダー連携 | CalendarApp（GAS組み込み） | 既存カレンダーをそのまま活用 |
-| 通知 | 学生へは支援室アカウントから **Google Chat API の DM**（D65・`Notify.gs` の `sendDms_`）。職員スペースへは Incoming Webhook | Gmail より確実に届く。学生が自分で Webhook を作らなくてよい。DM の状態はシートに持たず、その都度 Chat API に聞く |
+| 通知 | 学生へは支援室アカウントから **Google Chat API の DM**（D65・`Notify.gs` の `sendDms_`。鍵は名簿で許可した支援室アカウントのもの・D69・`DmSender.gs`）。職員スペースへは Incoming Webhook | Gmail より確実に届く。学生が自分で Webhook を作らなくてよい。DM の状態はシートに持たず、その都度 Chat API に聞く |
 | ホスティング | GAS Web App（Googleサーバー） | サーバー管理・Docker・Nginx不要 |
 
 **制約**: 外部データベース（Firebase・Supabase等）は使用不可。
@@ -258,6 +258,8 @@ GASエディタの「スクリプトのプロパティ」から設定し、コ�
 | CHAT_WEBHOOK_URL | 職員向け Chat スペースの Incoming Webhook URL（スタッフ個別の Webhook は連絡先DBで管理） |
 | DEVICE_TOKEN | 物理アラート端末（M5Stack）用の認証トークン（D6）。端末スケッチと完全一致させる |
 | STUDENT_ACCESS | 学生への公開（D56）。`closed` のときだけ「準備中」で、学生はマイページしか使えない。**無い＝公開中**。職員が承認画面のスイッチで切り替えるので、手で入れなくてよい |
+| DM_OAUTH_CLIENT_ID / DM_OAUTH_CLIENT_SECRET | 学生への DM を支援室アカウントの鍵で送るための OAuth クライアント（D69・issue #75）。Cloud で作って手で入れる（`docs/guides/dm-sender.md`）。**GitHub・Chat に貼らない** |
+| DM_REFRESH_TOKEN / DM_SENDER_EMAIL / DM_SENDER_BROKEN | 支援室アカウントの鍵・許可したアカウント・切れたときの記録。名簿の画面の「DM の送り主」で許可すると自動で入る。**手で入れない**。`DM_REFRESH_TOKEN` が無いあいだは、DM はデプロイした人から届く |
 | APP_URL | 公開用の `/exec` の URL。**Chat に入れるリンクはこれを使う**（`getPublicAppUrl_`。メッセージには `appLink_(画面)` で**必ず**リンクを付ける・issue #70・`tools/sim-chat-links.js` が確かめる）。`/exec` で画面が開かれると自動で入るので、手で入れなくてよい。`getUrl()` は `/dev` から操作すると `/dev` を返し、それを Chat に入れると学生が開けず、スクリプトの持ち主へ共有のリクエストが届いていた。画面の中のリンク（ナビ）は今まで通り `getAppUrl_` |
 
 **.clasp.json はGitにコミットしない（スクリプトIDが含まれるため）。**

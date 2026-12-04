@@ -1,0 +1,267 @@
+/**
+ * 学生への DM の送り主（issue #75）
+ *
+ * Web アプリは「デプロイした人として実行」なので、何もしなければ DM は**最後にデプロイを更新した人**から、
+ * トリガーからの DM は**トリガーを入れた人**から届く。だれがデプロイしても支援室アカウントから届くよう、
+ * 支援室アカウントの鍵（OAuth のリフレッシュトークン）をスクリプトのプロパティに持ち、DM はその鍵で送る。
+ *
+ *  - 鍵が**まだ無い**あいだ（許可を一度も押していない）は、今まで通りデプロイした人の鍵で送る（ScriptApp.getOAuthToken）
+ *  - 鍵が**切れた**ら DM は送らない（デプロイした人の個人のアカウントから届かないように）。職員スペースへ
+ *    「許可し直してください」と名簿へのリンク付きで知らせる（6時間に1回まで）。送れなかった学生は、今まで通り
+ *    職員スペースへの知らせに氏名と電話番号が出る
+ *  - 鍵から1時間ほど使える鍵（アクセストークン）を作り、スクリプトのキャッシュで使い回す（Google への問い合わせは1時間に1回ほど）
+ *  - Google のライブラリ（OAuth2 for Apps Script）は使わない。許可・鍵の受け取り・作り直しの3つだけなので自分で書く
+ *    （マニフェストに依存を足さない・外部のコードの版を追わなくてよい）
+ *
+ * 最初に1回だけ要るもの（手順は docs/guides/dm-sender.md）：
+ *  - Cloud のプロジェクト（GAS にひも付けたもの・Chat API を有効にしたもの）で OAuth クライアント ID（ウェブアプリケーション）を作る。
+ *    承認済みのリダイレクト URI は dmSenderRedirectUri_()（名簿の画面にも出す）
+ *  - クライアント ID とシークレットをスクリプトのプロパティ DM_OAUTH_CLIENT_ID / DM_OAUTH_CLIENT_SECRET に入れる
+ *  - 名簿の画面で、支援室アカウントで「許可する」を押す
+ *
+ * 公開関数（google.script.run から呼ぶ・職員だけ）:
+ *  - getDmSenderStatus() … 名簿の「DM の送り主」の欄
+ *  - forgetDmSender()    … 鍵を消して、デプロイした人から送る形に戻す
+ * 許可の戻り先（Google の同意画面から戻ってくる）:
+ *  - dmSenderCallback(request)
+ */
+
+const DM_PROP = {
+  CLIENT_ID: 'DM_OAUTH_CLIENT_ID',
+  CLIENT_SECRET: 'DM_OAUTH_CLIENT_SECRET',
+  REFRESH_TOKEN: 'DM_REFRESH_TOKEN',     // 支援室アカウントの鍵（長く使える）
+  SENDER_EMAIL: 'DM_SENDER_EMAIL',       // 許可したアカウント（名簿に出す）
+  BROKEN: 'DM_SENDER_BROKEN',            // 鍵が切れたとき：JSON {at, reason}
+};
+const DM_TOKEN_URL_ = 'https://oauth2.googleapis.com/token';
+const DM_AUTH_URL_ = 'https://accounts.google.com/o/oauth2/v2/auth';
+const DM_REVOKE_URL_ = 'https://oauth2.googleapis.com/revoke';
+const DM_ACCESS_CACHE_KEY_ = 'dmAccessToken';
+const DM_ALERT_CACHE_KEY_ = 'dmSenderAlert';
+const DM_ALERT_EVERY_SEC_ = 21600;         // 鍵が切れた知らせは6時間に1回まで
+const DM_AUTH_TIMEOUT_SEC_ = 1800;         // 許可のリンクは30分有効
+// 鍵で使う権限。sendDms_（探す・作る・送る）と dmStatesOf_（参加者の状態）で使うもの＋許可したアカウントを知るための email
+const DM_SCOPES_ = [
+  'https://www.googleapis.com/auth/chat.spaces.create',
+  'https://www.googleapis.com/auth/chat.spaces.readonly',
+  'https://www.googleapis.com/auth/chat.messages.create',
+  'https://www.googleapis.com/auth/chat.memberships.readonly',
+];
+const DM_KEY_BROKEN_MSG_ = '支援室アカウントの許可が切れているため送っていません（名簿で許可し直す）';
+
+function dmEscape_(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function dmProps_() { return PropertiesService.getScriptProperties(); }
+function dmProp_(k) { return String(dmProps_().getProperty(k) || '').trim(); }
+
+function dmSenderRedirectUri_() {
+  return 'https://script.google.com/macros/d/' + ScriptApp.getScriptId() + '/usercallback';
+}
+
+function dmBrokenInfo_() {
+  const raw = dmProp_(DM_PROP.BROKEN);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return { at: '', reason: raw }; }
+}
+
+/**
+ * Chat API を呼ぶ鍵（chatApiFetchAll_ が使う）。
+ * 支援室アカウントの鍵が無ければ、デプロイした人（トリガーなら入れた人）の鍵。切れていたら例外（DM を送らない）。
+ */
+function chatApiToken_() {
+  const refresh = dmProp_(DM_PROP.REFRESH_TOKEN);
+  if (!refresh) return ScriptApp.getOAuthToken();
+  if (dmBrokenInfo_()) {
+    alertDmSenderBroken_();
+    throw new Error(DM_KEY_BROKEN_MSG_);
+  }
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(DM_ACCESS_CACHE_KEY_);
+  if (cached) return cached;
+
+  const res = UrlFetchApp.fetch(DM_TOKEN_URL_, {
+    method: 'post',
+    payload: {
+      client_id: dmProp_(DM_PROP.CLIENT_ID),
+      client_secret: dmProp_(DM_PROP.CLIENT_SECRET),
+      refresh_token: refresh,
+      grant_type: 'refresh_token',
+    },
+    muteHttpExceptions: true,
+  });
+  const code = res.getResponseCode();
+  var json = {};
+  try { json = JSON.parse(res.getContentText() || '{}'); } catch (e) { json = {}; }
+  if (code >= 200 && code < 300 && json.access_token) {
+    // 期限の5分前まで使い回す（キャッシュの上限は6時間）
+    const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
+    cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
+    if (json.refresh_token) dmProps_().setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
+    return json.access_token;
+  }
+  // 鍵そのものが使えない（取り消された・6か月使っていない・クライアントが消された など）→ 切れた扱いにして知らせる
+  const err = String(json.error || '');
+  if (err === 'invalid_grant' || err === 'invalid_client' || err === 'unauthorized_client') {
+    dmProps_().setProperty(DM_PROP.BROKEN, JSON.stringify({
+      at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss').slice(0, 16),
+      reason: err + (json.error_description ? '：' + json.error_description : ''),
+    }));
+    alertDmSenderBroken_();
+    throw new Error(DM_KEY_BROKEN_MSG_);
+  }
+  // 一時的な失敗（Google 側の不調など）。切れた扱いにはしない
+  throw new Error('支援室アカウントの鍵を作れませんでした（HTTP ' + code + (err ? '・' + err : '') + '）');
+}
+
+/** 鍵が切れたことを職員スペースへ知らせる（6時間に1回まで）。知らせられなくても例外にしない */
+function alertDmSenderBroken_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get(DM_ALERT_CACHE_KEY_)) return;
+    cache.put(DM_ALERT_CACHE_KEY_, '1', DM_ALERT_EVERY_SEC_);
+    const info = dmBrokenInfo_() || {};
+    postToWebhooks_([{
+      key: 'staff', url: getStaffSpaceWebhookOrEmpty_(),
+      text: '⚠️ *学生への DM を送れていません*\n' +
+        '支援室アカウントの許可が切れています' + (info.reason ? '（' + info.reason + '）' : '') + '。' +
+        '許可し直すまで、代行の依頼などの DM は学生に届きません（届かなかった人は、欠員の知らせに氏名と電話番号が出ます）。\n' +
+        '名簿の画面の「DM の送り主」で、支援室アカウントで「許可し直す」を押してください。\n' +
+        '名簿: ' + appLink_('roster'),
+    }]);
+  } catch (e) { /* 知らせは次の機会に */ }
+}
+
+/** 支援室アカウントで許可するためのリンク（30分有効・1回だけ使える） */
+function dmSenderAuthUrl_() {
+  const clientId = dmProp_(DM_PROP.CLIENT_ID);
+  if (!clientId || !dmProp_(DM_PROP.CLIENT_SECRET)) return '';
+  const nonce = Utilities.getUuid();
+  CacheService.getScriptCache().put('dmAuthNonce:' + nonce, '1', DM_AUTH_TIMEOUT_SEC_);
+  const state = ScriptApp.newStateToken()
+    .withMethod('dmSenderCallback')
+    .withArgument('nonce', nonce)
+    .withTimeout(DM_AUTH_TIMEOUT_SEC_)
+    .createToken();
+  const q = {
+    client_id: clientId,
+    redirect_uri: dmSenderRedirectUri_(),
+    response_type: 'code',
+    scope: DM_SCOPES_.concat(['openid', 'email']).join(' '),
+    access_type: 'offline',            // 長く使える鍵（リフレッシュトークン）をもらう
+    prompt: 'consent select_account',  // 毎回アカウントを選ばせ、鍵を必ず出させる
+    state: state,
+  };
+  return DM_AUTH_URL_ + '?' + Object.keys(q).map(function (k) {
+    return k + '=' + encodeURIComponent(q[k]);
+  }).join('&');
+}
+
+/** 送り主の状態（名簿の「DM の送り主」の欄）。職員だけ */
+function getDmSenderStatus() {
+  requireStaff_();
+  const ready = !!(dmProp_(DM_PROP.CLIENT_ID) && dmProp_(DM_PROP.CLIENT_SECRET));
+  const hasKey = !!dmProp_(DM_PROP.REFRESH_TOKEN);
+  const broken = hasKey ? dmBrokenInfo_() : null;
+  return {
+    mode: !hasKey ? 'deployer' : (broken ? 'broken' : 'key'),
+    sender: hasKey ? dmProp_(DM_PROP.SENDER_EMAIL) : '',
+    deployer: String(Session.getEffectiveUser().getEmail() || ''),
+    brokenAt: broken ? String(broken.at || '') : '',
+    brokenReason: broken ? String(broken.reason || '') : '',
+    ready: ready,
+    authUrl: ready ? dmSenderAuthUrl_() : '',
+    redirectUri: dmSenderRedirectUri_(),
+  };
+}
+
+/** 鍵を消して、デプロイした人から送る形に戻す。職員だけ */
+function forgetDmSender() {
+  requireStaff_();
+  const refresh = dmProp_(DM_PROP.REFRESH_TOKEN);
+  if (refresh) {
+    // Google 側でも鍵を無効にする（失敗しても消す）
+    try { UrlFetchApp.fetch(DM_REVOKE_URL_, { method: 'post', payload: { token: refresh }, muteHttpExceptions: true }); } catch (e) { /* 消すほうを優先 */ }
+  }
+  const p = dmProps_();
+  [DM_PROP.REFRESH_TOKEN, DM_PROP.SENDER_EMAIL, DM_PROP.BROKEN].forEach(function (k) { p.deleteProperty(k); });
+  const c = CacheService.getScriptCache();
+  c.remove(DM_ACCESS_CACHE_KEY_);
+  c.remove(DM_ALERT_CACHE_KEY_);
+  return getDmSenderStatus();
+}
+
+/**
+ * Google の同意画面から戻ってくる先（ScriptApp.newStateToken の withMethod）。
+ * 許可したアカウントで実行されるので、利用者＝実行者になる（requireEditorRun_ と同じ確かめ方）。
+ * 画面（google.script.run）から直接呼ばれても、利用者≠実行者なので止まる。さらに、リンクを作ったときの合言葉（nonce）を確かめる。
+ */
+function dmSenderCallback(request) {
+  const active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  const effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  const p = (request && request.parameter) || {};
+  const page = function (title, body, ok) {
+    return HtmlService.createHtmlOutput(
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<div style="font-family:sans-serif;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.7">' +
+      '<h2 style="color:' + (ok ? '#1b7a44' : '#b3261e') + '">' + dmEscape_(title) + '</h2>' +
+      '<p>' + body + '</p><p>このタブを閉じて、名簿の画面で「状態を確かめ直す」を押してください。</p></div>'
+    ).setTitle(title);
+  };
+  if (!active || active !== effective) return page('許可できませんでした', 'この画面は、許可のリンクから開いてください。', false);
+  const cache = CacheService.getScriptCache();
+  const nonceKey = 'dmAuthNonce:' + String(p.nonce || '');
+  if (!p.nonce || !cache.get(nonceKey)) {
+    return page('許可できませんでした', 'リンクの期限（30分）が切れたか、もう使われています。名簿の画面からもう一度開いてください。', false);
+  }
+  cache.remove(nonceKey);
+  if (p.error || !p.code) {
+    return page('許可できませんでした', '許可が取り消されました（' + dmEscape_(String(p.error || 'コードがありません')) + '）。', false);
+  }
+
+  const res = UrlFetchApp.fetch(DM_TOKEN_URL_, {
+    method: 'post',
+    payload: {
+      code: String(p.code),
+      client_id: dmProp_(DM_PROP.CLIENT_ID),
+      client_secret: dmProp_(DM_PROP.CLIENT_SECRET),
+      redirect_uri: dmSenderRedirectUri_(),
+      grant_type: 'authorization_code',
+    },
+    muteHttpExceptions: true,
+  });
+  var json = {};
+  try { json = JSON.parse(res.getContentText() || '{}'); } catch (e) { json = {}; }
+  if (res.getResponseCode() !== 200 || !json.refresh_token) {
+    return page('許可できませんでした', 'Google から鍵を受け取れませんでした（' +
+      dmEscape_(String(json.error_description || json.error || ('HTTP ' + res.getResponseCode()))) + '）。', false);
+  }
+  // 権限のチェックを外して許可された（Google の画面では1つずつ外せる）ときは保存しない
+  const granted = String(json.scope || '').split(/\s+/);
+  const missing = DM_SCOPES_.filter(function (s) { return granted.indexOf(s) === -1; });
+  if (missing.length) {
+    return page('許可できませんでした', 'Chat の権限のチェックが外れていました。もう一度開き、すべてにチェックを入れて許可してください。', false);
+  }
+  const email = dmEmailOfIdToken_(json.id_token);
+  const props = dmProps_();
+  props.setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
+  props.setProperty(DM_PROP.SENDER_EMAIL, email);
+  props.deleteProperty(DM_PROP.BROKEN);
+  const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
+  cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
+  cache.remove(DM_ALERT_CACHE_KEY_);
+  return page('許可できました',
+    'これから学生への DM は <b>' + dmEscape_(email || '（アカウントが分かりません）') + '</b> から届きます。' +
+    '支援室アカウントでないときは、名簿の画面で「許可を外す」を押し、支援室アカウントで許可し直してください。', true);
+}
+
+/** id_token（JWT）の中身からメールアドレスを取り出す。Google から直接受け取ったものなので署名は確かめない */
+function dmEmailOfIdToken_(idToken) {
+  try {
+    const part = String(idToken || '').split('.')[1] || '';
+    const json = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part + '==='.slice((part.length + 3) % 4))).getDataAsString());
+    return String(json.email || '');
+  } catch (e) {
+    return '';
+  }
+}

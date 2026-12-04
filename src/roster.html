@@ -98,6 +98,11 @@
     .sform .name2 { display: flex; gap: 8px; }
     .sform .name2 input { flex: 1 1 0; min-width: 0; }
     .smsg:empty { display: none; }
+    /* DM の送り主（issue #75） */
+    .sender p { margin: 4px 0; font-size: .9rem; }
+    .sender .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .sender .acts a.btn { text-decoration: none; }
+    .sender code { font-size: .8rem; word-break: break-all; background: var(--surface-alt); padding: 1px 4px; border-radius: 4px; }
     .smsg { margin: 8px 0 0; }
   </style>
 </head>
@@ -117,6 +122,12 @@
           <button type="button" class="btn sm" id="dmCheck" onclick="checkDm(this)">DM の承認を確かめる</button>
           学生が支援室からの DM を承認したかを Chat に聞きます（数秒かかります）。未承認の人には声をかけてください。
         </p>
+      </div>
+
+      <!-- DM の送り主（issue #75）。だれがデプロイしても支援室アカウントから届くよう、支援室アカウントで許可する -->
+      <div class="card sender" id="senderCard">
+        <h2>DM の送り主</h2>
+        <div id="sender" class="hint">確かめています…</div>
       </div>
 
       <div class="card ctl">
@@ -579,7 +590,69 @@
       });
     }
 
+    // ── DM の送り主（issue #75）──
+    var SENDER = null;
+    function loadSender() {
+      document.getElementById('sender').innerHTML = '確かめています…';
+      google.script.run
+        .withSuccessHandler(function (st) { SENDER = st; renderSender(); })
+        .withFailureHandler(function (err) {
+          document.getElementById('sender').innerHTML = '<div class="notice err">確かめられませんでした：' + escapeHtml(err.message) + '</div>';
+        })
+        .getDmSenderStatus();
+    }
+    function renderSender() {
+      var st = SENDER || {};
+      var html = '';
+      var authBtn = function (label, primary) {
+        return '<a class="btn sm' + (primary ? ' primary' : '') + '" href="' + escapeAttr(st.authUrl) + '" target="_blank" rel="noopener">' +
+          escapeHtml(label) + '</a>';
+      };
+      var again = '<button type="button" class="btn sm" onclick="loadSender()">状態を確かめ直す</button>';
+      var forget = '<button type="button" class="btn sm danger" onclick="forgetSender(this)">許可を外す</button>';
+      var howto = '<p class="hint">許可のボタンを押すと、別のタブで Google の画面が開きます。<b>支援室アカウント</b>を選んで、すべての権限にチェックを入れて許可してください。' +
+        '終わったらこの画面に戻り、「状態を確かめ直す」を押します。</p>';
+      if (st.mode === 'key') {
+        html = '<p>学生への DM は <b>' + escapeHtml(st.sender || '（アカウントが分かりません）') + '</b> から届きます。' +
+          'だれがデプロイを更新しても変わりません。</p>' +
+          (/@mail\.ryukoku\.ac\.jp$/i.test(st.sender || '') ? '<div class="notice warn">学生のアカウントのようです。支援室アカウントで許可し直してください。</div>' : '') +
+          '<div class="acts">' + (st.authUrl ? authBtn('許可し直す', false) : '') + again + forget + '</div>';
+      } else if (st.mode === 'broken') {
+        html = '<div class="notice err"><b>支援室アカウントの許可が切れています。学生への DM は送っていません。</b><br>' +
+          escapeHtml(st.brokenAt) + (st.brokenReason ? '（' + escapeHtml(st.brokenReason) + '）' : '') + '<br>' +
+          '許可し直すまで、代行の依頼などは学生に届きません（届かなかった人は、欠員の知らせに氏名と電話番号が出ます）。</div>' +
+          '<div class="acts">' + (st.authUrl ? authBtn('支援室アカウントで許可し直す', true) : '') + again + forget + '</div>' + howto;
+      } else {
+        html = '<p>いまは、デプロイを更新した人（<b>' + escapeHtml(st.deployer || '不明') + '</b>）から DM が届きます。' +
+          '支援室アカウントで許可すると、だれがデプロイしても支援室アカウントから届きます。</p>';
+        if (st.ready) {
+          html += '<div class="acts">' + authBtn('支援室アカウントで許可する', true) + again + '</div>' + howto;
+        } else {
+          html += '<p class="hint">許可するには、先に Cloud の設定（OAuth クライアント ID）が要ります。手順は開発の手順書（docs/guides/dm-sender.md）にあります。' +
+            '承認済みのリダイレクト URI：<code>' + escapeHtml(st.redirectUri || '') + '</code></p>' +
+            '<div class="acts">' + again + '</div>';
+        }
+      }
+      document.getElementById('sender').innerHTML = html;
+    }
+    function forgetSender(btn) {
+      askConfirm({
+        title: 'DM の送り主の許可を外しますか？',
+        message: '支援室アカウントの鍵を消します。これからの DM は、デプロイを更新した人（' + ((SENDER && SENDER.deployer) || '不明') + '）から届きます。\n' +
+          '支援室アカウントから届くようにするには、もう一度許可してください。',
+        ok: '許可を外す', danger: true,
+      }, function (yes) {
+        if (!yes) return;
+        btn.disabled = true;
+        google.script.run
+          .withSuccessHandler(function (st) { SENDER = st; renderSender(); })
+          .withFailureHandler(function (err) { btn.disabled = false; showNotice({ title: 'エラー', message: err.message, kind: 'err' }); })
+          .forgetDmSender();
+      });
+    }
+
     load();
+    loadSender();
   </script>
 </body>
 </html>
