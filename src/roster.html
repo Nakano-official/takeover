@@ -610,7 +610,7 @@
       };
       var again = '<button type="button" class="btn sm" onclick="loadSender()">状態を確かめ直す</button>';
       var forget = '<button type="button" class="btn sm danger" onclick="forgetSender(this)">許可を外す</button>';
-      var howto = '<p class="hint">許可のボタンを押すと、別のタブで Google の画面が開きます。<b>支援室アカウント</b>を選んで、すべての権限にチェックを入れて許可してください。' +
+      var howto = '<p class="hint"><b>この画面を支援室アカウントで開いているときだけ</b>押してください（ほかの職員のアカウントで始めると、戻ってきたときに止まります）。許可のボタンを押すと、別のタブで Google の画面が開きます。<b>支援室アカウント</b>を選んで、すべての権限にチェックを入れて許可してください。' +
         '終わったらこの画面に戻り、「状態を確かめ直す」を押します。</p>' +
         // 戻り先は公開用の /exec。Cloud のクライアントに登録していないと Google の画面で redirect_uri_mismatch になる
         (st.redirectUri ? '<p class="hint">Google の画面で「redirect_uri_mismatch」と出たら、Cloud の OAuth クライアントの「承認済みのリダイレクト URI」に次の URL を足してください：' +
