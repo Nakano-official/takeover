@@ -68,8 +68,12 @@ function dmBrokenInfo_() {
 /**
  * Chat API を呼ぶ鍵（chatApiFetchAll_ が使う）。
  * 支援室アカウントの鍵が無ければ、デプロイした人（トリガーなら入れた人）の鍵。切れていたら例外（DM を送らない）。
+ *
+ * 鍵の作り直しを待っているあいだに、名簿で許可し直される（鍵が替わる）ことがある。古い鍵の返事（invalid_grant など）で
+ * 新しい鍵を「切れた」にしたり、古い鍵から作った鍵をキャッシュに入れたりしないよう、返事を書き込む前に
+ * ロックの中で「いまの鍵が、作り直しを始めたときの鍵と同じか」を確かめる。替わっていたら新しい鍵でやり直す（PR #89 のレビュー）
  */
-function chatApiToken_() {
+function chatApiToken_(retried) {
   const refresh = dmProp_(DM_PROP.REFRESH_TOKEN);
   if (!refresh) return ScriptApp.getOAuthToken();
   if (dmBrokenInfo_()) {
@@ -93,20 +97,35 @@ function chatApiToken_() {
   const code = res.getResponseCode();
   var json = {};
   try { json = JSON.parse(res.getContentText() || '{}'); } catch (e) { json = {}; }
-  if (code >= 200 && code < 300 && json.access_token) {
-    // 期限の5分前まで使い回す（キャッシュの上限は6時間）
-    const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
-    cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
-    if (json.refresh_token) dmProps_().setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
-    return json.access_token;
-  }
-  // 鍵そのものが使えない（取り消された・6か月使っていない・クライアントが消された など）→ 切れた扱いにして知らせる
   const err = String(json.error || '');
-  if (err === 'invalid_grant' || err === 'invalid_client' || err === 'unauthorized_client') {
-    dmProps_().setProperty(DM_PROP.BROKEN, JSON.stringify({
-      at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss').slice(0, 16),
-      reason: err + (json.error_description ? '：' + json.error_description : ''),
-    }));
+  const ok = code >= 200 && code < 300 && !!json.access_token;
+  // 鍵そのものが使えない（取り消された・6か月使っていない・クライアントが消された など）
+  const dead = !ok && (err === 'invalid_grant' || err === 'invalid_client' || err === 'unauthorized_client');
+
+  const outcome = withLock_(function () {
+    if (dmProp_(DM_PROP.REFRESH_TOKEN) !== refresh) return 'changed';   // 待っているあいだに許可し直された
+    if (ok) {
+      // 期限の5分前まで使い回す（キャッシュの上限は6時間）
+      const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
+      cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
+      if (json.refresh_token) dmProps_().setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
+      return 'ok';
+    }
+    if (dead) {
+      dmProps_().setProperty(DM_PROP.BROKEN, JSON.stringify({
+        at: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss').slice(0, 16),
+        reason: err + (json.error_description ? '：' + json.error_description : ''),
+      }));
+      return 'dead';
+    }
+    return 'temporary';
+  });
+  if (outcome === 'changed') {
+    if (retried) throw new Error('支援室アカウントの鍵が替わったため、作り直せませんでした。もう一度お試しください');
+    return chatApiToken_(true);   // 新しい鍵でやり直す（1回だけ）
+  }
+  if (outcome === 'ok') return json.access_token;
+  if (outcome === 'dead') {
     alertDmSenderBroken_();
     throw new Error(DM_KEY_BROKEN_MSG_);
   }
@@ -114,14 +133,16 @@ function chatApiToken_() {
   throw new Error('支援室アカウントの鍵を作れませんでした（HTTP ' + code + (err ? '・' + err : '') + '）');
 }
 
-/** 鍵が切れたことを職員スペースへ知らせる（6時間に1回まで）。知らせられなくても例外にしない */
+/**
+ * 鍵が切れたことを職員スペースへ知らせる（6時間に1回まで）。知らせられなくても例外にしない。
+ * 6時間止めるのは**届いたときだけ**。届かなかったら次の機会（次の DM・10分ごとのトリガー）にまた送る（PR #89 のレビュー）
+ */
 function alertDmSenderBroken_() {
   try {
     const cache = CacheService.getScriptCache();
     if (cache.get(DM_ALERT_CACHE_KEY_)) return;
-    cache.put(DM_ALERT_CACHE_KEY_, '1', DM_ALERT_EVERY_SEC_);
     const info = dmBrokenInfo_() || {};
-    postToWebhooks_([{
+    const r = postToWebhooks_([{
       key: 'staff', url: getStaffSpaceWebhookOrEmpty_(),
       text: '⚠️ *学生への DM を送れていません*\n' +
         '支援室アカウントの許可が切れています' + (info.reason ? '（' + info.reason + '）' : '') + '。' +
@@ -129,6 +150,7 @@ function alertDmSenderBroken_() {
         '名簿の画面の「DM の送り主」で、支援室アカウントで「許可し直す」を押してください。\n' +
         '名簿: ' + appLink_('roster'),
     }]);
+    if (r.staff && r.staff.sent) cache.put(DM_ALERT_CACHE_KEY_, '1', DM_ALERT_EVERY_SEC_);
   } catch (e) { /* 知らせは次の機会に */ }
 }
 
@@ -175,20 +197,40 @@ function getDmSenderStatus() {
   };
 }
 
-/** 鍵を消して、デプロイした人から送る形に戻す。職員だけ */
+/**
+ * 鍵を消して、デプロイした人から送る形に戻す。職員だけ。
+ * Google 側でも鍵を無効にする。無効にできなかったときも、このシステムでは使わなくする（外したいという操作を優先）。
+ * そのときは revoke: 'failed' を返し、画面で「支援室アカウントの Google アカウントから取り消してください」と案内する（PR #89 のレビュー）。
+ * 鍵がもう使えなかった（invalid_token）ときは、取り消すものが無いので成功と同じ扱い。
+ * @return {Object} getDmSenderStatus() の中身＋ revoke: 'ok' | 'failed' | 'none'（鍵が無かった）, revokeError
+ */
 function forgetDmSender() {
   requireStaff_();
   const refresh = dmProp_(DM_PROP.REFRESH_TOKEN);
+  var revoke = 'none', revokeError = '';
   if (refresh) {
-    // Google 側でも鍵を無効にする（失敗しても消す）
-    try { UrlFetchApp.fetch(DM_REVOKE_URL_, { method: 'post', payload: { token: refresh }, muteHttpExceptions: true }); } catch (e) { /* 消すほうを優先 */ }
+    try {
+      const r = UrlFetchApp.fetch(DM_REVOKE_URL_, { method: 'post', payload: { token: refresh }, muteHttpExceptions: true });
+      const code = r.getResponseCode();
+      var body = {};
+      try { body = JSON.parse(r.getContentText() || '{}'); } catch (e) { body = {}; }
+      if (code === 200 || body.error === 'invalid_token') revoke = 'ok';
+      else { revoke = 'failed'; revokeError = 'HTTP ' + code + (body.error ? '・' + body.error : ''); }
+    } catch (e) {
+      revoke = 'failed'; revokeError = e.message;
+    }
   }
-  const p = dmProps_();
-  [DM_PROP.REFRESH_TOKEN, DM_PROP.SENDER_EMAIL, DM_PROP.BROKEN].forEach(function (k) { p.deleteProperty(k); });
-  const c = CacheService.getScriptCache();
-  c.remove(DM_ACCESS_CACHE_KEY_);
-  c.remove(DM_ALERT_CACHE_KEY_);
-  return getDmSenderStatus();
+  withLock_(function () {
+    const p = dmProps_();
+    [DM_PROP.REFRESH_TOKEN, DM_PROP.SENDER_EMAIL, DM_PROP.BROKEN].forEach(function (k) { p.deleteProperty(k); });
+    const c = CacheService.getScriptCache();
+    c.remove(DM_ACCESS_CACHE_KEY_);
+    c.remove(DM_ALERT_CACHE_KEY_);
+  });
+  const st = getDmSenderStatus();
+  st.revoke = revoke;
+  st.revokeError = revokeError;
+  return st;
 }
 
 /**
@@ -243,13 +285,16 @@ function dmSenderCallback(request) {
     return page('許可できませんでした', 'Chat の権限のチェックが外れていました。もう一度開き、すべてにチェックを入れて許可してください。', false);
   }
   const email = dmEmailOfIdToken_(json.id_token);
-  const props = dmProps_();
-  props.setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
-  props.setProperty(DM_PROP.SENDER_EMAIL, email);
-  props.deleteProperty(DM_PROP.BROKEN);
-  const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
-  cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
-  cache.remove(DM_ALERT_CACHE_KEY_);
+  // 鍵の作り直し（chatApiToken_）と同じロックの中で入れ替える（古い鍵の返事が、新しい鍵の後から書かれないように）
+  withLock_(function () {
+    const props = dmProps_();
+    props.setProperty(DM_PROP.REFRESH_TOKEN, json.refresh_token);
+    props.setProperty(DM_PROP.SENDER_EMAIL, email);
+    props.deleteProperty(DM_PROP.BROKEN);
+    const ttl = Math.max(60, Math.min(21600, Number(json.expires_in || 3600) - 300));
+    cache.put(DM_ACCESS_CACHE_KEY_, json.access_token, ttl);
+    cache.remove(DM_ALERT_CACHE_KEY_);
+  });
   return page('許可できました',
     'これから学生への DM は <b>' + dmEscape_(email || '（アカウントが分かりません）') + '</b> から届きます。' +
     '支援室アカウントでないときは、名簿の画面で「許可を外す」を押し、支援室アカウントで許可し直してください。', true);

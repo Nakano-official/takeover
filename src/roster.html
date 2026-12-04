@@ -645,7 +645,18 @@
         if (!yes) return;
         btn.disabled = true;
         google.script.run
-          .withSuccessHandler(function (st) { SENDER = st; renderSender(); })
+          .withSuccessHandler(function (st) {
+            SENDER = st;
+            renderSender();
+            // このシステムでは使わなくなったが、Google 側で鍵を無効にできなかった（PR #89 のレビュー）
+            if (st && st.revoke === 'failed') {
+              showNotice({ title: '許可を外しました（Google 側の取り消しはできませんでした）', kind: 'err',
+                message: 'このシステムでは、支援室アカウントの鍵を使わなくなりました。\n' +
+                  'ただし、Google 側で鍵を取り消せませんでした（' + (st.revokeError || '理由不明') + '）。\n' +
+                  '支援室アカウントで Google アカウントの「セキュリティ → サードパーティのアプリとサービス」を開き、' +
+                  'このシステムの OAuth クライアントの名前（例：支援室シフト管理 DM）のアクセスを削除してください。' });
+            }
+          })
           .withFailureHandler(function (err) { btn.disabled = false; showNotice({ title: 'エラー', message: err.message, kind: 'err' }); })
           .forgetDmSender();
       });

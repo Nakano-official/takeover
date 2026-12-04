@@ -18,6 +18,10 @@ const h = new Harness();
 const google = {
   calls: [],          // fetch された {url, payload}
   refreshReply: null, // 次の refresh の返事 {code, json}
+  onRefresh: null,    // refresh の返事を返す前に1回だけ呼ぶ（待っているあいだに許可し直される、を作る）
+  webhookDown: false, // 職員スペースの Webhook を失敗させる
+  staffTries: 0,      // 職員スペースへ送ろうとした回数
+  revokeReply: { code: 200, json: {} },
   codeReply: null,    // 次の authorization_code の返事
   chatTokens: [],     // Chat API に使われた鍵
   staffPosts: [],     // 職員スペースへの知らせ
@@ -61,10 +65,14 @@ h.stub({
     fetch: function (url, o) {
       google.calls.push({ url: url, payload: o.payload });
       if (url.indexOf('oauth2.googleapis.com/token') !== -1) {
+        if (o.payload.grant_type === 'refresh_token' && google.onRefresh) { const f = google.onRefresh; google.onRefresh = null; f(); }
         const r = o.payload.grant_type === 'refresh_token' ? google.refreshReply : google.codeReply;
         return reply(r.code, r.json);
       }
-      if (url.indexOf('oauth2.googleapis.com/revoke') !== -1) return reply(200, {});
+      if (url.indexOf('oauth2.googleapis.com/revoke') !== -1) {
+        if (google.revokeReply === 'throw') throw new Error('通信できません（試験）');
+        return reply(google.revokeReply.code, google.revokeReply.json);
+      }
       throw new Error('想定外の送り先: ' + url);
     },
     // Chat API と職員スペースの Webhook
@@ -75,6 +83,8 @@ h.stub({
           if (r.url.indexOf('findDirectMessage') !== -1) return reply(200, { name: 'spaces/DM1' });
           return reply(200, { name: 'spaces/DM1/messages/1' });
         }
+        google.staffTries++;
+        if (google.webhookDown) return reply(500, {});
         google.staffPosts.push(JSON.parse(r.payload).text);
         return reply(200, {});
       });
@@ -99,7 +109,8 @@ const P = (k, v) => { h.props[k] = v; };
 function resetProps() {
   ['DM_OAUTH_CLIENT_ID', 'DM_OAUTH_CLIENT_SECRET', 'DM_REFRESH_TOKEN', 'DM_SENDER_EMAIL', 'DM_SENDER_BROKEN'].forEach((k) => P(k, ''));
   h.cache.clear();
-  google.calls = []; google.chatTokens = []; google.staffPosts = [];
+  google.calls = []; google.chatTokens = []; google.staffPosts = []; google.staffTries = 0;
+  google.onRefresh = null; google.webhookDown = false; google.revokeReply = { code: 200, json: {} };
 }
 const refreshCalls = () => google.calls.filter((c) => c.payload && c.payload.grant_type === 'refresh_token').length;
 const throwsMsg = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
@@ -154,6 +165,51 @@ h.check(/作れませんでした/.test(msg) && !h.props.DM_SENDER_BROKEN, '★G
 h.check(google.staffPosts.length === 0, '職員へ「許可し直して」とは知らせない');
 google.refreshReply = { code: 200, json: { access_token: 'shien-access-2', expires_in: 3600 } };
 h.check(G.chatApiToken_() === 'shien-access-2', '次の機会には作れる');
+
+h.section('4b) 鍵の作り直しを待っているあいだに許可し直されても、新しい鍵を止めない（PR #89 のレビュー）');
+resetProps();
+P('DM_OAUTH_CLIENT_ID', 'cid'); P('DM_OAUTH_CLIENT_SECRET', 'secret'); P('DM_REFRESH_TOKEN', 'old-refresh');
+// 古い鍵の作り直しの途中で、名簿から許可し直された（新しい鍵が入り、新しい鍵から作った鍵もキャッシュに入る）
+google.onRefresh = function () {
+  P('DM_REFRESH_TOKEN', 'new-refresh');
+  h.cache.set('dmAccessToken', { value: 'new-access', ttl: 3000 });
+};
+google.refreshReply = { code: 400, json: { error: 'invalid_grant' } };
+h.check(G.chatApiToken_() === 'new-access', '★古い鍵の invalid_grant では止めず、新しい鍵で送る');
+h.check(!h.props.DM_SENDER_BROKEN, '★新しい鍵を「切れた」にしない');
+h.check(google.staffPosts.length === 0, '「許可し直して」とは知らせない');
+// 古い鍵の作り直しが成功して返ってきても、古い鍵から作った鍵をキャッシュに入れない
+resetProps();
+P('DM_OAUTH_CLIENT_ID', 'cid'); P('DM_OAUTH_CLIENT_SECRET', 'secret'); P('DM_REFRESH_TOKEN', 'old-refresh');
+let refreshN = 0;
+google.onRefresh = function () { P('DM_REFRESH_TOKEN', 'new-refresh'); };
+google.refreshReply = { code: 200, json: { access_token: 'from-old', expires_in: 3600 } };
+const origFetch = h.context.UrlFetchApp.fetch;
+h.context.UrlFetchApp.fetch = function (url, o) {
+  if (o.payload && o.payload.grant_type === 'refresh_token' && ++refreshN === 2) {
+    google.refreshReply = { code: 200, json: { access_token: 'from-new', expires_in: 3600 } };
+  }
+  return origFetch(url, o);
+};
+h.check(G.chatApiToken_() === 'from-new', '★古い鍵から作った鍵は使わず、新しい鍵で作り直す');
+h.check((h.cache.get('dmAccessToken') || {}).value === 'from-new', '古い鍵から作った鍵をキャッシュに残さない');
+h.check(google.calls.filter((c) => c.payload && c.payload.grant_type === 'refresh_token').map((c) => c.payload.refresh_token).join(',') === 'old-refresh,new-refresh',
+  '作り直しは新しい鍵で1回だけやり直す');
+h.context.UrlFetchApp.fetch = origFetch;
+
+h.section('4c) 職員への知らせが届かなかったら、6時間止めずに次の機会に送り直す（PR #89 のレビュー）');
+resetProps();
+P('DM_OAUTH_CLIENT_ID', 'cid'); P('DM_OAUTH_CLIENT_SECRET', 'secret'); P('DM_REFRESH_TOKEN', 'refresh-1');
+google.refreshReply = { code: 400, json: { error: 'invalid_grant' } };
+google.webhookDown = true;
+throwsMsg(() => G.chatApiToken_());
+h.check(google.staffTries === 1 && !h.cache.has('dmSenderAlert'), '★届かなかったときは、6時間の止めを入れない');
+google.webhookDown = false;
+throwsMsg(() => G.chatApiToken_());
+h.check(google.staffTries === 2 && google.staffPosts.length === 1, '★次の機会に送り直して届く');
+h.check(h.cache.has('dmSenderAlert'), '届いたら6時間止める');
+throwsMsg(() => G.chatApiToken_());
+h.check(google.staffTries === 2, '届いたあとは続けて送らない');
 
 h.section('5) 名簿の「DM の送り主」（職員だけ）');
 resetProps();
@@ -216,7 +272,25 @@ h.setUser({ staff_id: 'T1', name: '職員', role: '職員', email: 'staff@exampl
 st = G.forgetDmSender();
 h.check(!h.props.DM_REFRESH_TOKEN && !h.props.DM_SENDER_EMAIL && st.mode === 'deployer', '★鍵と送り主を消す');
 h.check(google.calls.some((c) => /revoke/.test(c.url) && c.payload.token === 'r-new'), 'Google 側でも鍵を無効にする');
+h.check(st.revoke === 'ok', 'Google 側で無効にできたことを返す');
 h.check(G.chatApiToken_() === 'deployer-token', '★これからはデプロイした人の鍵で送る');
+// Google 側の取り消しに失敗したとき（PR #89 のレビュー）
+P('DM_REFRESH_TOKEN', 'r-x'); P('DM_SENDER_EMAIL', 'shien@example.ac.jp');
+google.revokeReply = { code: 503, json: { error: 'backend_error' } };
+st = G.forgetDmSender();
+h.check(st.revoke === 'failed' && /503/.test(st.revokeError), '★Google 側で無効にできなかったら、そう返す（成功したように見せない）');
+h.check(!h.props.DM_REFRESH_TOKEN && st.mode === 'deployer', 'このシステムでは使わなくする（外したいという操作を優先）');
+P('DM_REFRESH_TOKEN', 'r-y');
+google.revokeReply = 'throw';
+st = G.forgetDmSender();
+h.check(st.revoke === 'failed' && /通信できません/.test(st.revokeError), '通信ごと失敗したときも、そう返す');
+P('DM_REFRESH_TOKEN', 'r-z');
+google.revokeReply = { code: 400, json: { error: 'invalid_token' } };
+st = G.forgetDmSender();
+h.check(st.revoke === 'ok', '鍵がもう使えなかった（invalid_token）ときは、取り消すものが無いので成功と同じ');
+google.revokeReply = { code: 200, json: {} };
+st = G.forgetDmSender();
+h.check(st.revoke === 'none', '鍵が無かったら none');
 
 h.section('8) 名簿の欄の出し分け');
 {
@@ -233,6 +307,18 @@ h.section('8) 名簿の欄の出し分け');
   h.check(/学生のアカウントのようです/.test(html), '★学生のアカウントで許可されていたら注意を出す');
   html = show({ mode: 'broken', sender: 's@x', brokenAt: '2026-12-01 10:00', brokenReason: 'invalid_grant', ready: true, authUrl: 'x' });
   h.check(/許可が切れています/.test(html) && /送っていません/.test(html) && /許可し直す/.test(html), '★切れた：赤い知らせと「許可し直す」');
+  // 「許可を外す」で Google 側の取り消しに失敗したら、手で取り消す方法を案内する
+  const asked = [];
+  p.ctx.askConfirm = function (o, cb) { cb(true); };
+  p.ctx.showNotice = function (o) { asked.push(o); };
+  p.ctx.forgetSender(p.el('fbtn'));
+  const i = p.calls.findIndex((c) => c.name === 'forgetDmSender');
+  p.reply(i, { mode: 'deployer', deployer: 'dev@x', ready: true, authUrl: 'x', revoke: 'failed', revokeError: 'HTTP 503' });
+  h.check(asked.length === 1 && /取り消しはできませんでした/.test(asked[0].title) && /サードパーティ/.test(asked[0].message) && /503/.test(asked[0].message),
+    '★Google 側の取り消しに失敗したら、Google アカウントから手で取り消すよう案内する');
+  p.ctx.forgetSender(p.el('fbtn2'));
+  p.reply(p.calls.length - 1, { mode: 'deployer', deployer: 'dev@x', ready: true, authUrl: 'x', revoke: 'ok' });
+  h.check(asked.length === 1, '取り消せたときは案内を出さない');
 }
 
 h.section('9) id_token からメールを取り出す');
