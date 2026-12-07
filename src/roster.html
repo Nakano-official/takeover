@@ -618,7 +618,9 @@
       if (st.mode === 'key') {
         html = '<p>学生への DM は <b>' + escapeHtml(st.sender || '（アカウントが分かりません）') + '</b> から届きます。' +
           'だれがデプロイを更新しても変わりません。</p>' +
-          (/@mail\.ryukoku\.ac\.jp$/i.test(st.sender || '') ? '<div class="notice warn">学生のアカウントのようです。支援室アカウントで許可し直してください。</div>' : '') +
+          // 名簿で見分ける（メールの形では、支援室アカウントと学生を見分けられない）
+          (st.senderRole === '学生' ? '<div class="notice warn">学生のアカウントで許可されています。支援室アカウントで許可し直してください。</div>'
+            : st.senderRole !== '職員' ? '<div class="notice warn">名簿に無いアカウントです。支援室アカウントか確かめてください。</div>' : '') +
           '<div class="acts">' + (st.authUrl ? authBtn('許可し直す', false) : '') + again + forget + '</div>';
       } else if (st.mode === 'broken') {
         html = '<div class="notice err"><b>支援室アカウントの許可が切れています。学生への DM は送っていません。</b><br>' +

@@ -312,6 +312,27 @@ const codeCall = google.calls.filter((c) => c.payload && c.payload.grant_type ==
 h.check(codeCall.payload.redirect_uri === EXEC, '★鍵の受け取りには、リンクを作ったときの戻り先を渡す（途中で APP_URL が替わっても合う・PR #90 のレビュー）');
 publicUrl = EXEC;
 h.check(G.chatApiToken_() === 'a1', '受け取った鍵をすぐ使える');
+// 送り主が名簿で何かを返す。支援室アカウントも学生も @mail.ryukoku.ac.jp なので、メールの形では見分けられない
+// （2026-12-07、支援室アカウントで許可したのに「学生のアカウントのようです」と出た）
+{
+  const vm = require('vm');
+  const src = fs.readFileSync(require('path').join(__dirname, '..', 'src', 'code.js'), 'utf8');
+  const start = src.indexOf('function lookupIdentity_(');
+  vm.runInContext(src.slice(start, src.indexOf('\n}\n', start) + 3), h.context);   // 本物の本人の引き方
+  h.add('staffs', { staff_id: 'T9', name: '支援室', role: '職員', skills: '' });
+  h.add('contacts', { staff_id: 'T9', account: 'SHIEN', phone: '', confirmed_at: '2026-11-01' });
+  h.add('staffs', { staff_id: 'S9', name: '学生九', role: '学生', skills: '' });
+  h.add('contacts', { staff_id: 'S9', account: 'Y000009', phone: '', confirmed_at: '2026-11-01' });
+  const roleOf = (email) => { P('DM_SENDER_EMAIL', email); return G.getDmSenderStatus().senderRole; };
+  h.check(roleOf('shien@mail.ryukoku.ac.jp') === '職員', '★名簿で職員のアカウントなら「職員」（大学のドメインでも学生扱いしない）');
+  h.check(roleOf('y000009@mail.ryukoku.ac.jp') === '学生', '★名簿で学生のアカウントなら「学生」');
+  h.check(roleOf('nobody@mail.ryukoku.ac.jp') === '' && roleOf('x@gmail.com') === '', '名簿に無ければ空');
+  const keep = h.context.lookupIdentity_;
+  h.context.lookupIdentity_ = () => { throw new Error('読めない'); };
+  h.check(roleOf('shien@mail.ryukoku.ac.jp') === '' && G.getDmSenderStatus().mode === 'key', '名簿が読めなくても、欄は出す');
+  h.context.lookupIdentity_ = keep;
+  P('DM_SENDER_EMAIL', 'shien@example.ac.jp');
+}
 // doGet が、画面を選ぶ前に許可の戻りを受ける
 {
   const src = fs.readFileSync(require('path').join(__dirname, '..', 'src', 'code.js'), 'utf8');
@@ -365,10 +386,13 @@ h.section('8) 名簿の欄の出し分け');
   h.check(/dev@x/.test(html) && /usercallback/.test(html) && !/許可する<\/a>/.test(html), 'Cloud の設定がまだ：戻り先の URL を出し、許可のボタンは出さない');
   html = show({ mode: 'deployer', deployer: 'dev@x', ready: true, authUrl: 'https://accounts.google.com/x' });
   h.check(/支援室アカウントで許可する/.test(html) && /target="_blank"/.test(html), '設定済み：許可のボタン（別のタブ）');
-  html = show({ mode: 'key', sender: 'shien@example.ac.jp', ready: true, authUrl: 'https://accounts.google.com/x' });
-  h.check(/shien@example\.ac\.jp/.test(html) && /許可を外す/.test(html) && !/学生のアカウント/.test(html), '許可済み：送り主と「許可を外す」');
-  html = show({ mode: 'key', sender: 'y000001@mail.ryukoku.ac.jp', ready: true, authUrl: 'x' });
-  h.check(/学生のアカウントのようです/.test(html), '★学生のアカウントで許可されていたら注意を出す');
+  html = show({ mode: 'key', sender: 'shien@mail.ryukoku.ac.jp', senderRole: '職員', ready: true, authUrl: 'https://accounts.google.com/x' });
+  h.check(/shien@mail\.ryukoku\.ac\.jp/.test(html) && /許可を外す/.test(html) && !/notice warn/.test(html),
+    '★許可済み・送り主が名簿で職員：大学のドメインでも注意は出さない（2026-12-07 に支援室アカウントで「学生のよう」と出た）');
+  html = show({ mode: 'key', sender: 'y000001@mail.ryukoku.ac.jp', senderRole: '学生', ready: true, authUrl: 'x' });
+  h.check(/学生のアカウントで許可されています/.test(html), '★名簿で学生のアカウントで許可されていたら注意を出す');
+  html = show({ mode: 'key', sender: 'someone@example.com', senderRole: '', ready: true, authUrl: 'x' });
+  h.check(/名簿に無いアカウント/.test(html), '名簿に無いアカウントなら確かめるよう出す');
   html = show({ mode: 'broken', sender: 's@x', brokenAt: '2026-12-01 10:00', brokenReason: 'invalid_grant', ready: true, authUrl: 'x' });
   h.check(/許可が切れています/.test(html) && /送っていません/.test(html) && /許可し直す/.test(html), '★切れた：赤い知らせと「許可し直す」');
   // 「許可を外す」で Google 側の取り消しに失敗したら、手で取り消す方法を案内する

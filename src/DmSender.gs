@@ -196,15 +196,29 @@ function dmSenderAuthUrl_(by) {
   }).join('&');
 }
 
+/** 許可したアカウントが名簿で何か。名簿に無ければ ''。読めなくても欄は出す */
+function dmSenderRoleOf_(email) {
+  try {
+    const who = lookupIdentity_(email);
+    return who ? String(who.role || '').trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 /** 送り主の状態（名簿の「DM の送り主」の欄）。職員だけ */
 function getDmSenderStatus() {
   const me = requireStaff_();
   const ready = !!(dmProp_(DM_PROP.CLIENT_ID) && dmProp_(DM_PROP.CLIENT_SECRET) && dmSenderRedirectUri_());
   const hasKey = !!dmProp_(DM_PROP.REFRESH_TOKEN);
   const broken = hasKey ? dmBrokenInfo_() : null;
+  const sender = hasKey ? dmProp_(DM_PROP.SENDER_EMAIL) : '';
   return {
     mode: !hasKey ? 'deployer' : (broken ? 'broken' : 'key'),
-    sender: hasKey ? dmProp_(DM_PROP.SENDER_EMAIL) : '',
+    sender: sender,
+    // 送り主が名簿で何か（'職員' / '学生' / ''＝名簿に無い）。支援室アカウントも学生も同じ @mail.ryukoku.ac.jp なので、
+    // メールの形では見分けられない（2026-12-07、支援室アカウントで許可したのに「学生のアカウントのようです」と出た）
+    senderRole: sender ? dmSenderRoleOf_(sender) : '',
     deployer: String(Session.getEffectiveUser().getEmail() || ''),
     brokenAt: broken ? String(broken.at || '') : '',
     brokenReason: broken ? String(broken.reason || '') : '',
