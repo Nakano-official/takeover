@@ -141,6 +141,12 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
       dupCourse = c;
       return !!dup;
     });
+    // 一緒に休む前後の移動介助（古い形の移動のコマ・D45）のほうが既に出ている：授業だけなら出せるので、チェックを外すよう案内する。
+    // 再オープンへ案内しても、移動介助の欠員は残るので同じところで止まる（学生は再オープンもできない・PR #97 のレビュー）
+    if (dup && dupCourse !== course) {
+      throw new Error('この日の「' + labelOfCourse_(dupCourse) + '」の欠勤は既に登録されています。' +
+        '「' + labelOfCourse_(course) + '」だけを休むときは、「前後の移動介助も一緒に休む」のチェックを外してください。');
+    }
     if (dup) {
       const settled = String(dup.result || '').trim();
       throw new Error('この日の「' + labelOfCourse_(dupCourse) + '」の欠勤は既に登録されています' +
