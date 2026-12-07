@@ -382,6 +382,11 @@ h.check(single.candidates.length === 2,
   h.check(only.vacancy_ids.length === 1 && h.db.vacancies.length === 2 &&
     String(h.row('vacancies', 'vacancy_id', mv.vacancy_id).result) === '補充済',
     '★チェックを外せば授業だけを出せる（移動介助の決着はそのまま）');
+  // 授業も移動介助も出ている（画面を開いているあいだに出された等）：授業のほうを先に案内する（PR #97 のレビュー）
+  h.row('vacancies', 'vacancy_id', only.vacancy_id).result = '補充済';
+  const both = (function () { try { G.submitAbsence('CB2', T.today()); return ''; } catch (e) { return e.message; } })();
+  h.check(/再オープン/.test(both) && !/チェックを外して/.test(both),
+    '★授業も出ているときは、チェックを外す案内ではなく再オープンを案内する（外しても出せないため）');
 }
 
 // 移動コマ単独の欠勤

@@ -136,7 +136,9 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
              String(v.absent_staff_id).trim() === absentId;
     });
     var dup = null, dupCourse = null;
-    block.some(function (c) {
+    // 選んだコマ（授業）を先に見る。授業も移動介助も出ているときに「チェックを外して」と案内すると、外しても止まる（PR #97 のレビュー）
+    const order = [course].concat(block.filter(function (c) { return c !== course; }));
+    order.some(function (c) {
       dup = mine.filter(function (v) { return String(v.course_id).trim() === String(c.course_id).trim(); })[0] || null;
       dupCourse = c;
       return !!dup;
