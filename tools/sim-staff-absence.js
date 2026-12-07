@@ -69,6 +69,28 @@ t = G.getAbsenceTargets('C001', today);
 h.check(t[0].already === true && t[1].already === false, '登録した人は「もう登録済み」になる');
 h.check(/既に登録されています/.test(errOf(() => G.submitAbsenceByStaff('C001', today, 'S1', true))), '同じ欠勤を二重に登録しない');
 
+h.section('2b) ★決着した欠勤も、もう一度は出せない（issue #94）');
+[['補充済', 'S3'], ['1人テイク', ''], ['職員対応', ''], ['休講', '']].forEach(function (pair) {
+  setup(90);
+  const first = G.submitAbsenceByStaff('C001', today, 'S1', true);
+  const row = h.row('vacancies', 'vacancy_id', first.vacancy_id);
+  row.result = pair[0]; row.substitute_staff_id = pair[1];
+  h.chat.log.length = 0; posts.length = 0;
+  const before = h.db.vacancies.length;
+  const tt = G.getAbsenceTargets('C001', today);
+  h.check(tt[0].already === true && tt[1].already === false, pair[0] + '：決着したあとも「もう登録済み」と出す（相方は選べる）');
+  const msg = errOf(() => G.submitAbsenceByStaff('C001', today, 'S1', true));
+  h.check(/既に登録されています/.test(msg) && /再オープン/.test(msg), '★' + pair[0] + '：もう一度は登録しない（再オープンへ案内する）');
+  h.setUser({ staff_id: 'S1', name: '欠勤 一郎', role: '学生' });
+  h.check(/既に登録されています/.test(errOf(() => G.submitAbsence('C001', today))), pair[0] + '：学生本人が出しても同じく止める');
+  asStaff();
+  h.check(h.db.vacancies.length === before && dmTo(3).length === 0 && posts.length === 0, pair[0] + '：欠員は増えず、候補にも職員スペースにも何も届かない');
+});
+setup(90);
+G.submitAbsenceByStaff('C001', today, 'S1', true);
+h.check(/既に登録されています。$/.test(errOf(() => G.submitAbsenceByStaff('C001', today, 'S1', true))), 'まだ決着していないときは、今まで通りの言葉');
+h.check(G.submitAbsenceByStaff('C001', today, 'S2', true).vacancy_id, '相方の欠勤は別に出せる（2人とも休む）');
+
 h.section('3) 守り');
 h.check(/担当ではありません/.test(errOf(() => G.submitAbsenceByStaff('C001', today, 'S4', true))), '★担当でない人は選べない');
 h.check(/休む人を選んで/.test(errOf(() => G.submitAbsenceByStaff('C001', today, '', true))), '休む人が空なら弾く');
