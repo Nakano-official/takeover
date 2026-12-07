@@ -54,9 +54,9 @@ function getAbsenceTargets(courseId, date) {
   if (!course) throw new Error('指定のコマが見つかりません。');
   const dateStr = dateToStr_(date);
   const nameById = buildNameMap_();
+  // 決着したかどうかに関係なく、同じ日・同じコマの欠勤があれば「登録済み」（issue #94。学生本人の画面と同じ）
   const open = readRows_(SHEET.VACANCIES).filter(function (v) {
-    return dateToStr_(v.date) === dateStr && String(v.course_id).trim() === String(course.course_id).trim() &&
-      !String(v.result || '').trim();
+    return dateToStr_(v.date) === dateStr && String(v.course_id).trim() === String(course.course_id).trim();
   });
   return [course.staff_a_id, course.staff_b_id].map(function (x) { return String(x || '').trim(); }).filter(Boolean)
     .map(function (sid) {
@@ -123,23 +123,28 @@ function submitAbsenceAs_(courseId, date, includeAttached, absentId, byName) {
     ? [course]
     : absenceBlockOf_(course, absentId, dateStr);
 
-  // 二重登録の防止（同じ人・同じコマ・同じ日で未解決の欠員が既にある）。
+  // 二重登録の防止（同じ人・同じコマ・同じ日の欠員が既にある）。**決着した欠員も数える**（issue #94）。
+  // 以前は未解決のものだけを見ていたので、補充済・1人テイク・職員対応のあとに同じ欠勤をもう一度出せ、
+  // 候補へ代行の依頼がまた届いていた。決着を変えるときは欠員補充管理の「再オープン」を使う
+  // （休講で閉じた欠員も同じ。休講を取り消しても欠員は戻らないので、再オープンする・Cancellation.gs）。
   // かたまりのうち1つでも既に出ていれば止める（部分的に重なった登録を作らない）。
   // **確かめてから書くまでを、1つのロックの中で行う**（PR #84 のレビュー）。学生本人と職員の代わりの登録が
   // 同時に来ても、両方が「まだ無い」と判断して欠員が2件でき、別々の人がそれぞれ確定する、ということが起きないように
   const vacancyIds = withLock_(function () {
-    const open = readRows_(SHEET.VACANCIES).filter(function (v) {
+    const mine = readRows_(SHEET.VACANCIES).filter(function (v) {
       return dateToStr_(v.date) === dateStr &&
-             String(v.absent_staff_id).trim() === absentId &&
-             !String(v.result).trim();
+             String(v.absent_staff_id).trim() === absentId;
     });
-    const already = block.filter(function (c) {
-      return open.some(function (v) {
-        return String(v.course_id).trim() === String(c.course_id).trim();
-      });
+    var dup = null, dupCourse = null;
+    block.some(function (c) {
+      dup = mine.filter(function (v) { return String(v.course_id).trim() === String(c.course_id).trim(); })[0] || null;
+      dupCourse = c;
+      return !!dup;
     });
-    if (already.length > 0) {
-      throw new Error('この日の「' + labelOfCourse_(already[0]) + '」の欠勤は既に登録されています。');
+    if (dup) {
+      const settled = String(dup.result || '').trim();
+      throw new Error('この日の「' + labelOfCourse_(dupCourse) + '」の欠勤は既に登録されています' +
+        (settled ? '（' + settled + 'で決着済み）。決着を変えるときは、欠員補充管理で再オープンしてください。' : '。'));
     }
     // 欠員を登録する。2件以上なら group_id で束ね、1件なら空のまま（従来と同じ形）。
     // group_id は、ロックの中で採番する最初の欠員の番号から作る（PR #84 のレビュー）。以前は秒単位の時刻で作っていて、
