@@ -37,6 +37,9 @@
     /* クォーターは曜日ごとに計算した範囲を出す（D53） */
     .auto { font-size: .82rem; color: var(--text-muted); }
     .auto b { color: var(--text); font-weight: 600; }
+    /* 曜日ごとの範囲の表は、狭い画面では表だけを横にスクロールする（ページ全体をはみ出させない・issue #95） */
+    .bydaywrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .bydaywrap:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: var(--radius-sm); }
     table.byday { border-collapse: collapse; margin-top: 8px; font-size: .8rem; }
     table.byday th, table.byday td { border: 1px solid var(--border); padding: 4px 10px; text-align: center; }
     table.byday th { background: var(--surface-alt); font-weight: 600; }
@@ -212,10 +215,11 @@
       var days = (DATA.days || []).filter(function (d) { return byDay && byDay[d]; });
       if (!days.length) return '';
       var md = function (iso) { var p = String(iso).split('-'); return (+p[1]) + '/' + (+p[2]); };
-      return '<table class="byday"><tr>' + days.map(function (d) { return '<th>' + escapeHtml(d) + '</th>'; }).join('') +
+      // 狭い画面では表だけを横に動かす。キーボードでも動かせるよう、枠に操作先と名前を付ける（PR #98 のレビュー）
+      return '<div class="bydaywrap" tabindex="0" role="region" aria-label="曜日ごとの期間（横にスクロールできます）"><table class="byday"><tr>' + days.map(function (d) { return '<th>' + escapeHtml(d) + '</th>'; }).join('') +
         '</tr><tr>' + days.map(function (d) {
           return '<td>' + escapeHtml(md(byDay[d].start)) + '〜' + escapeHtml(md(byDay[d].end)) + '</td>';
-        }).join('') + '</tr></table>';
+        }).join('') + '</tr></table></div>';
     }
 
     // ── 授業の無い日（D53）──
