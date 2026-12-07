@@ -15,9 +15,10 @@
     .lead { font-size: .85rem; color: var(--text-muted); margin: 0 0 14px; line-height: 1.7; }
 
     /* 職員が管理する項目。編集できないことが見て分かるよう、入力欄ではなく定義リストで出す */
-    .ro { display: grid; grid-template-columns: 108px 1fr; gap: 8px 12px; margin: 0; font-size: .95rem; }
+    /* 2列目は幅に収め、長いメールアドレスなどは折り返す（狭いスマホで横にはみ出さない・issue #95） */
+    .ro { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: .95rem; }
     .ro dt { color: var(--text-muted); font-size: .85rem; }
-    .ro dd { margin: 0; }
+    .ro dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     .ro dd.empty { color: var(--text-faint); }
 
     .field { margin-bottom: 16px; }
