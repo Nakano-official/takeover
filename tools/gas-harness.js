@@ -510,6 +510,11 @@ class Harness {
         self.notifyLog.push({ kind: 'closed', id: id, label: label });
         return { others: [], errors: [] };
       },
+      // 職員が代わりに欠勤を登録したとき、休む本人へ DM で知らせる（issue #67）。Notify.gs を読み込まない検証・デモ用
+      notifyAbsenceByStaff_: function (id, staffId, byName) {
+        self.notifyLog.push({ kind: 'absenceByStaff', id: id, staffId: staffId, by: byName });
+        return { sent: true, reason: '' };
+      },
       notifySubstituteReleased_: function (id, sub) {
         self.notifyLog.push({ kind: 'released', id: id, sub: sub });
         return { sent: true, reason: '' };

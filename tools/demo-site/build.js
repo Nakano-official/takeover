@@ -109,11 +109,32 @@ function extraResponses(persona) {
       R.viewAs(staffId);
       try { out[key] = JSON.parse(JSON.stringify(fn())); } catch (e) { if (process.env.RENDER_DEBUG) console.log('  x', key, e.message); }
     };
-    // シフト確認から欠勤を連絡したあとの返事（自分の担当コマごと・欠勤連絡の画面はなくした）
+    // シフト確認から欠勤を連絡したあとの返事（自分の担当コマごと・欠勤連絡の画面はなくした）。
+    // 結果は日付で変わる（今週の終わった授業は募集しない、など）ので、**日付と「前後の移動介助も一緒に休む」ごと**に作る（issue #96）。
+    // 作っていない日付は、render.js の NO_DEMO が「デモでは出せません」と答える
+    const datesByDay = R.demoDatesByDay();
     if (persona.pages.indexOf('home') !== -1 && persona.viewer !== 'staff') {
       myCourseIds(staffId).forEach(function (id) {
         const c = h.db.courses.filter(function (x) { return x.course_id === id; })[0];
-        tryPut('submitAbsence|' + id, function () { return G.submitAbsence(id, DEMO.WEEK[c.day], true); });
+        (datesByDay[c.day] || []).forEach(function (d) {
+          [true, false].forEach(function (inc) {
+            tryPut('submitAbsence|' + id + '|' + d + '|' + inc, function () { return G.submitAbsence(id, d, inc); });
+          });
+        });
+      });
+    }
+    // 職員の「代わりに欠勤を登録する」（issue #67）：休む人の候補と、登録したあとの返事
+    if (persona.pages.indexOf('home') !== -1 && persona.viewer === 'staff') {
+      DEMO_COURSES().forEach(function (c) {
+        (datesByDay[c.day] || []).forEach(function (d) {
+          tryPut('getAbsenceTargets|' + c.course_id + '|' + d, function () { return G.getAbsenceTargets(c.course_id, d); });
+          [c.staff_a_id, c.staff_b_id].filter(Boolean).forEach(function (sid) {
+            [true, false].forEach(function (inc) {
+              tryPut('submitAbsenceByStaff|' + c.course_id + '|' + d + '|' + sid + '|' + inc,
+                function () { return G.submitAbsenceByStaff(c.course_id, d, sid, inc); });
+            });
+          });
+        });
       });
     }
     if (persona.pages.indexOf('respond') !== -1) {

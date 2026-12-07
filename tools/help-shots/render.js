@@ -157,7 +157,7 @@ function precompute(pages, params, opts) {
         return String(c.staff_a_id).trim() === me.staff_id || String(c.staff_b_id).trim() === me.staff_id;
       }).forEach(function (c) {
         const d = DEMO.WEEK[String(c.day).trim()];
-        if (d) tryPut('submitAbsence|' + c.course_id, function () { return G.submitAbsence(c.course_id, d, true); });
+        if (d) tryPut('submitAbsence|' + c.course_id + '|' + d + '|true', function () { return G.submitAbsence(c.course_id, d, true); });
       });
     }
   }
@@ -186,12 +186,35 @@ function clockShim() {
     '})();</script>';
 }
 
+// 日付で結果が変わるので、先に作った日付・組み合わせでしか答えない呼び出し（issue #96）。値は作っていないときの言葉
+const NO_DEMO_DATES = 'デモでは、この日付の結果は出せません（11/10 の週と、その次の週だけ用意しています）。';
+const NO_DEMO = {
+  submitAbsence: NO_DEMO_DATES,
+  submitAbsenceByStaff: NO_DEMO_DATES,
+  getAbsenceTargets: NO_DEMO_DATES,
+  // 貼った名簿の中身で結果が変わる（学籍番号の形の確認・登録済みの人を飛ばす）ので、先に作れない。
+  // 「新しく登録する人はいませんでした」と成功を装わない
+  registerStaff: 'デモでは登録の結果は出せません（本番では学籍番号の形を確かめ、登録済みの人を飛ばして登録します）。',
+};
+
+/** 欠勤の返事を作る日付（デモの週と次の週）。曜日 → ['yyyy-MM-dd', …] */
+function demoDatesByDay() {
+  const out = {};
+  Object.keys(DEMO.WEEK).forEach(function (day) {
+    const d = new Date(DEMO.WEEK[day] + 'T00:00:00Z');
+    const next = new Date(d.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+    out[day] = [DEMO.WEEK[day], next];
+  });
+  return out;
+}
+
 // google.script.run の偽物。先に計算した結果を少し遅らせて返す（本物と同じく非同期）
 // helpBase を渡すと、getHelp は埋め込みではなく helpBase + 話題 + '.json' を取り寄せる（デモサイト用）
 function gasStub(responses, helpBase) {
   return '<script>(function () {\n' +
     '  var R = ' + JSON.stringify(responses).replace(/</g, '\\u003c') + ';\n' +
     '  var HELP_BASE = ' + JSON.stringify(helpBase || '') + ';\n' +
+    '  var NO_DEMO = ' + JSON.stringify(NO_DEMO) + ';\n' +
     '  function runner(ok, ng) {\n' +
     '    return new Proxy({}, { get: function (_, name) {\n' +
     '      if (name === "withSuccessHandler") return function (f) { return runner(f, ng); };\n' +
@@ -206,10 +229,19 @@ function gasStub(responses, helpBase) {
     '          }).then(function (res) { if (ok) ok(res); }, function (e) { if (ng) ng(e); });\n' +
     '          return;\n' +
     '        }\n' +
-    // 引数2つで結果が変わるもの（代行依頼への承諾／辞退）は 'name|引数1|引数2' でも引ける
-    '        var arg2 = arguments.length > 1 ? String(arguments[1]) : "";\n' +
-    '        var key = (name + "|" + arg + "|" + arg2) in R ? name + "|" + arg + "|" + arg2\n' +
-    '          : (name + "|" + arg) in R ? name + "|" + arg : name;\n' +
+    // 引数で結果が変わるもの（承諾／辞退・欠勤の日付など）は 'name|引数1|引数2|…' で引く。長い（引数の多い）ほうから探す
+    '        var args = Array.prototype.slice.call(arguments).map(function (a) { return String(a); });\n' +
+    '        var key = name;\n' +
+    '        for (var n = args.length; n > 0; n--) {\n' +
+    '          var k = [name].concat(args.slice(0, n)).join("|");\n' +
+    '          if (k in R) { key = k; break; }\n' +
+    '        }\n' +
+    // 日付などで結果が変わる呼び出し（NO_DEMO）は、先に作っていない組み合わせなら成功と出さない（issue #96）。
+    // 別の日の結果を出したり、書き込みでもないのに「保存されません」と成功を装ったりしない
+    '        if (!(key in R) && NO_DEMO[name]) {\n' +
+    '          setTimeout(function () { if (ng) ng(new Error(NO_DEMO[name])); }, 30);\n' +
+    '          return;\n' +
+    '        }\n' +
     '        var res = key in R ? JSON.parse(JSON.stringify(R[key])) : { ok: true };\n' +
     // 先に計算していない呼び出し＝書き込み。デモサイトはこれを見て「保存されません」と知らせる
     '        if (!(key in R)) window.dispatchEvent(new CustomEvent("demo-write", { detail: name }));\n' +
@@ -300,4 +332,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { main, renderPage, SHOTS, OUT, h, G, viewAs, DEMO };
+module.exports = { demoDatesByDay, main, renderPage, SHOTS, OUT, h, G, viewAs, DEMO };
