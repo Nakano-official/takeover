@@ -203,6 +203,8 @@ h.section('3b) ★締切の知らせが届かなかったら、理由をログ�
   FAIL_WEBHOOK = false;
   h.check(tick.errors.length === 1 && logged.error.some((x) => /closeExpiredRecruits のエラー/.test(x) && x.indexOf(r.vacancy_id) !== -1),
     '★時間トリガーのエラーは、verbose でなくてもログに残す');
+  h.check(!/架空 花子|090-0000-9999|unavailable/.test(logged.error.join(' ')) && logged.error.some((x) => /HTTP 503）/.test(x)),
+    '★「まだ決まっていません」が送れなかったときも、Webhook の応答の本文はログに出さない（HTTP の番号まで・PR #112 のレビュー）');
   // 列が無くて止まったときも残す（全件の締切が止まる・PR #112 のレビュー）
   logged.error.length = 0;
   const heads = h.headers.vacancies;
