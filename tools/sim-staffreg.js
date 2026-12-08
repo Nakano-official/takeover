@@ -362,6 +362,25 @@ h.check(/readonly/.test(page2.el('staffDialogBody').innerHTML) && /変えられ�
   '★職員の行を直す窓では、学籍番号の欄を変えられない');
 page2.ctx.openStaffDialog('edit', 'S1');
 h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタッフの行は学籍番号を直せる');
+// 「学生スタッフの状態」はふだん閉じておく。画面全体の知らせと承認待ちは欄の外（issue #108）
+{
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8');
+  const m = src.match(/<details class="card statecard" id="stateCard"([^>]*)>([\s\S]*?)<\/details>/);
+  h.check(!!m && !/\bopen\b/.test(m[1]), '★状態の欄は閉じた状態で出す（押すと開く）');
+  h.check(!!m && /id="summary"/.test(m[2]) && /id="dmCheck"/.test(m[2]), '数のボタンと「DM の承認を確かめる」は欄の中のまま');
+  h.check(!!m && !/id="rosterMsg"/.test(m[2]) && !/id="pending"/.test(m[2]) && /id="rosterMsg"/.test(src) && /id="pending"/.test(src),
+    '★画面全体の知らせと承認待ちは、欄を閉じていても見えるように欄の外に置く');
+  h.check(/getElementById\('stateCard'\)\.addEventListener\('toggle'[\s\S]{0,200}ISSUE_FILTER = ''/.test(src),
+    '欄を閉じたら、数のボタンでの絞り込みを解く');
+  page2.ctx.DATA = { rows: [], summary: { students: 0, needsAction: 0, noSkills: 0, noSlots: 0, slotsStale: 0, noPhone: 0, noContact: 0, unconfirmed: 0 },
+    termScope: ['後期'], pendingRegistrations: 2 };
+  page2.ctx.renderSummary();
+  h.check(/承認待ちの利用登録が <b>2 件/.test(page2.el('pending').innerHTML) && !/承認待ち/.test(page2.el('scope').innerHTML),
+    '承認待ちの件数は欄の外に出す');
+  page2.ctx.DATA.pendingRegistrations = 0;
+  page2.ctx.renderSummary();
+  h.check(page2.el('pending').innerHTML === '', '承認待ちが無ければ何も出さない');
+}
 
 h.section('13) 確認の「はい」のあと、その場で業務と空きコマを登録する');
 setup(); asStaff();
