@@ -10,7 +10,11 @@
 
     .card { padding: 16px 18px; margin-bottom: 14px; }
 
-    /* 上段：学生スタッフの状態を数で出す。押すとその条件で絞り込む */
+    /* 上段：学生スタッフの状態を数で出す。押すとその条件で絞り込む。ふだんは閉じておく（issue #108） */
+    details.statecard > summary { cursor: pointer; font-weight: 700; font-size: 1rem; }
+    details.statecard[open] > summary { margin-bottom: 12px; }
+    .topmsg:empty { display: none; }
+    .topmsg { margin: 0 0 14px; }
     .summary { display: flex; flex-wrap: wrap; gap: 8px; }
     .chip { border: 1px solid transparent; border-radius: var(--radius-pill);
             padding: 6px 14px; font-size: .85rem; font-weight: 700;
@@ -116,16 +120,20 @@
     <div id="top" class="state">読み込み中…</div>
 
     <div id="body" hidden>
-      <div class="card">
-        <h2>学生スタッフの状態</h2>
-        <div id="rosterMsg" class="smsg"></div>
+      <!-- 画面全体の知らせ。状態の欄を閉じていても見えるように、欄の外に置く（issue #108） -->
+      <div id="rosterMsg" class="smsg topmsg"></div>
+      <div id="pending" class="topmsg"></div>
+
+      <!-- ふだんは要らないので閉じておく。押すと開く（issue #108） -->
+      <details class="card statecard" id="stateCard">
+        <summary>学生スタッフの状態</summary>
         <div id="summary" class="summary"></div>
         <p class="hint" id="scope"></p>
         <p class="hint" style="margin-top:8px">
           <button type="button" class="btn sm" id="dmCheck" onclick="checkDm(this)">DM の承認を確かめる</button>
           学生が支援室からの DM を承認したかを Chat に聞きます（数秒かかります）。未承認の人には声をかけてください。
         </p>
-      </div>
+      </details>
 
       <!-- DM の送り主（issue #75）。だれがデプロイしても支援室アカウントから届くよう、支援室アカウントで許可する。
            職員のアカウントで許可済みのあいだは閉じておく（押せば送り主を見て、許可を外せる）。
@@ -194,6 +202,14 @@
     var DATA = null;
     var OPEN_ID = '';       // 詳細を開いている人（1人だけ）
     var ISSUE_FILTER = '';  // サマリーのチップで絞り込んでいる issue コード（'*' は「要対応すべて」）
+    var KIND_BEFORE = '';   // チップで区分を「学生スタッフ」に替えたときの、元の区分。解除したら戻す（PR #109 のレビュー）
+
+    // チップでの絞り込みを解く。チップが区分を替えていたら元に戻す
+    function clearIssueFilter() {
+      ISSUE_FILTER = '';
+      if (KIND_BEFORE) document.getElementById('kind').value = KIND_BEFORE;
+      KIND_BEFORE = '';
+    }
 
     // issue コード → 画面の文言。「何が起きるか」まで書く（項目名だけだと重さが伝わらない）
     var ISSUES = {
@@ -243,11 +259,12 @@
       document.getElementById('scope').innerHTML =
         '「担当コマ」は ' +
         (DATA.termScope.length ? escapeHtml(DATA.termScope.join('・')) : '（学期未設定）') +
-        ' のコマ数です（終わった単発コマは数えません）。' +
-        (DATA.pendingRegistrations
-          ? ' 承認待ちの利用登録が <b>' + DATA.pendingRegistrations + ' 件</b>あります（' +
-            '<a href="<?= appUrl ?>?page=staffreg">スタッフの登録</a>）。'
-          : '');
+        ' のコマ数です（終わった単発コマは数えません）。';
+      // 承認待ちは、状態の欄を閉じていても見えるように欄の外に出す（issue #108）
+      document.getElementById('pending').innerHTML = DATA.pendingRegistrations
+        ? '<div class="notice info">承認待ちの利用登録が <b>' + DATA.pendingRegistrations + ' 件</b>あります（' +
+          '<a href="<?= appUrl ?>?page=staffreg">スタッフの登録</a>）。</div>'
+        : '';
     }
 
     function chip(code, tone, text) {
@@ -460,15 +477,32 @@
       if (d) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
+    // 状態の欄を閉じたら、数のボタンでの絞り込みを解く（閉じたまま絞り込まれていると、理由が見えない・issue #108）
+    document.getElementById('stateCard').addEventListener('toggle', function () {
+      if (this.open || !ISSUE_FILTER) return;
+      clearIssueFilter();
+      render();
+    });
+
     document.getElementById('summary').addEventListener('click', function (ev) {
       var btn = ev.target.closest('button[data-issue]');
       if (!btn) return;
       var code = btn.getAttribute('data-issue');
       // 「学生スタッフ N 人」（code なし）は絞り込み解除。同じチップの再押下でも解除する。
-      ISSUE_FILTER = (!code || ISSUE_FILTER === code) ? '' : code;
-      if (ISSUE_FILTER) document.getElementById('kind').value = 'student';
+      if (!code || ISSUE_FILTER === code) {
+        clearIssueFilter();
+      } else {
+        var kind = document.getElementById('kind');
+        if (!ISSUE_FILTER && kind.value !== 'student') KIND_BEFORE = kind.value;   // 最初にチップを押したときの区分を覚える
+        ISSUE_FILTER = code;
+        kind.value = 'student';
+      }
       render();
     });
+
+    // 区分を自分で選び直したら、チップでの絞り込みも解き、選んだ区分をそのまま使う。
+    // 次にチップを押したときは、この区分を覚えて戻す（PR #109 のレビュー）。描画（下の render）より先に登録する
+    document.getElementById('kind').addEventListener('change', function () { ISSUE_FILTER = ''; KIND_BEFORE = ''; });
 
     ['q', 'kind', 'sort'].forEach(function (id) {
       var el = document.getElementById(id);

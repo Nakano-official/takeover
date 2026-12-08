@@ -137,6 +137,8 @@ const SHOTS = [
 
   // ── スタッフ名簿・利用登録の承認・学期設定（PC・職員）──
   { id: 'roster-1', page: 'staff-roster', device: 'pc',
+    // 状態の欄はふだん閉じているので、開いてから撮る（issue #108）
+    steps: [{ click: '#stateCard > summary' }],
     clip: ['.card:has(#summary)', '.controls'],
     marks: [{ sel: '#summary', n: 1 }, { sel: '.controls', n: 2 }] },
   { id: 'roster-2', page: 'staff-roster', device: 'pc',
