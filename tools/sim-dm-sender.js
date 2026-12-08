@@ -387,23 +387,25 @@ h.section('8) 名簿の欄の出し分け');
   const { loadPage } = require('./page-vm');
   const p = loadPage('roster', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
   const show = (s) => { p.ctx.SENDER = s; p.ctx.renderSender(); return p.el('sender').innerHTML; };
-  h.check(/id="senderCard"[^>]*hidden/.test(fs.readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8')),
-    '欄は隠した状態で始める（許可済みのときに一瞬出て消えない）');
+  h.check(/<details class="card sender" id="senderCard">/.test(fs.readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8')),
+    '欄は閉じた状態で始める（許可済みのときに一瞬開いて閉じない）');
   let html = show({ mode: 'deployer', deployer: 'dev@x', ready: false, redirectUri: 'https://script.google.com/macros/d/ID/usercallback' });
-  h.check(p.el('senderCard').hidden === false, 'まだ許可していなければ欄を出す');
+  h.check(p.el('senderCard').open === true, 'まだ許可していなければ欄を開いて出す');
   h.check(/dev@x/.test(html) && /usercallback/.test(html) && !/許可する<\/a>/.test(html), 'Cloud の設定がまだ：戻り先の URL を出し、許可のボタンは出さない');
   html = show({ mode: 'deployer', deployer: 'dev@x', ready: true, authUrl: 'https://accounts.google.com/x' });
   h.check(/支援室アカウントで許可する/.test(html) && /target="_blank"/.test(html), '設定済み：許可のボタン（別のタブ）');
   html = show({ mode: 'key', sender: 'shien@mail.ryukoku.ac.jp', senderRole: '職員', ready: true, authUrl: 'https://accounts.google.com/x' });
-  h.check(p.el('senderCard').hidden === true && !/notice warn/.test(html),
-    '★許可済み・送り主が名簿で職員：欄ごと出さない。大学のドメインでも注意は出さない（2026-12-07 に支援室アカウントで「学生のよう」と出た）');
+  h.check(p.el('senderCard').open === false && !/notice/.test(html),
+    '★許可済み・送り主が名簿で職員：欄は閉じておく。大学のドメインでも注意は出さない（2026-12-07 に支援室アカウントで「学生のよう」と出た）');
+  h.check(/shien@mail\.ryukoku\.ac\.jp/.test(p.el('senderBrief').textContent) && /shien@mail\.ryukoku\.ac\.jp/.test(html) && /許可を外す/.test(html),
+    '★閉じていても見出しに送り主を出し、開けば「許可を外す」を押せる（別の職員で許可されたときに直せる・PR #106 のレビュー）');
   html = show({ mode: 'key', sender: 'y000001@mail.ryukoku.ac.jp', senderRole: '学生', ready: true, authUrl: 'x' });
-  h.check(p.el('senderCard').hidden === false && /名簿の職員のアカウントではありません/.test(html) && /許可を外す/.test(html),
+  h.check(p.el('senderCard').open === true && /名簿の職員のアカウントではありません/.test(html) && /許可を外す/.test(html),
     '★名簿で学生のアカウントで許可されていたら、欄を出して注意する');
   html = show({ mode: 'key', sender: 'someone@example.com', senderRole: '', ready: true, authUrl: 'x' });
-  h.check(p.el('senderCard').hidden === false && /名簿の職員のアカウントではありません/.test(html), '名簿に無いアカウントでも同じ注意を出す');
+  h.check(p.el('senderCard').open === true && /名簿の職員のアカウントではありません/.test(html), '名簿に無いアカウントでも同じ注意を出す');
   html = show({ mode: 'key', sender: 'shien@mail.ryukoku.ac.jp', senderRole: null, ready: true, authUrl: 'x' });
-  h.check(p.el('senderCard').hidden === false && /確かめられませんでした/.test(html) && !/notice warn/.test(html),
+  h.check(p.el('senderCard').open === true && /確かめられませんでした/.test(html) && !/notice warn/.test(html),
     '★名簿が読めなかったときは「職員でない」と言わず、確かめ直すよう出す（PR #106 のレビュー）');
   html = show({ mode: 'broken', sender: 's@x', brokenAt: '2026-12-01 10:00', brokenReason: 'invalid_grant', ready: true, authUrl: 'x' });
   h.check(/許可が切れています/.test(html) && /送っていません/.test(html) && /許可し直す/.test(html), '★切れた：赤い知らせと「許可し直す」');

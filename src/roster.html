@@ -98,7 +98,10 @@
     .sform .name2 { display: flex; gap: 8px; }
     .sform .name2 input { flex: 1 1 0; min-width: 0; }
     .smsg:empty { display: none; }
-    /* DM の送り主（issue #75） */
+    /* DM の送り主（issue #75）。やることが無いあいだは閉じておく（PR #106） */
+    details.sender > summary { cursor: pointer; font-weight: 700; font-size: 1rem; }
+    details.sender[open] > summary { margin-bottom: 8px; }
+    details.sender > summary .brief { font-weight: 400; font-size: .85rem; color: var(--text-muted); margin-left: 6px; }
     .sender p { margin: 4px 0; font-size: .9rem; }
     .sender .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .sender .acts a.btn { text-decoration: none; }
@@ -125,11 +128,12 @@
       </div>
 
       <!-- DM の送り主（issue #75）。だれがデプロイしても支援室アカウントから届くよう、支援室アカウントで許可する。
-           職員のアカウントで許可済みのあいだは出さない（PR #106）。まだ許可していない・切れた・職員でない・確かめられないときだけ出す -->
-      <div class="card sender" id="senderCard" hidden>
-        <h2>DM の送り主</h2>
+           職員のアカウントで許可済みのあいだは閉じておく（押せば送り主を見て、許可を外せる）。
+           まだ許可していない・切れた・職員でない・確かめられないときは開いて出す（PR #106） -->
+      <details class="card sender" id="senderCard">
+        <summary>DM の送り主<span class="brief" id="senderBrief"></span></summary>
         <div id="sender" class="hint">確かめています…</div>
-      </div>
+      </details>
 
       <div class="card ctl">
         <div class="controls">
@@ -598,7 +602,8 @@
       google.script.run
         .withSuccessHandler(function (st) { SENDER = st; renderSender(); })
         .withFailureHandler(function (err) {
-          document.getElementById('senderCard').hidden = false;
+          document.getElementById('senderCard').open = true;
+          document.getElementById('senderBrief').textContent = '';
           document.getElementById('sender').innerHTML = '<div class="notice err">確かめられませんでした：' + escapeHtml(err.message) + '</div>';
         })
         .getDmSenderStatus();
@@ -617,16 +622,17 @@
         // 戻り先は公開用の /exec。Cloud のクライアントに登録していないと Google の画面で redirect_uri_mismatch になる
         (st.redirectUri ? '<p class="hint">Google の画面で「redirect_uri_mismatch」と出たら、Cloud の OAuth クライアントの「承認済みのリダイレクト URI」に次の URL を足してください：' +
           '<code>' + escapeHtml(st.redirectUri) + '</code></p>' : '');
-      // 名簿の職員のアカウントで許可済みなら、やることは無いので欄ごと出さない（PR #106）
+      // 名簿の職員のアカウントで許可済みなら、やることは無いので閉じておく。見出しの横に送り主を出す（PR #106）。
+      // 名簿では支援室アカウントと、ほかの職員のアカウントを見分けられないので、開けば送り主を見て許可を外せるようにしておく
       var fine = st.mode === 'key' && st.senderRole === '職員';
-      document.getElementById('senderCard').hidden = fine;
-      if (fine) {
-        html = '';
-      } else if (st.mode === 'key') {
+      document.getElementById('senderCard').open = !fine;
+      document.getElementById('senderBrief').textContent = fine ? '（' + (st.sender || '') + ' から届きます）' : '';
+      if (st.mode === 'key') {
         html = '<p>学生への DM は <b>' + escapeHtml(st.sender || '（アカウントが分かりません）') + '</b> から届きます。' +
-          'だれがデプロイを更新しても変わりません。</p>' +
+          'だれがデプロイを更新しても変わりません。支援室アカウントでなければ、許可し直してください。</p>' +
           // 名簿で見分ける（メールの形では、支援室アカウントと学生を見分けられない）
-          (st.senderRole === null ? '<div class="notice info">送り主が名簿のだれかを確かめられませんでした。しばらくして「状態を確かめ直す」を押してください。</div>'
+          (fine ? ''
+            : st.senderRole === null ? '<div class="notice info">送り主が名簿のだれかを確かめられませんでした。しばらくして「状態を確かめ直す」を押してください。</div>'
             : '<div class="notice warn">名簿の職員のアカウントではありません。支援室アカウントで許可し直してください。</div>') +
           '<div class="acts">' + (st.authUrl ? authBtn('許可し直す', false) : '') + again + forget + '</div>';
       } else if (st.mode === 'broken') {
