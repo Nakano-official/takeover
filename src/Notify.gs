@@ -299,6 +299,28 @@ function dmFailureText_(result, nameById) {
  * @param {Array<{sent:boolean}>} people  DM を送ろうとした相手
  * @param {Array<string>} errors
  */
+/**
+ * 届かなかった知らせの理由をログ（Cloud Logging・clasp logs で読める）に残す（2026-12-08）。
+ * 締切の知らせが「通知失敗」になったのに、理由がどこにも残っておらず原因を調べられなかったため。
+ * 通知失敗は error、一部未達は warn。氏名や本文は書かない（staff_id と理由だけ）。
+ * @param {string} what  何の知らせか（例：'締切の知らせ'）
+ * @param {string} vacancyId
+ * @param {string} status  notifyStatusOf_ の値
+ * @param {Array<{staff_id, sent, reason}>} people
+ * @param {Array<string>} errors
+ */
+function logNotifyFailure_(what, vacancyId, status, people, errors) {
+  if (status === NOTIFY_STATUS.DONE) return;
+  const notSent = (people || []).filter(function (p) { return !p.sent; }).map(function (p) {
+    return String(p.staff_id).trim() + '（' + (String(p.reason || '').trim() || '理由なし') + '）';
+  });
+  const line = what + ' ' + vacancyId + ': ' + status +
+    ((errors || []).length ? ' / ' + errors.join(' / ') : '') +
+    (notSent.length ? ' / 届かなかった人: ' + notSent.join(', ') : '');
+  if (status === NOTIFY_STATUS.FAILED) console.error(line);
+  else console.warn(line);
+}
+
 function notifyStatusOf_(staffOk, people, errors) {
   const sentCount = people.filter(function (c) { return c.sent; }).length;
   if (!staffOk && sentCount === 0) return NOTIFY_STATUS.FAILED;
@@ -517,6 +539,7 @@ function notifyNewVacancy_(vacancyId, reopened, byName) {
     result.errors.push('ステータス更新: ' + e.message);
   }
   result.notify_status = status;
+  logNotifyFailure_('代行の依頼', vacancyId, status, result.candidates, result.errors);
 
   return result;
 }
@@ -804,6 +827,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion, byName) {
     result.errors.push('ステータス更新: ' + e.message);
   }
   result.notify_status = status;
+  logNotifyFailure_('締切の知らせ', vacancyId, status, result.others, result.errors);
   return result;
 }
 

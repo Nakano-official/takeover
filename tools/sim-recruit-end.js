@@ -136,6 +136,58 @@ h.setUser({ staff_id: 'S3', name: '候補 三郎', role: '学生' });
 const late = G.respondToVacancy(r.vacancy_id, '承諾');
 h.check(late.ok === false && late.deadline === true && /授業が終わったため/.test(late.message), '授業が終わったあとの承諾は受け付けない');
 
+h.section('3b) ★締切の知らせが届かなかったら、理由をログに残す（2026-12-08：「通知失敗」の理由がどこにも無かった）');
+{
+  const logged = { error: [], warn: [] };
+  const realConsole = h.context.console;
+  h.context.console = Object.assign({}, realConsole, {
+    error: (m) => logged.error.push(String(m)), warn: (m) => logged.warn.push(String(m)),
+  });
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  FAIL_WEBHOOK = true;
+  h.chat.down = true;
+  tick = G.closeExpiredRecruits();
+  FAIL_WEBHOOK = false;
+  h.chat.down = false;
+  h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).notify_status === '通知失敗', '職員スペースにも候補にも届かなければ「通知失敗」');
+  const line = logged.error.filter((x) => /締切の知らせ/.test(x))[0] || '';
+  h.check(line.indexOf(r.vacancy_id) !== -1 && /通知失敗/.test(line) && /職員スペース/.test(line) && /503/.test(line),
+    '★ログに、欠員ID・「通知失敗」・職員スペースに送れなかった理由（HTTP 503）を残す');
+  h.check(/届かなかった人: S3（/.test(line) && /接続できません/.test(line), '★DM が届かなかった人（staff_id）と理由も残す');
+  h.check(!/候補 三郎|欠勤 一郎|相方 二郎/.test(logged.error.concat(logged.warn).join('\n')), 'ログに氏名は書かない');
+
+  // 一部だけ届かない（職員スペースには届いた）ときは warn。全部届いたら何も残さない
+  logged.error.length = 0; logged.warn.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  h.chat.down = true;
+  tick = G.closeExpiredRecruits();
+  h.chat.down = false;
+  h.check(logged.error.filter((x) => /締切の知らせ/.test(x)).length === 0 && logged.warn.some((x) => /締切の知らせ/.test(x) && /一部通知/.test(x)),
+    '職員スペースに届いて DM だけ届かなければ、warn で残す');
+  logged.error.length = 0; logged.warn.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  tick = G.closeExpiredRecruits();
+  h.check(!logged.error.concat(logged.warn).some((x) => /締切の知らせ/.test(x)), '全部届いたら何も残さない');
+
+  // トリガーの実行のエラー（例外）も、verbose でなくてもログに残す
+  logged.error.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(SOON);
+  FAIL_WEBHOOK = true;
+  tick = G.closeExpiredRecruits();
+  FAIL_WEBHOOK = false;
+  h.check(tick.errors.length === 1 && logged.error.some((x) => /closeExpiredRecruits のエラー/.test(x) && x.indexOf(r.vacancy_id) !== -1),
+    '★時間トリガーのエラーは、verbose でなくてもログに残す');
+  h.context.console = realConsole;
+}
+
 h.section('4) 授業が終わってからの欠勤連絡 → 募集しない');
 setup(ENDED);
 r = G.submitAbsence('C001', T.today());
