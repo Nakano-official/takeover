@@ -107,7 +107,7 @@ function precompute(pages, params, opts) {
   tryPut('getStaffRoster', function () { return G.getStaffRoster(); });
   // 名簿の「DM の送り主」（issue #75）。鍵は Google とのやり取りなので、許可済みの形を架空のアカウントで出す
   tryPut('getDmSenderStatus', function () {
-    return { mode: 'key', sender: 'shienshitsu@example.invalid', deployer: 'developer@example.invalid', brokenAt: '', brokenReason: '',
+    return { mode: 'key', sender: 'shienshitsu@example.invalid', senderRole: '職員', deployer: 'developer@example.invalid', brokenAt: '', brokenReason: '',
       ready: true, authUrl: '#', redirectUri: 'https://script.google.com/macros/d/SCRIPT_ID/usercallback' };
   });
   tryPut('getRegistrations', function () { return G.getRegistrations(); });
