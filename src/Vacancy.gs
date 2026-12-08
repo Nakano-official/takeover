@@ -910,7 +910,12 @@ function getVacanciesForManage() {
     answerByVacancy[vid][sid] = r.answer;
   });
 
-  return allVacancies.map(function (v) {
+  // 前の学期の確定済みの欠員は出さない（issue #115）。決着していない欠員は古くても出す（職員の判断が残っている）
+  const since = manageListSince_(readTerms_());
+  return allVacancies.filter(function (v) {
+    if (!String(v.result || '').trim()) return true;
+    return !since || dateToStr_(v.date) >= since;
+  }).map(function (v) {
     const vid = String(v.vacancy_id).trim();
     const course = courseById[String(v.course_id).trim()] || {};
     const p = periodById[String(course.period || '').trim()] || {};
@@ -963,6 +968,8 @@ function getVacanciesForManage() {
       period: String(course.period || '').trim(),
       periodLabel: periodLabelOf_(course.period, periodById[String(course.period || '').trim()]),
       time: courseTimeText_(course, periodById),   // 移動を含む勤務時間（D58）
+      // 並べ替えの鍵（日付＋始まりの時刻）。画面が新しい順・近い順に並べる（issue #115）
+      sortKey: dateToStr_(v.date) + ' ' + (course.course_id ? hhmmText_(courseWorkSpan_(course, periodById).start) : ''),
       absentName: nameById[String(v.absent_staff_id).trim()] || v.absent_staff_id,
       result: String(v.result || '').trim(),
       substituteName: subId ? (nameById[subId] || subId) : '',
@@ -986,6 +993,22 @@ function getVacanciesForManage() {
       notify_status: String(v.notify_status || '').trim(),
     };
   });
+}
+
+/**
+ * 欠員補充管理に確定済みの欠員を出す最初の日（issue #115）。今の学期の始まり。
+ * 今日を含む学期のうち、いちばん早く始まったもの（後期と4Qなら後期）。学期の合間は、直前に始まった学期。
+ * 学期が1つも無ければ空（＝絞らない）。
+ * @param {Array<{start_date, end_date}>} terms
+ * @return {string} YYYY-MM-DD か ''
+ */
+function manageListSince_(terms) {
+  const today = todayJst_();
+  const started = (terms || []).filter(function (t) { return t.start_date && t.start_date <= today; });
+  if (!started.length) return '';
+  const current = started.filter(function (t) { return t.end_date && today <= t.end_date; });
+  const pick = current.length ? current : started;
+  return pick.map(function (t) { return t.start_date; }).sort()[current.length ? 0 : pick.length - 1];
 }
 
 /** 休講の日の欠員なら止める（代行の確定・issue #46）。見つからないときは後段が理由つきで止める */
