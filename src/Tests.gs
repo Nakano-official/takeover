@@ -437,6 +437,11 @@ function showConfig() {
   }
 
   const props = PropertiesService.getScriptProperties();
+  // DM の送り主（D69）。DM の許可は、このスクリプトと同じ Cloud のプロジェクトにあるので、
+  // 支援室以外のアカウントで許可すると、そのアカウントのこのスクリプトへの許可にも関わりうる（2026-12-08）
+  Logger.log('[DM の送り主] ' + (props.getProperty('DM_REFRESH_TOKEN')
+    ? (props.getProperty('DM_SENDER_EMAIL') || '(鍵はあるがアカウント不明)')
+    : '(鍵なし・デプロイした人から届く)'));
   const keys = ['SPREADSHEET_ID', 'CONTACTS_SPREADSHEET_ID', 'CALENDAR_ID',
     'CHAT_WEBHOOK_URL', 'DEVICE_TOKEN'];
   Logger.log('--- スクリプトプロパティ ---');
