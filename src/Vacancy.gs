@@ -1166,6 +1166,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
       'Setup.js の migrateAddVacancyCloseNotifiedAt() を1回実行してください。';
     out.errors.push(msg);
     say('❌ ' + msg);
+    console.error('closeExpiredRecruits のエラー: ' + msg);   // トリガーからでも残す（PR #112 のレビュー）
     return out;
   }
 
@@ -1231,6 +1232,9 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
 
   say('締切チェック完了: 対象 ' + out.scanned + '件 / 通知 ' + out.notified.length + '件 / まだ決まっていない知らせ ' + out.alerted.length +
     '件 / 過去分マーク ' + out.marked.length + '件 / エラー ' + out.errors.length + '件');
+  // トリガーから動くときは verbose でないので、エラーは何も残らなかった（2026-12-08）。clasp logs で読めるように残す
+  // 外の応答の本文は出さない（logReason_・PR #112 のレビュー）。返り値の out.errors はそのまま（エディタからの確認用）
+  if (out.errors.length) console.error('closeExpiredRecruits のエラー: ' + out.errors.map(logReason_).join(' / '));
   return out;
 }
 

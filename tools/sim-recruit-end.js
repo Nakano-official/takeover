@@ -15,7 +15,8 @@ const { Harness } = require('./gas-harness');
 
 const posts = [];   // 職員スペースへ送った文面
 let FAIL_WEBHOOK = false;   // true のあいだ、職員スペースへの送信を失敗させる（HTTP 503）
-const res = (code) => ({ getResponseCode: () => code, getContentText: () => (code === 200 ? '' : 'unavailable') });
+// 失敗の本文には、外のサービスが何を書くか分からない（試験では利用者の情報らしきものを入れておき、ログに出ないことを確かめる）
+const res = (code) => ({ getResponseCode: () => code, getContentText: () => (code === 200 ? '' : 'unavailable 架空 花子 090-0000-9999') });
 const h = new Harness();
 h.stub({
   UrlFetchApp: {
@@ -135,6 +136,85 @@ h.check(closedDm.length === 1 && /授業が終わったため/.test(closedDm[0])
 h.setUser({ staff_id: 'S3', name: '候補 三郎', role: '学生' });
 const late = G.respondToVacancy(r.vacancy_id, '承諾');
 h.check(late.ok === false && late.deadline === true && /授業が終わったため/.test(late.message), '授業が終わったあとの承諾は受け付けない');
+
+h.section('3b) ★締切の知らせが届かなかったら、理由をログに残す（2026-12-08：「通知失敗」の理由がどこにも無かった）');
+{
+  const logged = { error: [], warn: [] };
+  const realConsole = h.context.console;
+  h.context.console = Object.assign({}, realConsole, {
+    error: (m) => logged.error.push(String(m)), warn: (m) => logged.warn.push(String(m)),
+  });
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  FAIL_WEBHOOK = true;
+  h.chat.down = true;
+  tick = G.closeExpiredRecruits();
+  FAIL_WEBHOOK = false;
+  h.chat.down = false;
+  h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).notify_status === '通知失敗', '職員スペースにも候補にも届かなければ「通知失敗」');
+  const line = logged.error.filter((x) => /締切の知らせ/.test(x))[0] || '';
+  h.check(line.indexOf(r.vacancy_id) !== -1 && /通知失敗/.test(line) && /職員スペース/.test(line) && /503/.test(line),
+    '★ログに、欠員ID・「通知失敗」・職員スペースに送れなかった理由（HTTP 503）を残す');
+  h.check(/届かなかった人: S3（/.test(line) && /接続できません/.test(line), '★DM が届かなかった人（staff_id）と理由も残す');
+  h.check(!/候補 三郎|欠勤 一郎|相方 二郎/.test(logged.error.concat(logged.warn).join('\n')), 'ログに氏名は書かない');
+  h.check(!/架空 花子|090-0000-9999|unavailable/.test(logged.error.join('\n')),
+    '★Webhook の応答の本文はログに出さない（HTTP の番号まで・PR #112 のレビュー）');
+  // Chat API のエラーの文も出さない
+  logged.error.length = 0; logged.warn.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  h.chat.fail['y259003@mail.ryukoku.ac.jp'] = true;
+  tick = G.closeExpiredRecruits();
+  delete h.chat.fail['y259003@mail.ryukoku.ac.jp'];
+  const w = logged.warn.filter((x) => /締切の知らせ/.test(x))[0] || '';
+  h.check(/S3（Chat API（HTTP 403）/.test(w) && !/does not have permission/.test(w),
+    '★Chat API のエラーは HTTP の番号まで（エラーの文は出さない）');
+  // 例外の文に入った URL（Webhook の鍵を含みうる）は伏せる
+  h.check(G.logReason_('職員スペース: Exception: Address unavailable: https://chat.googleapis.com/v1/spaces/X/messages?key=k&token=t') ===
+    '職員スペース: Exception: Address unavailable: (URL)', '★例外の文の URL は伏せる');
+  h.check(G.logReason_('本人の確認がまだのため送っていません') === '本人の確認がまだのため送っていません', 'このシステムの決まった文はそのまま');
+
+  // 一部だけ届かない（職員スペースには届いた）ときは warn。全部届いたら何も残さない
+  logged.error.length = 0; logged.warn.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  h.chat.down = true;
+  tick = G.closeExpiredRecruits();
+  h.chat.down = false;
+  h.check(logged.error.filter((x) => /締切の知らせ/.test(x)).length === 0 && logged.warn.some((x) => /締切の知らせ/.test(x) && /一部通知/.test(x)),
+    '職員スペースに届いて DM だけ届かなければ、warn で残す');
+  logged.error.length = 0; logged.warn.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(ENDED);
+  tick = G.closeExpiredRecruits();
+  h.check(!logged.error.concat(logged.warn).some((x) => /締切の知らせ/.test(x)), '全部届いたら何も残さない');
+
+  // トリガーの実行のエラー（例外）も、verbose でなくてもログに残す
+  logged.error.length = 0;
+  setup(FAR);
+  r = G.submitAbsence('C001', T.today());
+  moveClassTo(SOON);
+  FAIL_WEBHOOK = true;
+  tick = G.closeExpiredRecruits();
+  FAIL_WEBHOOK = false;
+  h.check(tick.errors.length === 1 && logged.error.some((x) => /closeExpiredRecruits のエラー/.test(x) && x.indexOf(r.vacancy_id) !== -1),
+    '★時間トリガーのエラーは、verbose でなくてもログに残す');
+  h.check(!/架空 花子|090-0000-9999|unavailable/.test(logged.error.join(' ')) && logged.error.some((x) => /HTTP 503）/.test(x)),
+    '★「まだ決まっていません」が送れなかったときも、Webhook の応答の本文はログに出さない（HTTP の番号まで・PR #112 のレビュー）');
+  // 列が無くて止まったときも残す（全件の締切が止まる・PR #112 のレビュー）
+  logged.error.length = 0;
+  const heads = h.headers.vacancies;
+  h.headers.vacancies = heads.filter((x) => x !== 'close_notified_at');
+  tick = G.closeExpiredRecruits();
+  h.headers.vacancies = heads;
+  h.check(tick.errors.length === 1 && logged.error.some((x) => /close_notified_at/.test(x) && /migrateAddVacancyCloseNotifiedAt/.test(x)),
+    '★close_notified_at 列が無くて止まったときも、必要な移行をログに残す');
+  h.context.console = realConsole;
+}
 
 h.section('4) 授業が終わってからの欠勤連絡 → 募集しない');
 setup(ENDED);
