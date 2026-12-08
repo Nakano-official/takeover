@@ -312,13 +312,24 @@ function dmFailureText_(result, nameById) {
 function logNotifyFailure_(what, vacancyId, status, people, errors) {
   if (status === NOTIFY_STATUS.DONE) return;
   const notSent = (people || []).filter(function (p) { return !p.sent; }).map(function (p) {
-    return String(p.staff_id).trim() + '（' + (String(p.reason || '').trim() || '理由なし') + '）';
+    return String(p.staff_id).trim() + '（' + (logReason_(p.reason) || '理由なし') + '）';
   });
   const line = what + ' ' + vacancyId + ': ' + status +
-    ((errors || []).length ? ' / ' + errors.join(' / ') : '') +
+    ((errors || []).length ? ' / ' + errors.map(logReason_).join(' / ') : '') +
     (notSent.length ? ' / 届かなかった人: ' + notSent.join(', ') : '');
   if (status === NOTIFY_STATUS.FAILED) console.error(line);
   else console.warn(line);
+}
+
+/**
+ * ログに出す理由を、決まった形だけにする（PR #112 のレビュー）。外の応答の本文（Webhook の本文・Chat API のエラーの文）は
+ * 何が入っているか分からないので、HTTP の番号まででやめる。例外の文は URL（Webhook の鍵を含む）を伏せ、長さを切る。
+ */
+function logReason_(s) {
+  const t = String(s == null ? '' : s).trim();
+  const http = t.match(/^(.*?HTTP \d{3}）)/);
+  if (http) return http[1];
+  return t.replace(/https?:\/\/[^\s）)」]+/g, '(URL)').slice(0, 120);
 }
 
 function notifyStatusOf_(staffOk, people, errors) {

@@ -1166,6 +1166,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
       'Setup.js の migrateAddVacancyCloseNotifiedAt() を1回実行してください。';
     out.errors.push(msg);
     say('❌ ' + msg);
+    console.error('closeExpiredRecruits のエラー: ' + msg);   // トリガーからでも残す（PR #112 のレビュー）
     return out;
   }
 
