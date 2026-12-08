@@ -196,13 +196,16 @@ function dmSenderAuthUrl_(by) {
   }).join('&');
 }
 
-/** 許可したアカウントが名簿で何か。名簿に無ければ ''。読めなくても欄は出す */
+/**
+ * 許可したアカウントが名簿で何か。名簿に無ければ ''。名簿が読めなければ null（「名簿に無い」と区別する・PR #106 のレビュー）。
+ * 読めなくても欄は出す
+ */
 function dmSenderRoleOf_(email) {
   try {
     const who = lookupIdentity_(email);
     return who ? String(who.role || '').trim() : '';
   } catch (e) {
-    return '';
+    return null;
   }
 }
 
@@ -216,7 +219,7 @@ function getDmSenderStatus() {
   return {
     mode: !hasKey ? 'deployer' : (broken ? 'broken' : 'key'),
     sender: sender,
-    // 送り主が名簿で何か（'職員' / '学生' / ''＝名簿に無い）。支援室アカウントも学生も同じ @mail.ryukoku.ac.jp なので、
+    // 送り主が名簿で何か（'職員' / '学生' / ''＝名簿に無い / null＝名簿が読めなかった）。支援室アカウントも学生も同じ @mail.ryukoku.ac.jp なので、
     // メールの形では見分けられない（2026-12-07、支援室アカウントで許可したのに「学生のアカウントのようです」と出た）
     senderRole: sender ? dmSenderRoleOf_(sender) : '',
     deployer: String(Session.getEffectiveUser().getEmail() || ''),

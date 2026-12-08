@@ -329,7 +329,8 @@ h.check(G.chatApiToken_() === 'a1', '受け取った鍵をすぐ使える');
   h.check(roleOf('nobody@mail.ryukoku.ac.jp') === '' && roleOf('x@gmail.com') === '', '名簿に無ければ空');
   const keep = h.context.lookupIdentity_;
   h.context.lookupIdentity_ = () => { throw new Error('読めない'); };
-  h.check(roleOf('shien@mail.ryukoku.ac.jp') === '' && G.getDmSenderStatus().mode === 'key', '名簿が読めなくても、欄は出す');
+  h.check(roleOf('shien@mail.ryukoku.ac.jp') === null && G.getDmSenderStatus().mode === 'key',
+    '★名簿が読めなければ null（「名簿に無い」の空と分ける・PR #106 のレビュー）。欄は出す');
   h.context.lookupIdentity_ = keep;
   P('DM_SENDER_EMAIL', 'shien@example.ac.jp');
 }
@@ -379,6 +380,10 @@ h.check(st.superseded === true && h.props.DM_REFRESH_TOKEN === 'r-again' && h.pr
 
 h.section('8) 名簿の欄の出し分け');
 {
+  // 公開デモ・ヘルプの撮影の「許可済み」の例（render.js）は、支援室アカウント（職員）として出す（PR #106 のレビュー）
+  const renderSrc = fs.readFileSync(require('path').join(__dirname, 'help-shots', 'render.js'), 'utf8');
+  const stub = renderSrc.slice(renderSrc.indexOf("tryPut('getDmSenderStatus'"));
+  h.check(/senderRole: '職員'/.test(stub.slice(0, stub.indexOf('});'))), '★デモの許可済みの例は、送り主を名簿の職員として返す（注意が出ない）');
   const { loadPage } = require('./page-vm');
   const p = loadPage('roster', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
   const show = (s) => { p.ctx.SENDER = s; p.ctx.renderSender(); return p.el('sender').innerHTML; };
@@ -393,6 +398,9 @@ h.section('8) 名簿の欄の出し分け');
   h.check(/学生のアカウントで許可されています/.test(html), '★名簿で学生のアカウントで許可されていたら注意を出す');
   html = show({ mode: 'key', sender: 'someone@example.com', senderRole: '', ready: true, authUrl: 'x' });
   h.check(/名簿に無いアカウント/.test(html), '名簿に無いアカウントなら確かめるよう出す');
+  html = show({ mode: 'key', sender: 'shien@mail.ryukoku.ac.jp', senderRole: null, ready: true, authUrl: 'x' });
+  h.check(/確かめられませんでした/.test(html) && !/名簿に無い/.test(html) && !/notice warn/.test(html),
+    '★名簿が読めなかったときは「名簿に無い」と言わず、確かめ直すよう出す（PR #106 のレビュー）');
   html = show({ mode: 'broken', sender: 's@x', brokenAt: '2026-12-01 10:00', brokenReason: 'invalid_grant', ready: true, authUrl: 'x' });
   h.check(/許可が切れています/.test(html) && /送っていません/.test(html) && /許可し直す/.test(html), '★切れた：赤い知らせと「許可し直す」');
   // 「許可を外す」で Google 側の取り消しに失敗したら、手で取り消す方法を案内する

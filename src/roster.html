@@ -620,6 +620,7 @@
           'だれがデプロイを更新しても変わりません。</p>' +
           // 名簿で見分ける（メールの形では、支援室アカウントと学生を見分けられない）
           (st.senderRole === '学生' ? '<div class="notice warn">学生のアカウントで許可されています。支援室アカウントで許可し直してください。</div>'
+            : st.senderRole === null ? '<div class="notice info">送り主が名簿のだれかを確かめられませんでした。しばらくして「状態を確かめ直す」を押してください。</div>'
             : st.senderRole !== '職員' ? '<div class="notice warn">名簿に無いアカウントです。支援室アカウントか確かめてください。</div>' : '') +
           '<div class="acts">' + (st.authUrl ? authBtn('許可し直す', false) : '') + again + forget + '</div>';
       } else if (st.mode === 'broken') {
