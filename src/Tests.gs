@@ -421,6 +421,21 @@ function showConfig() {
   try { effective = Session.getEffectiveUser().getEmail(); } catch (e) { effective = '(取得不可)'; }
   Logger.log('[実行アカウント] 操作者=' + (active || '(空)') + ' / 実行権限=' + (effective || '(空)'));
 
+  // このアカウントが、このスクリプトに許可している権限（2026-12-08）。Google の同意画面は項目ごとにチェックを外せるので、
+  // 「許可済みなのにスプレッドシートだけ使えない」ことがある。足りない権限を出し、最後に許可の画面を出させる
+  var missingScopes = [];
+  try {
+    const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    const granted = info.getAuthorizedScopes() || [];
+    const short = function (s) { return String(s).replace('https://www.googleapis.com/auth/', ''); };
+    Logger.log('[許可の状態] ' + info.getAuthorizationStatus());
+    Logger.log('[許可済みの権限] ' + (granted.length ? granted.map(short).join(', ') : '(なし)'));
+    missingScopes = REQUIRED_SCOPES_.filter(function (s) { return granted.indexOf(s) === -1; });
+    Logger.log('[足りない権限] ' + (missingScopes.length ? missingScopes.map(short).join(', ') : '(なし)'));
+  } catch (e) {
+    Logger.log('[許可の状態] 取得できません: ' + e.message);
+  }
+
   const props = PropertiesService.getScriptProperties();
   const keys = ['SPREADSHEET_ID', 'CONTACTS_SPREADSHEET_ID', 'CALENDAR_ID',
     'CHAT_WEBHOOK_URL', 'DEVICE_TOKEN'];
@@ -472,7 +487,27 @@ function showConfig() {
     });
 
   Logger.log('===== 診断終了 =====');
+
+  // 足りない権限があれば、ここで許可の画面を出させる（ここで実行が止まる。許可したら、もう一度実行して ✅ を確かめる）
+  if (missingScopes.length) {
+    Logger.log('足りない権限があるので、許可の画面を出します。「すべて選択」にチェックを入れて許可してください。');
+    ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  }
 }
+
+// appsscript.json の oauthScopes と同じもの（showConfig が、足りない権限を出すのに使う）。
+// マニフェストを直したらここも直す（tools/sim-config-scopes.js が食い違いを見つける）
+const REQUIRED_SCOPES_ = [
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/calendar',
+  'https://www.googleapis.com/auth/script.external_request',
+  'https://www.googleapis.com/auth/script.scriptapp',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/chat.spaces.create',
+  'https://www.googleapis.com/auth/chat.spaces.readonly',
+  'https://www.googleapis.com/auth/chat.messages.create',
+  'https://www.googleapis.com/auth/chat.memberships.readonly',
+];
 
 // オーナーは取得できないことがある（共有ドライブ等）ので握りつぶす
 function safeOwner_(ss) {
