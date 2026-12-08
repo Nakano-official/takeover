@@ -197,6 +197,14 @@
     var DATA = null;
     var OPEN_ID = '';       // 詳細を開いている人（1人だけ）
     var ISSUE_FILTER = '';  // サマリーのチップで絞り込んでいる issue コード（'*' は「要対応すべて」）
+    var KIND_BEFORE = '';   // チップで区分を「学生スタッフ」に替えたときの、元の区分。解除したら戻す（PR #109 のレビュー）
+
+    // チップでの絞り込みを解く。チップが区分を替えていたら元に戻す
+    function clearIssueFilter() {
+      ISSUE_FILTER = '';
+      if (KIND_BEFORE) document.getElementById('kind').value = KIND_BEFORE;
+      KIND_BEFORE = '';
+    }
 
     // issue コード → 画面の文言。「何が起きるか」まで書く（項目名だけだと重さが伝わらない）
     var ISSUES = {
@@ -467,7 +475,7 @@
     // 状態の欄を閉じたら、数のボタンでの絞り込みを解く（閉じたまま絞り込まれていると、理由が見えない・issue #108）
     document.getElementById('stateCard').addEventListener('toggle', function () {
       if (this.open || !ISSUE_FILTER) return;
-      ISSUE_FILTER = '';
+      clearIssueFilter();
       render();
     });
 
@@ -476,8 +484,14 @@
       if (!btn) return;
       var code = btn.getAttribute('data-issue');
       // 「学生スタッフ N 人」（code なし）は絞り込み解除。同じチップの再押下でも解除する。
-      ISSUE_FILTER = (!code || ISSUE_FILTER === code) ? '' : code;
-      if (ISSUE_FILTER) document.getElementById('kind').value = 'student';
+      if (!code || ISSUE_FILTER === code) {
+        clearIssueFilter();
+      } else {
+        var kind = document.getElementById('kind');
+        if (!ISSUE_FILTER && kind.value !== 'student') KIND_BEFORE = kind.value;   // 最初にチップを押したときの区分を覚える
+        ISSUE_FILTER = code;
+        kind.value = 'student';
+      }
       render();
     });
 
@@ -486,6 +500,8 @@
       el.addEventListener('input', render);
       el.addEventListener('change', render);
     });
+    // 区分を自分で選び直したら、それを優先する（解除しても戻さない）
+    document.getElementById('kind').addEventListener('change', function () { KIND_BEFORE = ''; });
 
     // ── 氏名・電話・学籍番号を直す（D64・D65）──────────────────────
     //

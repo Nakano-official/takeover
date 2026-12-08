@@ -370,8 +370,21 @@ h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタ�
   h.check(!!m && /id="summary"/.test(m[2]) && /id="dmCheck"/.test(m[2]), '数のボタンと「DM の承認を確かめる」は欄の中のまま');
   h.check(!!m && !/id="rosterMsg"/.test(m[2]) && !/id="pending"/.test(m[2]) && /id="rosterMsg"/.test(src) && /id="pending"/.test(src),
     '★画面全体の知らせと承認待ちは、欄を閉じていても見えるように欄の外に置く');
-  h.check(/getElementById\('stateCard'\)\.addEventListener\('toggle'[\s\S]{0,200}ISSUE_FILTER = ''/.test(src),
+  h.check(/getElementById\('stateCard'\)\.addEventListener\('toggle'[\s\S]{0,200}clearIssueFilter\(\)/.test(src),
     '欄を閉じたら、数のボタンでの絞り込みを解く');
+  // チップが区分を「学生スタッフ」に替えていたら、解いたときに元の区分（全員・職員）に戻す（PR #109 のレビュー）
+  page2.el('kind').value = 'all';
+  page2.ctx.ISSUE_FILTER = ''; page2.ctx.KIND_BEFORE = '';
+  // チップを押したときの処理（summary の click）と同じ手順を、画面の関数で再現する
+  const vm = require('vm');
+  vm.runInContext("(function(){ var kind = document.getElementById('kind'); if (!ISSUE_FILTER && kind.value !== 'student') KIND_BEFORE = kind.value; ISSUE_FILTER = 'skills'; kind.value = 'student'; })()", page2.ctx);
+  h.check(page2.el('kind').value === 'student' && page2.ctx.KIND_BEFORE === 'all', 'チップで絞ると区分は学生スタッフ・元の区分を覚える');
+  page2.ctx.clearIssueFilter();
+  h.check(page2.ctx.ISSUE_FILTER === '' && page2.el('kind').value === 'all' && page2.ctx.KIND_BEFORE === '',
+    '★絞り込みを解くと（欄を閉じたときも）、区分を「全員」に戻す（職員が一覧に戻る）');
+  h.check(/if \(!ISSUE_FILTER && kind\.value !== 'student'\) KIND_BEFORE = kind\.value;/.test(src) &&
+    /getElementById\('kind'\)\.addEventListener\('change', function \(\) \{ KIND_BEFORE = ''; \}\)/.test(src),
+    '画面のチップの処理は上と同じ手順で覚え、区分を自分で選び直したら戻さない');
   page2.ctx.DATA = { rows: [], summary: { students: 0, needsAction: 0, noSkills: 0, noSlots: 0, slotsStale: 0, noPhone: 0, noContact: 0, unconfirmed: 0 },
     termScope: ['後期'], pendingRegistrations: 2 };
   page2.ctx.renderSummary();
