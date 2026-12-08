@@ -34,6 +34,10 @@ check(/getAuthorizationInfo\(ScriptApp\.AuthMode\.FULL\)/.test(body) && /getAuth
   '許可済みの権限を GAS に聞く');
 check(body.indexOf('ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL)') > body.indexOf("'===== 診断終了 ====='"),
   '★許可の画面を出させるのは、診断を全部出したあと（止まる前にログを残す）');
+check(/if \(granted == null\)/.test(body) && /取得できません/.test(body),
+  '★一覧が取れない（null）ときは「取得できません」と出し、全部足りないとは言わない（PR #110 のレビュー）');
+check(!/if \(missing[A-Za-z]*\.length\) \{\s*[^}]*requireAllScopes/.test(body),
+  '★許可の画面を出すかを一覧で判断しない（requireAllScopes に任せる。足りていれば何もしない）');
 check(body.indexOf('requireEditorRun_()') !== -1 && body.indexOf('requireEditorRun_()') < body.indexOf('getAuthorizationInfo'),
   'エディタから実行したときだけ動く');
 
