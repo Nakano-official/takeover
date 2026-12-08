@@ -500,13 +500,15 @@
       render();
     });
 
+    // 区分を自分で選び直したら、チップでの絞り込みも解き、選んだ区分をそのまま使う。
+    // 次にチップを押したときは、この区分を覚えて戻す（PR #109 のレビュー）。描画（下の render）より先に登録する
+    document.getElementById('kind').addEventListener('change', function () { ISSUE_FILTER = ''; KIND_BEFORE = ''; });
+
     ['q', 'kind', 'sort'].forEach(function (id) {
       var el = document.getElementById(id);
       el.addEventListener('input', render);
       el.addEventListener('change', render);
     });
-    // 区分を自分で選び直したら、それを優先する（解除しても戻さない）
-    document.getElementById('kind').addEventListener('change', function () { KIND_BEFORE = ''; });
 
     // ── 氏名・電話・学籍番号を直す（D64・D65）──────────────────────
     //

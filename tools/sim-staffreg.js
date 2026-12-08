@@ -383,8 +383,8 @@ h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタ�
   h.check(page2.ctx.ISSUE_FILTER === '' && page2.el('kind').value === 'all' && page2.ctx.KIND_BEFORE === '',
     '★絞り込みを解くと（欄を閉じたときも）、区分を「全員」に戻す（職員が一覧に戻る）');
   h.check(/if \(!ISSUE_FILTER && kind\.value !== 'student'\) KIND_BEFORE = kind\.value;/.test(src) &&
-    /getElementById\('kind'\)\.addEventListener\('change', function \(\) \{ KIND_BEFORE = ''; \}\)/.test(src),
-    '画面のチップの処理は上と同じ手順で覚え、区分を自分で選び直したら戻さない');
+    /getElementById\('kind'\)\.addEventListener\('change', function \(\) \{ ISSUE_FILTER = ''; KIND_BEFORE = ''; \}\)[\s\S]{0,400}\['q', 'kind', 'sort'\]\.forEach/.test(src),
+    '画面のチップの処理は上と同じ手順で覚える。区分を自分で選び直したら、チップの絞り込みも解く（描画より先に）');
   page2.ctx.DATA = { rows: [], summary: { students: 0, needsAction: 0, noSkills: 0, noSlots: 0, slotsStale: 0, noPhone: 0, noContact: 0, unconfirmed: 0 },
     termScope: ['後期'], pendingRegistrations: 2 };
   page2.ctx.renderSummary();
