@@ -124,8 +124,9 @@
         </p>
       </div>
 
-      <!-- DM の送り主（issue #75）。だれがデプロイしても支援室アカウントから届くよう、支援室アカウントで許可する -->
-      <div class="card sender" id="senderCard">
+      <!-- DM の送り主（issue #75）。だれがデプロイしても支援室アカウントから届くよう、支援室アカウントで許可する。
+           職員のアカウントで許可済みのあいだは出さない（PR #106）。まだ許可していない・切れた・職員でない・確かめられないときだけ出す -->
+      <div class="card sender" id="senderCard" hidden>
         <h2>DM の送り主</h2>
         <div id="sender" class="hint">確かめています…</div>
       </div>
@@ -597,6 +598,7 @@
       google.script.run
         .withSuccessHandler(function (st) { SENDER = st; renderSender(); })
         .withFailureHandler(function (err) {
+          document.getElementById('senderCard').hidden = false;
           document.getElementById('sender').innerHTML = '<div class="notice err">確かめられませんでした：' + escapeHtml(err.message) + '</div>';
         })
         .getDmSenderStatus();
@@ -615,13 +617,17 @@
         // 戻り先は公開用の /exec。Cloud のクライアントに登録していないと Google の画面で redirect_uri_mismatch になる
         (st.redirectUri ? '<p class="hint">Google の画面で「redirect_uri_mismatch」と出たら、Cloud の OAuth クライアントの「承認済みのリダイレクト URI」に次の URL を足してください：' +
           '<code>' + escapeHtml(st.redirectUri) + '</code></p>' : '');
-      if (st.mode === 'key') {
+      // 名簿の職員のアカウントで許可済みなら、やることは無いので欄ごと出さない（PR #106）
+      var fine = st.mode === 'key' && st.senderRole === '職員';
+      document.getElementById('senderCard').hidden = fine;
+      if (fine) {
+        html = '';
+      } else if (st.mode === 'key') {
         html = '<p>学生への DM は <b>' + escapeHtml(st.sender || '（アカウントが分かりません）') + '</b> から届きます。' +
           'だれがデプロイを更新しても変わりません。</p>' +
           // 名簿で見分ける（メールの形では、支援室アカウントと学生を見分けられない）
-          (st.senderRole === '学生' ? '<div class="notice warn">学生のアカウントで許可されています。支援室アカウントで許可し直してください。</div>'
-            : st.senderRole === null ? '<div class="notice info">送り主が名簿のだれかを確かめられませんでした。しばらくして「状態を確かめ直す」を押してください。</div>'
-            : st.senderRole !== '職員' ? '<div class="notice warn">名簿に無いアカウントです。支援室アカウントか確かめてください。</div>' : '') +
+          (st.senderRole === null ? '<div class="notice info">送り主が名簿のだれかを確かめられませんでした。しばらくして「状態を確かめ直す」を押してください。</div>'
+            : '<div class="notice warn">名簿の職員のアカウントではありません。支援室アカウントで許可し直してください。</div>') +
           '<div class="acts">' + (st.authUrl ? authBtn('許可し直す', false) : '') + again + forget + '</div>';
       } else if (st.mode === 'broken') {
         html = '<div class="notice err"><b>支援室アカウントの許可が切れています。学生への DM は送っていません。</b><br>' +
