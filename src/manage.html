@@ -107,7 +107,15 @@
       }
       // 決着待ち（募集は終わったのに result が空）→ 対応中 → 確定 の順に並べる。
       // 決着待ちが一番上に来るのが D22 の肝：補充できなかった欠員こそ職員の判断が要る。
-      list.sort(function (a, b) { return rank(a) - rank(b); });
+      // 同じ区分の中は、決着待ち・確定は授業の日が新しい順、募集中は近い順（どれもこれからの授業で、急ぎを上に・issue #115）
+      list.sort(function (a, b) {
+        var ra = rank(a), rb = rank(b);
+        if (ra !== rb) return ra - rb;
+        var ka = a.sortKey || a.date || '', kb = b.sortKey || b.date || '';
+        if (ka === kb) return 0;
+        var older = ka < kb ? -1 : 1;
+        return ra === 1 ? older : -older;
+      });
       SHOWN = {};
       list.forEach(function (v) { SHOWN[v.vacancy_id] = v; });
 
