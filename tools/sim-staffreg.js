@@ -441,7 +441,7 @@ function fakeContacts(grid) {
     getLastColumn() { return grid[0].length; },
     getLastRow() { return grid.length; },
     getMaxRows() { return grid.length + 50; },
-    deleteColumn(cn) { grid.forEach((row) => row.splice(cn - 1, 1)); },
+    deleteColumn(cn) { sheet.deletedInLock.push(lockDepth > 0); grid.forEach((row) => row.splice(cn - 1, 1)); },
     getRange(r, c, nr, nc) {
       return {
         getValues() { return grid.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc).map((v) => (v === undefined ? '' : v))); },
@@ -460,6 +460,7 @@ function fakeContacts(grid) {
   // registrations：申請の偽のシート（rows に status の列を持つ行の配列。null なら無い）
   sheet.sheets = { contacts: sheet, registrations: null };
   sheet.deleted = [];
+  sheet.deletedInLock = [];
   h.context.openContactsDb_ = function () {
     return {
       getSheetByName: (n) => sheet.sheets[n] || null,
@@ -469,6 +470,10 @@ function fakeContacts(grid) {
   return sheet;
 }
 const col = (sh, name) => sh.grid[0].indexOf(name);
+// 列を消すのがロックの中かを見る（名簿の登録・修正と重ならないように・PR #123 のレビュー）
+let lockDepth = 0;
+const realWithLock = h.context.withLock_;
+h.context.withLock_ = function (fn) { lockDepth++; try { return realWithLock ? realWithLock(fn) : fn(); } finally { lockDepth--; } };
 let flushed = 0;
 h.context.SpreadsheetApp = { flush() { flushed++; } };
 const logs = [];
@@ -492,13 +497,30 @@ logs.length = 0;
 G.migrateRemoveLegacyContactsData();
 h.check(sh.grid[0].join() === 'staff_id,name,email,account,phone,webhook_url,confirmed_at' && sh.deleted.length === 0 &&
   logs.some((m) => /申請中.*1 件/.test(m)), '★registrations に「申請中」が残っていれば、何も消さない');
+// status の見出しが無ければ、申請が済んだか確かめられないので消さない
+sh.sheets.registrations = { getLastRow: () => 2, getLastColumn: () => 2,
+  getRange: () => ({ getValues: () => [['registration_id', 'email']] }) };
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /status の見出し/.test(m)),
+  '★registrations に status の見出しが無ければ、何も消さない（PR #123 のレビュー）');
+// email があるのに account が空の行があれば、消さない（学籍番号を作る手がかりが無くなる）
+sh.grid.push(['S2', '空欄 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '', '2026-01-01']);
+sh.sheets.registrations = regSheet(['承認済']);
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /4 行目|4行目|の 4 行目/.test(m) && /account が空/.test(m)),
+  '★email があるのに account が空の行があれば、何も消さず、その行を知らせる（PR #123 のレビュー）');
+sh.grid[3][3] = 'Y240002';   // 学籍番号を入れれば進める
 // 済んだ申請だけなら、2列とシートを消す
 sh.sheets.registrations = regSheet(['承認済', '却下']);
 logs.length = 0;
 G.migrateRemoveLegacyContactsData();
 h.check(sh.grid[0].join() === 'staff_id,name,account,phone,confirmed_at', '★contacts の email・webhook_url の列を消す（ほかの列はそのまま）');
-h.check(sh.grid[2].join() === 'S1,既存 学生,Y240001,090-0000-0001,2026-01-01', '★残す列の値はずれない（右の列から消す）');
+h.check(sh.grid[2].join() === 'S1,既存 学生,Y240001,090-0000-0001,2026-01-01' && sh.grid[3].join() === 'S2,空欄 太郎,Y240002,,2026-01-01',
+  '★残す列の値はずれない（右の列から消す）');
 h.check(sh.deleted.join() === 'registrations', '★registrations シートを消す');
+h.check(sh.deletedInLock.length === 2 && sh.deletedInLock.every(Boolean), '★列を消すのはロックの中（名簿の登録・修正と重ならない・PR #123 のレビュー）');
 // 2回目は何もしない
 logs.length = 0;
 G.migrateRemoveLegacyContactsData();

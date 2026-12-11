@@ -332,29 +332,66 @@ const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'confirmed_at']
  *   - contacts の email 列（D65 の移行の前に本人の特定に使っていた）
  *   - contacts の webhook_url 列（学生が作った個人スペースの Webhook。学生への通知は DM になった・D65）
  *   - registrations シート（以前の利用申請・D28。D64 で職員が名簿から登録するようになった）
- * **消したデータは戻せない**。registrations に「申請中」が残っていれば、何も消さずに止まる。
- * contacts に account 列が無ければ（本人の特定に使う列）、何も消さずに止まる。2回目以降は何もしない。
+ * **消したデータは戻せない**。次のときは何も消さずに止まる（2回目以降は何もしない）：
+ *   - contacts に account 列が無い（本人の特定に使う列）
+ *   - email があるのに account が空の行がある（その人の学籍番号を作る手がかりまで消える・PR #123 のレビュー）
+ *   - registrations に「申請中」が残っている・status の見出しが無くて確かめられない
+ * 消すあいだは連絡先DBのロック（withLock_）を取る。名簿の登録・修正が見出しを読んでから書くまでの間に
+ * 列が消えると、ずれた列に書いてしまうため（PR #123 のレビュー）。
  * 先に、この関数の入った版を clasp push してデプロイを更新しておく（古い版は消す列を読み書きする）。
  */
 function migrateRemoveLegacyContactsData() {
   requireEditorRun_();
   const ss = openContactsDb_();
-  const sheet = ss.getSheetByName('contacts');
-  if (!sheet) { Logger.log('❌ contacts シートが見つかりません。'); return; }
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
-  if (headers.indexOf(ACCOUNT_COL) === -1) {
-    Logger.log('❌ contacts に account 列がありません。本人を特定できなくなるので、何も消していません。');
+  const done = withLock_(function () { return removeLegacyContactsDataLocked_(ss); });
+  if (!done) return;
+  if (!done.dropped.length && !done.reg) {
+    Logger.log('✅ 消すものはありません（済んでいます）。');
     return;
+  }
+  Logger.log('✅ 消しました：' + done.dropped.map(function (n) { return 'contacts の ' + n + ' 列'; })
+    .concat(done.reg ? ['registrations シート'] : []).join('・'));
+}
+
+/** migrateRemoveLegacyContactsData の本体（ロックの中で呼ぶ）。止めたときは null */
+function removeLegacyContactsDataLocked_(ss) {
+  const sheet = ss.getSheetByName('contacts');
+  if (!sheet) { Logger.log('❌ contacts シートが見つかりません。'); return null; }
+  const trimHeaders = function (sh) {
+    return sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  };
+  const headers = trimHeaders(sheet);
+  const ac = headers.indexOf(ACCOUNT_COL);
+  if (ac === -1) {
+    Logger.log('❌ contacts に account 列がありません。本人を特定できなくなるので、何も消していません。');
+    return null;
+  }
+  const em = headers.indexOf('email');
+  if (em !== -1 && sheet.getLastRow() > 1) {
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+    const missing = [];
+    rows.forEach(function (r, k) {
+      if (String(r[em]).trim() && !String(r[ac]).trim()) missing.push(k + 2);
+    });
+    if (missing.length) {
+      Logger.log('❌ contacts の ' + missing.join('・') + ' 行目は、email があるのに account が空です。' +
+        'account に学籍番号（メールの「@より前」の大文字）を入れてから、もう一度実行してください。何も消していません。');
+      return null;
+    }
   }
   const reg = ss.getSheetByName('registrations');
   if (reg && reg.getLastRow() > 1) {
-    const rh = reg.getRange(1, 1, 1, reg.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
-    const st = rh.indexOf('status');
-    const pending = st === -1 ? 0 : reg.getRange(2, st + 1, reg.getLastRow() - 1, 1).getValues()
+    const st = trimHeaders(reg).indexOf('status');
+    if (st === -1) {
+      Logger.log('❌ registrations に status の見出しがなく、申請が済んでいるか確かめられません。何も消していません。');
+      return null;
+    }
+    const pending = reg.getRange(2, st + 1, reg.getLastRow() - 1, 1).getValues()
       .filter(function (r) { return String(r[0]).trim() === '申請中'; }).length;
     if (pending) {
-      Logger.log('❌ registrations に「申請中」が ' + pending + ' 件あります。何も消していません。');
-      return;
+      Logger.log('❌ registrations に「申請中」が ' + pending + ' 件あります。何も消していません。' +
+        '申請の画面はもう無いので、その人を「スタッフの登録」の画面で登録してから、registrations の status を「却下」に書き換えて、もう一度実行してください。');
+      return null;
     }
   }
 
@@ -365,13 +402,7 @@ function migrateRemoveLegacyContactsData() {
   drop.forEach(function (x) { sheet.deleteColumn(x.col); });
   if (reg) ss.deleteSheet(reg);
   invalidateSheetCache_('contacts'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
-
-  if (!drop.length && !reg) {
-    Logger.log('✅ 消すものはありません（済んでいます）。');
-    return;
-  }
-  Logger.log('✅ 消しました：' + drop.map(function (x) { return 'contacts の ' + x.name + ' 列'; })
-    .concat(reg ? ['registrations シート'] : []).join('・'));
+  return { dropped: drop.map(function (x) { return x.name; }).reverse(), reg: !!reg };
 }
 
 /**

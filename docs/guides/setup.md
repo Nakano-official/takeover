@@ -247,8 +247,8 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 3. そのURLをスクリプトプロパティ `CHAT_WEBHOOK_URL` に登録。
 4. GAS の `testNotify` で疎通確認（Chatに届けばOK）。
 
-> スタッフ個別のWebhookは**学生本人が作成し、利用登録の申請かマイページで自分で登録する**。
-> 作り方は画面の中に同梱してある（D46）ので、職員が案内を配る必要はない。
+> 学生スタッフへの通知は、支援室アカウントから Google Chat の **DM** で届く（D65・D69）。学生が Webhook を作る必要はない。
+> 送り主の設定は `docs/guides/dm-sender.md`。スタッフ個別の Webhook（以前の D46）は使わなくなった（issue #113）。
 
 ---
 
