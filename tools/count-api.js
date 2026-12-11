@@ -107,7 +107,7 @@ h.stub({
   },
   HtmlService: {
     createTemplateFromFile() {
-      return { evaluate() { const o = { setTitle() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
+      return { evaluate() { const o = { setTitle() { return o; }, setFaviconUrl() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
     },
     createHtmlOutputFromFile(name) {
       const text = fs.readFileSync(path.join(SRC_DIR, name + '.html'), 'utf8');

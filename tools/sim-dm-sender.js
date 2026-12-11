@@ -60,7 +60,7 @@ h.stub({
     },
   },
   HtmlService: {
-    createHtmlOutput: (html) => { const o = { html: html, setTitle: () => o }; return o; },
+    createHtmlOutput: (html) => { const o = { html: html, setTitle: () => o, setFaviconUrl: (u) => { o.favicon = u; return o; } }; return o; },
   },
   UrlFetchApp: {
     fetch: function (url, o) {
@@ -267,6 +267,7 @@ h.check(G.isDmAuthReturn_({ state: state1, code: 'c' }) && !G.isDmAuthReturn_({ 
   'state が dmauth- で始まるときだけ、許可の戻りとして扱う');
 let out = ret({ state: state1, code: 'c' }, { staff_id: 'S1', name: '学生', role: '学生' });
 h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '★職員でなければ保存しない');
+h.check(/^https:\/\/.+\.png$/.test(out.favicon || ''), '許可のあとの画面にも、タブのアイコンを付ける（PR #128 のレビュー）');
 out = ret({ state: state1, code: 'c' }, null);
 h.check(/許可できませんでした/.test(out.html) && !h.props.DM_REFRESH_TOKEN, '名簿に無いアカウントでも保存しない');
 out = ret({ state: 'dmauth-wrong', code: 'c' }, staffUser);

@@ -30,6 +30,7 @@ h.stub({
         evaluate: function () {
           const out = { file: file, user: t.user };
           out.setTitle = function () { return out; };
+          out.setFaviconUrl = function () { return out; };
           out.addMetaTag = function () { return out; };
           out.setXFrameOptionsMode = function () { rendered.push(out); return out; };
           return out;

@@ -232,9 +232,15 @@ function renderPage_(config, pageKey, user, params) {
   return template
     .evaluate()
     .setTitle(config.title + ' | 支援室シフト管理')
+    .setFaviconUrl(FAVICON_URL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
+
+// タブのアイコン。Web アプリは Google の枠の中で開かれるので、画面の <link rel="icon"> は効かず、ここで指定する。
+// Google のサーバーが取りに行くので、だれでも開ける https の URL に置く：公開デモ（GitHub Pages・D62）と同じ場所。
+// 元の画像は tools/demo-site/favicon.png（main に入ると demo-site.yml が載せる）
+const FAVICON_URL = 'https://nakano-official.github.io/takeover/favicon.png';
 
 /**
  * 全画面共通のヘッダー＋ナビHTMLを組み立てる。
@@ -365,6 +371,7 @@ function renderMessage_(heading, message) {
     '<body><div class="box"><h1>' + safeHeading + '</h1><p>' + safeMessage + '</p></div></body></html>';
   return HtmlService.createHtmlOutput(html)
     .setTitle(heading + ' | 支援室シフト管理')
+    .setFaviconUrl(FAVICON_URL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
