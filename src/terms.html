@@ -315,9 +315,9 @@
       var btn = document.getElementById('ncAdd');
       btn.disabled = true; btn.textContent = '追加中…';
       google.script.run
-        .withSuccessHandler(function () {
+        .withSuccessHandler(function (res) {
           btn.disabled = false; btn.textContent = '追加';
-          showToast(t, '追加しました。クォーターの境目も計算し直しました。', true);
+          showToast(t, '追加しました。クォーターの境目も計算し直しました。' + closedText(res), true);
           ['ncStart', 'ncEnd', 'ncReason'].forEach(function (id) { document.getElementById(id).value = ''; });
           document.getElementById('ncFrom').value = '';
           load();
@@ -327,6 +327,12 @@
           showToast(t, err.message, false);
         })
         .addNoClassDay(p);
+    }
+
+    // 授業が無くなった日の決まっていない欠員を「休講」で締めたとき（PR #121）
+    function closedText(res) {
+      var n = (res && res.closedVacancies) || 0;
+      return n ? 'その日の決まっていない欠員 ' + n + '件は「休講」で締め切りました。' : '';
     }
 
     function delNoClass(btn) {
@@ -570,7 +576,7 @@
           mine.busy = false;
           closeImport();
           showToast(document.getElementById('impToast'), (res.year || mine.year) + '年度の学期を登録しました（授業の無い日を ' + (res.noClassAdded || 0) +
-            '件追加）。クォーターの境目も計算し直しました。', true);
+            '件追加）。クォーターの境目も計算し直しました。' + closedText(res), true);
           load();
         })
         .withFailureHandler(function (err) {

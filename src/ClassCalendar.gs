@@ -342,7 +342,9 @@ function addNoClassDay(p) {
     start_date: start, end_date: end === start ? '' : end, from_period: from, reason: reason,
   });
   syncQuarterDates_();
-  return { ok: true, no_class_id: id };
+  // その日の決まっていない欠員は「休講」で決着させる（代行を探し続けない・PR #121 のレビュー）
+  const closed = closeNotHeldVacancies_();
+  return { ok: true, no_class_id: id, closedVacancies: closed.length };
 }
 
 /** 授業の無い日を消す */

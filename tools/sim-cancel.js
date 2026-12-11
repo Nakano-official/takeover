@@ -332,4 +332,27 @@ G.clearClassCalendarCache_();
 const ro11 = G.reopenVacancy('V1');
 h.check(ro11.ok && h.row('vacancies', 'vacancy_id', 'V1').result === '', '★授業の無い日を消せば、再オープンできる');
 
+h.section('12) 授業の無い日を登録したら、その日の決まっていない欠員は「休講」で締める（PR #121 のレビュー）');
+setup();
+asStaff();
+h.add('courses', { course_id: 'C9', quarter: 'X-後期', day: DAY, period: '1', support_type: 'テイク',
+  user_student: '仮名 太郎', staff_a_id: 'S3', staff_b_id: '', date: D });
+h.add('vacancies', { vacancy_id: 'V9', date: D, course_id: 'C9', absent_staff_id: 'S3', result: '' });
+// 直接シートに足した（変更トリガーの前）ような状態でも、職員の決着は止める
+h.add('no_class_days', { no_class_id: 'N0', start_date: D, end_date: '', from_period: '', reason: '集中補講日' });
+G.clearClassCalendarCache_();
+h.check(/授業がありません（集中補講日）/.test(errOf(() => G.setVacancyResult('V1', '職員対応')) || ''), '★「職員対応」にもできない');
+h.check(/授業がありません/.test(errOf(() => G.setVacancyResult('V1', '1人テイク')) || ''), '★「1人テイク」にもできない');
+h.check(h.row('vacancies', 'vacancy_id', 'V1').result === '', '結果は書かない');
+h.db.no_class_days = [];
+G.clearClassCalendarCache_();
+// 学期設定の画面から登録する
+const add12 = G.addNoClassDay({ start_date: D, end_date: '', from_period: '', reason: '集中補講日' });
+h.check(add12.closedVacancies === 1 && h.row('vacancies', 'vacancy_id', 'V1').result === '休講', '★その日の毎週のコマの欠員は「休講」で締める');
+h.check(h.row('vacancies', 'vacancy_id', 'V2').result === '補充済' && h.row('vacancies', 'vacancy_id', 'V2').substitute_staff_id === 'S4',
+  '決まっている欠員はそのまま');
+h.check(h.row('vacancies', 'vacancy_id', 'V9').result === '', '★同じ日の補講（単発コマ）の欠員は締めない');
+const add12b = G.addNoClassDay({ start_date: NEXT, end_date: '', from_period: '', reason: '別の日' });
+h.check(add12b.closedVacancies === 0, '欠員の無い日を足しても何も締めない');
+
 process.exit(h.report());

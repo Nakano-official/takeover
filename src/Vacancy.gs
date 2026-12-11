@@ -1011,6 +1011,37 @@ function manageListSince_(terms) {
   return pick.map(function (t) { return t.start_date; }).sort()[current.length ? 0 : pick.length - 1];
 }
 
+/**
+ * 決まっていない欠員のうち、その日に授業が無くなったもの（あとから登録した授業の無い日・学期の日付の変更・休講）を
+ * 「休講」で決着させ、まだ先の日なら候補へ締め切りを知らせる。個別の休講（D60・cancelClass）と同じ扱い。
+ * 授業の無い日の登録・学年暦の取り込みのあとと、時間トリガー（取りこぼし）から呼ぶ（PR #121 のレビュー）。
+ * 単発コマ（この日だけの補講）は授業の無い日を見ないので、決着させない。
+ * result が空のときだけ書く（claimIfEmpty_）ので、同時に代行が決まっても上書きしない。
+ * @return {Array<string>} 決着させた欠員の ID
+ */
+function closeNotHeldVacancies_() {
+  const cal = classCalendar_();
+  const today = todayJst_();
+  const courseById = {};
+  readRows_(SHEET.COURSES).forEach(function (c) { courseById[String(c.course_id).trim()] = c; });
+  const closed = [];
+  readRows_(SHEET.VACANCIES).forEach(function (v) {
+    const vid = String(v.vacancy_id || '').trim();
+    if (!vid || String(v.result || '').trim()) return;
+    const course = courseById[String(v.course_id).trim()];
+    if (!course) return;
+    const dateStr = dateToStr_(v.date);
+    if (!notHeldNotice_(course, dateStr, cal)) return;
+    const claim = claimIfEmpty_(SHEET.VACANCIES, 'vacancy_id', vid, 'result', { result: VACANCY_RESULT.CANCELLED });
+    if (claim.ok && claim.claimed) closed.push({ id: vid, past: dateStr < today });
+  });
+  closed.forEach(function (x) {
+    if (x.past) return;   // 過ぎた日の募集には知らせない
+    try { notifyVacancyClosed_(x.id, VACANCY_RESULT.CANCELLED); } catch (e) { /* 届かなくても決着は残す */ }
+  });
+  return closed.map(function (x) { return x.id; });
+}
+
 /** 休講・授業の無い日の欠員なら止める（代行の確定・issue #46・PR #121）。見つからないときは後段が理由つきで止める */
 function assertVacancyNotCancelled_(vacancy) {
   if (!vacancy) return;
@@ -1057,6 +1088,8 @@ function setVacancyResult(vacancyId, result) {
   }
   // そのコマ・その日に成り立たない決着は受け付けない（issue #52）。画面にボタンが無くても、直接呼ばれたら止める
   const vacancy = findRow_(SHEET.VACANCIES, 'vacancy_id', vacancyId);
+  // その日に授業が無い（休講・授業の無い日）なら、1人テイク・職員対応も要らない（PR #121 のレビュー）
+  assertVacancyNotCancelled_(vacancy);
   const course = vacancy ? findRow_(SHEET.COURSES, 'course_id', vacancy.course_id) : null;
   if (vacancy && course &&
       settleOptionsFor_(course, dateToStr_(vacancy.date), vacancy.absent_staff_id).indexOf(result) === -1) {
@@ -1203,7 +1236,13 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
   readRows_(SHEET.COURSES).forEach(function (c) {
     courseById[String(c.course_id).trim()] = c;
   });
-  var cal = null;   // 授業の無い日・学期の範囲（要るときだけ読む）
+  // その日に授業が無くなった欠員は、先に「休講」で決着させる（授業の無い日の登録のあと・学期の日付を直したあとの取りこぼし）。
+  // 決着したものは下で result があるので飛ばす＝「まだ決まっていません」も決着の依頼も送らない（PR #121 のレビュー）
+  try {
+    closeNotHeldVacancies_().forEach(function (vid) { say('・' + vid + ' はその日に授業が無いため「休講」で決着'); });
+  } catch (e) {
+    out.errors.push('授業の無い日の欠員の決着: ' + e.message);
+  }
 
   readRows_(SHEET.VACANCIES).forEach(function (v) {
     const vid = String(v.vacancy_id).trim();
@@ -1214,13 +1253,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const course = courseById[String(v.course_id).trim()];
     if (!course) return;                                      // コマが消えている＝判定不能
     const dateStr = dateToStr_(v.date);
-    // 欠員が出たあとで、その日に授業が無くなった（集中補講日の取り込みなど・休講）。代行は立てられないので、
-    // 「まだ決まっていません」も締切の決着の依頼も送らない（PR #121 のレビュー）。締切を過ぎたら印だけ付ける。
-    // 単発コマ（この日だけの補講）は授業の無い日を見ないので、今まで通り知らせる
-    if (!cal) cal = classCalendar_();
-    const notHeld = !!notHeldNotice_(course, dateStr, cal);
     if (!isVacancyPastDeadline_(v, course)) {
-      if (notHeld) return;
       // まだ募集中。授業開始の30分前を過ぎても決まっていなければ、職員へ一度だけ知らせる（D67）。
       // **送れてから**印を付ける（PR #80 のレビュー）。一時的に送れなかったときは、次の実行（10分後）でもう一度送る。
       // かたまり（D45）は印が group_id ごとなので、同じ実行の中でも2つ目からは送らない
@@ -1245,12 +1278,6 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const claim = claimIfEmpty_(SHEET.VACANCIES, 'vacancy_id', vid, 'close_notified_at',
       { close_notified_at: nowString_() });
     if (!claim.ok || !claim.claimed) return;  // 別の実行が先に処理した
-
-    if (notHeld) {
-      out.marked.push(vid);
-      say('・' + vid + '（' + dateStr + '）はその日に授業が無いため通知せずマークのみ');
-      return;
-    }
 
     // 導入前から未決着で残っている過去日の欠員は、マークするだけで通知しない。
     // 初回実行で古い欠員ぶんの通知が一斉に流れるのを防ぐ（授業はもう終わっている）。

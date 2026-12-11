@@ -414,5 +414,7 @@ function importAcademicCalendar(year, url, fingerprint) {
     return { year: y, semesters: plan.semesters.filter(function (s) { return s.changed; }).length, noClassAdded: added };
   });
   syncQuarterDates_();
+  // 授業が無くなった日の決まっていない欠員は「休講」で決着させる（PR #121 のレビュー）
+  res.closedVacancies = closeNotHeldVacancies_().length;
   return res;
 }
