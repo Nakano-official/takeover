@@ -221,9 +221,12 @@ setup();
 asStaff();
 h.add('vacancies', { vacancy_id: 'VT2', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '補充済', substitute_staff_id: 'S5' });
 G.setVacancyResult('VT', '1人テイク');
-// 同じ日に欠員が2件あると、時間割は最後の行で状態を出すので、1人テイクの行を後ろに置く
+// 補充済の行が後ろにあっても（行の順にかかわらず）1人テイクで出す（PR #127 のレビュー）
+h.check(h.db.vacancies.map((v) => v.vacancy_id).indexOf('VT2') > h.db.vacancies.map((v) => v.vacancy_id).indexOf('VT'), '（前提）補充済の行が後ろにある');
+h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 五郎' && soloOf().substitute === '代行 五郎',
+  '★相方の欠勤に代行が決まっていれば、テイクをしたのはその代行の人（補充済の行が後ろでも「1人テイク」）');
 h.db.vacancies.push(h.db.vacancies.splice(h.db.vacancies.findIndex((v) => v.vacancy_id === 'VT'), 1)[0]);
-h.check(soloOf().solo.join() === '代行 五郎', '★相方の欠勤に代行が決まっていれば、テイクをしたのはその代行の人');
+h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 五郎', '1人テイクの行が後ろでも同じ');
 const homeTT = JSON.parse(JSON.stringify(G.getTimetable('')));
 const homePage = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
 homePage.ctx.DATA = homeTT;

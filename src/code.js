@@ -676,7 +676,13 @@ function getTimetable(quarter) {
       // 日付が同一なので「いつの話か分からない」問題は起きない。
       const latest = related[related.length - 1];
       status = String(latest.result).trim(); // 補充済 / 1人テイク / 職員対応
-      const subId = String(latest.substitute_staff_id || '').trim();
+      // 1人テイクの欠員が1件でもあれば、行の順にかかわらず「1人テイク」で出す（issue #126・PR #127 のレビュー）。
+      // 例：A の欠員が1人テイク、あとから出た B の欠員が補充済 → その日は B の代行が1人でテイクをした
+      if (related.some(function (v) { return String(v.result).trim() === VACANCY_RESULT.SOLO; })) status = VACANCY_RESULT.SOLO;
+      const filled = related.filter(function (v) {
+        return String(v.result).trim() === VACANCY_RESULT.FILLED && String(v.substitute_staff_id || '').trim();
+      });
+      const subId = String((status === VACANCY_RESULT.SOLO && filled.length ? filled[filled.length - 1] : latest).substitute_staff_id || '').trim();
       if (subId) substitute = nameById[subId] || subId;
     }
     // まだ決まっていない欠員（テイクで2人とも休むと2件ある）。今日以降のものだけ、
