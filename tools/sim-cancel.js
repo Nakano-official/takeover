@@ -294,4 +294,42 @@ G.clearClassCalendarCache_();
 const ro10 = G.reopenVacancy('V1');
 h.check(ro10.ok && h.row('vacancies', 'vacancy_id', 'V1').result === '', '★休講を取り消して授業のある日に戻れば、再オープンできる');
 
+h.section('11) 欠員が出たあとで授業の無い日になったら、代行を立てない（集中補講日の取り込み・PR #121）');
+setup();
+asStaff();
+h.row('staffs', 'staff_id', 'S4').available_slots = DAY + '1';
+// 同じ日に「この日だけ」で入れた補講（単発コマ）とその欠員
+h.add('courses', { course_id: 'C9', quarter: 'X-後期', day: DAY, period: '1', support_type: 'テイク',
+  user_student: '仮名 太郎', staff_a_id: 'S3', staff_b_id: '', date: D });
+h.add('vacancies', { vacancy_id: 'V9', date: D, course_id: 'C9', absent_staff_id: 'S3', result: '' });
+h.check(held('C1', D).held && G.isRecruitOpen_(h.row('vacancies', 'vacancy_id', 'V1'), h.row('courses', 'course_id', 'C1')),
+  '前提：取り込む前は、V1 は授業のある日の募集中の欠員');
+// 学年暦を取り込んで、その日が集中補講日（終日の授業の無い日）になった
+h.add('no_class_days', { no_class_id: 'N1', start_date: D, end_date: '', from_period: '', reason: '集中補講日' });
+G.clearClassCalendarCache_();
+const c1 = h.row('courses', 'course_id', 'C1');
+h.check(!G.isRecruitOpen_(h.row('vacancies', 'vacancy_id', 'V1'), c1), '★募集中としては扱わない（依頼を送らない）');
+h.check(/募集は閉じて/.test(errOf(() => G.inviteToVacancy('V1', 'S4')) || ''), '★職員が個別に依頼を送ることもできない');
+h.setUser({ staff_id: 'S4', name: '代行 四郎', role: '学生', email: 's4@mail.ryukoku.ac.jp' });
+const c11 = G.claimVacancy('V1');
+h.check(c11.ok === false && /授業がありません/.test(c11.message || ''), '★自分から代行に入れない：' + (c11.message || ''));
+h.check(/授業がありません（集中補講日）/.test(errOf(() => G.respondToVacancy('V1', '承諾')) || ''), '★代行依頼に承諾できない（理由を出す）');
+asStaff();
+h.check(/授業がありません（集中補講日）/.test(errOf(() => G.confirmSubstitute('V1', 'S4')) || ''), '★職員も代行を確定できない');
+h.check(h.row('vacancies', 'vacancy_id', 'V1').result === '' && !h.row('vacancies', 'vacancy_id', 'V1').substitute_staff_id,
+  'どの経路でも代行者は書かれない');
+// 職員が決着させたあとは、開き直せない
+h.row('vacancies', 'vacancy_id', 'V1').result = '職員対応';
+h.check(/授業がありません/.test(errOf(() => G.reopenVacancy('V1')) || ''), '★再オープンもできない');
+h.check(h.row('vacancies', 'vacancy_id', 'V1').result === '職員対応', '結果は書き換えない');
+// 同じ日の補講（単発コマ）は、授業の無い日を見ないので今まで通り
+h.check(G.isRecruitOpen_(h.row('vacancies', 'vacancy_id', 'V9'), h.row('courses', 'course_id', 'C9')), '★同じ日の補講の欠員は募集中のまま');
+const cf9 = G.confirmSubstitute('V9', 'S4');
+h.check(cf9.ok && h.row('vacancies', 'vacancy_id', 'V9').substitute_staff_id === 'S4', '★同じ日の補講には代行を確定できる');
+// 授業の無い日を消せば、また開き直せる
+h.db.no_class_days = [];
+G.clearClassCalendarCache_();
+const ro11 = G.reopenVacancy('V1');
+h.check(ro11.ok && h.row('vacancies', 'vacancy_id', 'V1').result === '', '★授業の無い日を消せば、再オープンできる');
+
 process.exit(h.report());

@@ -355,9 +355,9 @@ function respondToVacancy(vacancyId, answer) {
     return { ok: false, closed: true, deadline: true, message: MSG_RECRUIT_CLOSED };
   }
 
-  // 休講の日の欠員には代行を確定させない（issue #46）。ふだんは休講で「休講」に決着して上で弾かれるが、
-  // 経路の漏れで開いたままでも、ここで止める
-  const cancelled = cancelledNotice_(course, dateToStr_(vacancy.date));
+  // 休講・授業の無い日の欠員には代行を確定させない（issue #46・PR #121）。ふだんは休講で「休講」に決着して上で弾かれるが、
+  // 経路の漏れで開いたままでも、あとから授業の無い日になった欠員でも、ここで止める
+  const cancelled = notHeldNotice_(course, dateToStr_(vacancy.date));
   if (cancelled) throw new Error(cancelled + '代行は要りません。');
 
   // 回答そのものは記録しておく（先着で負けても「承諾した事実」はログに残す）
@@ -469,8 +469,8 @@ function selfClaimBlocker_(vacancy, staff, ctx) {
     if (String(v.absent_staff_id).trim() === staffId) return 'あなたの欠勤です。';
     if (isAssigned_(course, staffId)) return 'あなたが担当しているコマです。';
     if (isRecruitClosed_(v, course)) return MSG_SELF_CLAIM_CLOSED;
-    // 休講の日には入れない（issue #46）
-    if (cancelledNotice_(course, dateToStr_(v.date), (ctx && ctx.cal) || null)) return 'この日のこのコマは休講です。代行は要りません。';
+    // 休講・授業の無い日には入れない（issue #46・PR #121）
+    if (notHeldNotice_(course, dateToStr_(v.date), (ctx && ctx.cal) || null)) return 'この日のこのコマは休講か、授業がありません。代行は要りません。';
     if (!hasSkillFor_(staff, course.support_type)) {
       return '「' + String(course.support_type).trim() + '」はあなたの対応できる業務に入っていません。';
     }
@@ -1011,12 +1011,12 @@ function manageListSince_(terms) {
   return pick.map(function (t) { return t.start_date; }).sort()[current.length ? 0 : pick.length - 1];
 }
 
-/** 休講の日の欠員なら止める（代行の確定・issue #46）。見つからないときは後段が理由つきで止める */
+/** 休講・授業の無い日の欠員なら止める（代行の確定・issue #46・PR #121）。見つからないときは後段が理由つきで止める */
 function assertVacancyNotCancelled_(vacancy) {
   if (!vacancy) return;
   const course = findRow_(SHEET.COURSES, 'course_id', vacancy.course_id);
   if (!course) return;
-  const cancelled = cancelledNotice_(course, dateToStr_(vacancy.date));
+  const cancelled = notHeldNotice_(course, dateToStr_(vacancy.date));
   if (cancelled) throw new Error(cancelled + '代行は要りません。');
 }
 
@@ -1097,6 +1097,11 @@ function reopenVacancy(vacancyId) {
   const cancelled = cur && curCourse ? cancelledNotice_(curCourse, dateToStr_(cur.date)) : '';
   if (cancelled) {
     throw new Error(cancelled + '再募集するときは、先にシフト確認でこのコマを押して休講を取り消してください。');
+  }
+  // 授業の無い日（あとから学年暦で取り込んだ集中補講日など）も開き直さない（PR #121）
+  const notHeld = cur && curCourse ? notHeldNotice_(curCourse, dateToStr_(cur.date)) : '';
+  if (notHeld) {
+    throw new Error(notHeld + '代行は要りません。授業があるなら、先に学期設定の授業の無い日を直してください。');
   }
 
   const pastDeadline = cur && curCourse
@@ -1839,12 +1844,12 @@ function getOutsideOptions(vacancyId) {
   return { vacancy_id: String(vacancy.vacancy_id).trim(), open: open, people: people };
 }
 
-// 依頼を送れる（＝まだ募集している）欠員か。決着済み・授業が終わった・過ぎた日・休講は送らない
+// 依頼を送れる（＝まだ募集している）欠員か。決着済み・授業が終わった・過ぎた日・休講・授業の無い日は送らない
 function isRecruitOpen_(vacancy, course) {
   if (String(vacancy.result || '').trim()) return false;
   if (isVacancyPastDeadline_(vacancy, course)) return false;
   if (dateToStr_(vacancy.date) < todayJst_()) return false;
-  if (cancelledNotice_(course, dateToStr_(vacancy.date))) return false;
+  if (notHeldNotice_(course, dateToStr_(vacancy.date))) return false;
   return true;
 }
 

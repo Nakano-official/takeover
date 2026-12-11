@@ -217,6 +217,20 @@ function cancelledNotice_(course, dateStr, cal) {
   return cx ? 'この日（' + dateStr + '）のこのコマは休講です（' + (cx.reason || '休講') + '）。' : '';
 }
 
+/**
+ * すでにある欠員のコマが、その日に**無い**なら画面に出す文、あれば ''。個別の休講（cancelledNotice_）に加えて、
+ * あとから授業の無い日（学年暦の取り込みの集中補講日など）や学期の範囲が変わって、その日に授業が無くなったときも返す。
+ * 代行の確定・承諾・自分から入る・再募集・依頼の送信で、無い授業に代行を立てないために使う（PR #121 のレビュー）。
+ * 単発コマ（D27・補講など）は授業の無い日を見ないので、集中補講日に入れた補講は今まで通り扱える。
+ */
+function notHeldNotice_(course, dateStr, cal) {
+  const c = cal || classCalendar_();
+  const cancelled = cancelledNotice_(course, dateStr, c);
+  if (cancelled) return cancelled;
+  const s = courseScheduledOn_(course, dateStr, c);
+  return s.held ? '' : 'この日（' + dateStr + '）は、' + s.reason + '。';
+}
+
 /** そのコマが個別の休講（D60）になっている日の一覧（'yyyy-MM-dd'） */
 function cancelledDatesOf_(cal, courseId) {
   const prefix = String(courseId || '').trim() + '|';
