@@ -558,6 +558,9 @@
       if (c.status === '補充済' && c.substitute) {
         txt = (who ? escapeHtml(who) + ' → ' : '補充済 → ') +
               '<span class="sub-name">' + escapeHtml(c.substitute) + '</span>';
+      } else if (c.status === '1人テイク' && c.solo && c.solo.length) {
+        // 休んだ人ではなく、その日にテイクをした人を出す（issue #126）。休んだ人は詳細の「この日の欠勤」に出る
+        txt = '<span class="sub-name">' + escapeHtml(c.solo.join('・')) + '</span>が1人テイク';
       } else if (who) {
         txt = escapeHtml(c.status) + '（' + escapeHtml(who) + '）';
       }
@@ -787,6 +790,7 @@
       // その日に欠勤・代行があれば、元の担当とは別に明示する
       if (c.absent && c.absent.length) rows.push(['この日の欠勤', escapeHtml(c.absent.join('・'))]);
       if (c.substitute) rows.push(['この日の代行', escapeHtml(c.substitute)]);
+      if (c.status === '1人テイク' && c.solo && c.solo.length) rows.push(['この日の1人テイク', escapeHtml(c.solo.join('・'))]);
       if (c.note) rows.push(['備考', escapeHtml(c.note)]);
 
       var tagCls = c.support_type === 'テイク' ? 'take' : 'help';
@@ -1461,7 +1465,7 @@
     //   inTerm … その日にこのコマが実際にあるか
     //            （毎週コマ＝学期の開講期間内か。期間未設定の学期は判定せず true＝従来どおり表示）
     //            （単発コマ＝その週のその曜日が実施日そのものか・D27）
-    //   status/substitute/absent … その日の欠員の状態
+    //   status/substitute/absent/solo … その日の欠員の状態（solo＝1人テイクをした人・issue #126）
     function weekStateOf(course, week, termRange, vacancy, noClass, cancelled) {
       var date = week.dateByDay[course.day] || '';
       var r = termRange && termRange[course.term];
@@ -1485,6 +1489,7 @@
         status: o ? o.status : '通常',
         substitute: o ? o.substitute : '',
         absent: o ? o.absent : [],
+        solo: (o && o.solo) || [],
         open: (o && o.open) || [],   // まだ決まっていない欠員（自分から入れるか付き・D50）
       };
     }
@@ -1500,6 +1505,7 @@
         c.status = s.status;
         c.substitute = s.substitute;
         c.absent = s.absent;
+        c.solo = s.solo;
         c.open = s.open;
       });
       applyLiveEnd();

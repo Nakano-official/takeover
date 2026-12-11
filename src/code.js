@@ -429,6 +429,33 @@ function getPublicAppUrl_() {
 // ─── 画面用データAPI（google.script.run から呼ぶ）───────────
 
 /**
+ * 1人テイクで決着した日に、実際にテイクをした人の名前（issue #126）。
+ * コマの担当（A・B）から、その日に休んだ人を除き、その日に代行が決まった人を足す。
+ * @param {Object} course   courses の行
+ * @param {Object[]} related その日のそのコマの欠員（vacancies の行）
+ * @param {Object} nameById staff_id → 氏名
+ * @return {string[]}
+ */
+function soloTakersOf_(course, related, nameById) {
+  if (!course) return [];
+  const absentIds = {};
+  related.forEach(function (v) {
+    const a = String(v.absent_staff_id || '').trim();
+    if (a) absentIds[a] = true;
+  });
+  const ids = [];
+  [course.staff_a_id, course.staff_b_id].forEach(function (x) {
+    const id = String(x || '').trim();
+    if (id && !absentIds[id] && ids.indexOf(id) === -1) ids.push(id);
+  });
+  related.forEach(function (v) {
+    const sub = String(v.substitute_staff_id || '').trim();
+    if (sub && String(v.result).trim() === VACANCY_RESULT.FILLED && !absentIds[sub] && ids.indexOf(sub) === -1) ids.push(sub);
+  });
+  return ids.map(function (id) { return nameById[id] || id; });
+}
+
+/**
  * シフト確認画面（home）用のダッシュボードデータを返す。
  * courses に staffs(氏名)・periods(時刻)・vacancies(状況) を結合する。
  */
@@ -653,7 +680,19 @@ function getTimetable(quarter) {
       // 日付が同一なので「いつの話か分からない」問題は起きない。
       const latest = related[related.length - 1];
       status = String(latest.result).trim(); // 補充済 / 1人テイク / 職員対応
-      const subId = String(latest.substitute_staff_id || '').trim();
+      // 1人テイクの欠員があり、その日に**実際に入る人が残っている**なら、行の順にかかわらず「1人テイク」で出す
+      // （issue #126・PR #127 のレビュー）。例：A の欠員が1人テイク、あとから出た B の欠員が補充済 → B の代行が1人でテイクをした。
+      // 残っていない（A は1人テイク、あとから B も休んで職員対応）なら、1人テイクでは出さず、ほかの決着（職員対応）を出す
+      const isSolo = function (v) { return String(v.result).trim() === VACANCY_RESULT.SOLO; };
+      if (related.some(isSolo)) {
+        const others = related.filter(function (v) { return !isSolo(v); });
+        if (soloTakersOf_(rawCourseById[key.split('|')[0]], related, nameById).length) status = VACANCY_RESULT.SOLO;
+        else if (others.length) status = String(others[others.length - 1].result).trim();
+      }
+      const filled = related.filter(function (v) {
+        return String(v.result).trim() === VACANCY_RESULT.FILLED && String(v.substitute_staff_id || '').trim();
+      });
+      const subId = String((status === VACANCY_RESULT.SOLO && filled.length ? filled[filled.length - 1] : latest).substitute_staff_id || '').trim();
       if (subId) substitute = nameById[subId] || subId;
     }
     // まだ決まっていない欠員（テイクで2人とも休むと2件ある）。今日以降のものだけ、
@@ -664,7 +703,11 @@ function getTimetable(quarter) {
         const reason = isStudent ? selfClaimBlocker_(v, meRow, claimCtx) : '';
         return { id: String(v.vacancy_id).trim(), claimable: isStudent && !reason, reason: reason };
       });
-    vacancy[key] = { status: status, substitute: substitute, absent: absent, open: openForClaim };
+    // 1人テイクで決着した日に、実際にテイクをした人（issue #126）。
+    // 休んだ人の名前だけでは、その日だれが入ったのか分からないため。
+    // ＝コマの担当から、その日に休んだ人を除き、代行が決まった人を足す
+    const solo = status === VACANCY_RESULT.SOLO ? soloTakersOf_(rawCourseById[key.split('|')[0]], related, nameById) : [];
+    vacancy[key] = { status: status, substitute: substitute, absent: absent, solo: solo, open: openForClaim };
   });
 
   // 軸は「時間割の枠」として固定する。月〜日の全曜日と時限マスタの全時限を常に並べ、

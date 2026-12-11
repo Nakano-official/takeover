@@ -208,4 +208,54 @@ at5.page.ctx.doAbsence('CT', D7, { disabled: false, textContent: '' });
 at5.page.asked.filter((x) => x.opts).pop().cb(true);
 h.check(at5.page.calls.filter((c) => c.name === 'submitAbsence').pop().args[2] === false, '外したら includeAttached=false で送る（授業だけ休む）');
 
+
+h.section('6) 1人テイクで決着したら、シフト確認に「テイクをした人」を出す（issue #126）');
+setup();
+asStaff();
+G.setVacancyResult('VT', '1人テイク');
+const soloOf = () => JSON.parse(JSON.stringify(G.getTimetable(''))).vacancy['CT|' + D];
+h.check(soloOf().solo.join() === '学生 二郎' && soloOf().absent.join() === '学生 一郎',
+  '★テイクをした人＝担当から休んだ人を除いた人（休んだ人は absent に残る）');
+// 相方も休み、その代行が決まっていたら、テイクをしたのは代行の人
+setup();
+asStaff();
+h.add('vacancies', { vacancy_id: 'VT2', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '補充済', substitute_staff_id: 'S5' });
+G.setVacancyResult('VT', '1人テイク');
+// 補充済の行が後ろにあっても（行の順にかかわらず）1人テイクで出す（PR #127 のレビュー）
+h.check(h.db.vacancies.map((v) => v.vacancy_id).indexOf('VT2') > h.db.vacancies.map((v) => v.vacancy_id).indexOf('VT'), '（前提）補充済の行が後ろにある');
+h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 五郎' && soloOf().substitute === '代行 五郎',
+  '★相方の欠勤に代行が決まっていれば、テイクをしたのはその代行の人（補充済の行が後ろでも「1人テイク」）');
+h.db.vacancies.push(h.db.vacancies.splice(h.db.vacancies.findIndex((v) => v.vacancy_id === 'VT'), 1)[0]);
+h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 五郎', '1人テイクの行が後ろでも同じ');
+// 1人テイクのあとで相方も休み、職員対応で決着した → 入る人が残っていないので「1人テイク」にしない（PR #127 のレビュー）
+setup();
+asStaff();
+G.setVacancyResult('VT', '1人テイク');
+h.add('vacancies', { vacancy_id: 'VT3', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '職員対応' });
+h.check(soloOf().status === '職員対応' && soloOf().solo.length === 0, '★相方も休んで職員対応になったら、「1人テイク」ではなく「職員対応」で出す');
+h.db.vacancies.push(h.db.vacancies.splice(h.db.vacancies.findIndex((v) => v.vacancy_id === 'VT'), 1)[0]);
+h.check(soloOf().status === '職員対応' && soloOf().solo.length === 0, '1人テイクの行が後ろでも同じ');
+setup();
+asStaff();
+G.setVacancyResult('VT', '1人テイク');
+h.add('vacancies', { vacancy_id: 'VT2', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '補充済', substitute_staff_id: 'S5' });
+const homeTT = JSON.parse(JSON.stringify(G.getTimetable('')));
+const homePage = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+homePage.ctx.DATA = homeTT;
+homePage.ctx.applyWeek(D);
+const ct6 = homePage.ctx.DATA.courses.filter((c) => c.course_id === 'CT')[0];
+const badge6 = homePage.ctx.statusBadge(ct6);
+h.check(/代行 五郎<\/span>が1人テイク/.test(badge6) && badge6.indexOf('学生 一郎') === -1,
+  '★時間割の表示は「〇〇が1人テイク」で、休んだ人の名前は出さない');
+// 職員対応は今まで通り（休んだ人を添える）
+setup();
+asStaff();
+G.setVacancyResult('VA', '職員対応');
+const tt6 = JSON.parse(JSON.stringify(G.getTimetable('')));
+h.check(tt6.vacancy['CA|' + D].solo.length === 0, '職員対応のときは solo を付けない');
+const hp6 = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+hp6.ctx.DATA = tt6;
+hp6.ctx.applyWeek(D);
+h.check(/職員対応（学生 三郎）/.test(hp6.ctx.statusBadge(hp6.ctx.DATA.courses.filter((c) => c.course_id === 'CA')[0])), '職員対応の表示は今まで通り');
+
 process.exit(h.report());
