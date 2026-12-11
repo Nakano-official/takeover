@@ -29,16 +29,14 @@ const PAGES = {
   // マイページ（D28）。本人が自分の連絡先と空きコマを直す画面なので、職員・学生とも入れる。
   // 編集できる項目はサーバー側（Profile.gs）で固定してあり、画面からは増やせない。
   mypage:  { file: 'mypage',  title: 'マイページ',         staffOnly: false },
-  // 登録済みスタッフの一覧（職員限定）。連絡先を含むので staffOnly。
-  // 職員がここで氏名・電話・学籍番号を直す（D64・D65・StaffAdmin.gs）。登録は「スタッフの登録」の画面で行う。
+  // スタッフ管理（職員限定）。登録済みスタッフの一覧。連絡先を含むので staffOnly。
+  // 職員がここで学生スタッフを登録し（支援室の名簿の Excel を貼る）、氏名・電話・学籍番号を直す（D64・D65・StaffAdmin.gs）。
+  // 学生への公開のスイッチ（D56）もここ。以前の「スタッフの登録」の画面（staffreg）をまとめた（D70・2026-12-11）。
   // 空きコマ・業務は本人がマイページで直す。
-  roster:  { file: 'roster',  title: 'スタッフ名簿',       staffOnly: true  },
+  roster:  { file: 'roster',  title: 'スタッフ管理',       staffOnly: true  },
   // 名簿（contacts）に無いアカウントで開いたときの案内。**名簿に無くても開ける唯一の画面**。
   // doGet が未登録者をここへ回す。以前は利用登録の申請画面だったが、職員が登録する形にしたので案内だけ（D64）。
   signup:  { file: 'signup',  title: '登録がありません',   staffOnly: false, noHelp: true },
-  // スタッフの登録（D65・2026-11-30）。支援室の名簿（Excel）を貼って登録する画面。以前の「利用登録の承認」（D28）を切り替えた。
-  // 学生への公開のスイッチ（D56）と、残っている昔の申請の承認・却下もここ。
-  staffreg: { file: 'staffreg', title: 'スタッフの登録', staffOnly: true },
   // M5Stack への USB 中継用（別担当）。職員がログイン済みのPCでこの画面を開いたままにし、
   // PC側の中継プログラムが window.readShiftUsbSummary() を読んで USB で端末へ送る。
   // ナビには出さない（人が操作する画面ではなく、中継が開きっぱなしにする画面のため）。
@@ -56,7 +54,7 @@ const HELP_TOPICS = {
   mypage:     { file: 'help-mypage',     title: 'マイページの使い方' },
   staff:      { file: 'help-staff',      title: '職員の操作', staffOnly: true },
   cancel:     { file: 'help-cancel',     title: '休講を登録する', staffOnly: true },
-  roster:     { file: 'help-roster',     title: 'スタッフ名簿の見方', staffOnly: true },
+  roster:     { file: 'help-roster',     title: 'スタッフ管理の見方', staffOnly: true },
   staffreg:   { file: 'help-staffreg',   title: 'スタッフを登録する', staffOnly: true },
   terms:      { file: 'help-terms',      title: '学期を設定する', staffOnly: true },
 };
@@ -75,7 +73,10 @@ const CONFIRM_PAGE = { file: 'confirm', title: 'はじめに', staffOnly: false,
 // ここに足せば全画面のナビに一斉に反映される（staffOnly は PAGES 側で自動判定）。
 // マイページはここに入れない。ヘッダー右上のユーザーアイコンから入る（renderChrome_）。
 // 欠勤連絡の画面はなくした（2026-12-04）。欠勤はシフト確認のコマの詳細から出す。古い ?page=absence はシフト確認が開く（PAGES に無い画面は DEFAULT_PAGE）
-const NAV_PAGES = ['home', 'vacancies', 'input', 'manage', 'roster', 'staffreg', 'terms'];
+const NAV_PAGES = ['home', 'vacancies', 'input', 'manage', 'roster', 'terms'];
+
+// 名前を変えた・まとめた画面の古い page キー → 今の画面（ブックマークや Chat に残ったリンクのため）
+const PAGE_ALIASES = { staffreg: 'roster' };   // 「スタッフの登録」はスタッフ管理にまとめた（D70）
 
 const DEFAULT_PAGE = 'home';
 // ROLE_STAFF（'職員'）はドメイン定数なので Constants.gs にある（関数内から参照すること）。
@@ -98,7 +99,8 @@ function doGet(e) {
   // 未知の page は既定画面へフォールバックするが、必ず以降の共通ガード
   // （null ユーザー拒否 → staffOnly 判定）を通す。ここで renderPage_ を直接呼ぶと
   // 未登録ユーザーが ?page=xxx で利用登録ゲートを素通りできてしまう（旧実装のバグ）。
-  const pageKey = PAGES[params.page] ? params.page : DEFAULT_PAGE;
+  const asked = PAGE_ALIASES[params.page] || params.page;
+  const pageKey = PAGES[asked] ? asked : DEFAULT_PAGE;
   const config = PAGES[pageKey];
 
   const user = getCurrentUser_();

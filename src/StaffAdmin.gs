@@ -36,7 +36,7 @@
  *   （PR #66 のレビュー）。空きコマ・業務・電話番号は本人がマイページで直す（通知は DM・D65）。
  *
  * 公開関数（google.script.run から呼ぶ）:
- *  - registerStaff(items)       … 職員だけ。1人でも、名簿から貼った何人分でも（「スタッフの登録」の画面・staffreg.html）
+ *  - registerStaff(items)       … 職員だけ。1人でも、名簿から貼った何人分でも（スタッフ管理の画面の「＋ スタッフを登録」・roster.html）
  *  - getRegisteredAccounts()    … 職員だけ。登録済みの学籍番号と氏名（貼った名簿に「登録済み」の印を付けるため）
  *  - updateStaffContact(p)      … 職員だけ
  *  - confirmMyIdentity(isMe)    … 本人（確認がまだの人）
@@ -180,7 +180,7 @@ function registerScreened_(normalized) {
 }
 
 /**
- * 登録済みの学籍番号と氏名（「スタッフの登録」の画面で、貼った名簿に「登録済み」の印を付けるため）。
+ * 登録済みの学籍番号と氏名（スタッフ管理の登録の窓で、貼った名簿に「登録済み」の印を付けるため）。
  * 印は目安で、最後は registerStaff が学籍番号で見分ける（画面を開いたあとに登録された人もいるため）。
  * @return {Array<{account:string, name:string}>}
  */
@@ -278,8 +278,8 @@ function confirmMyIdentity(isMe) {
       postToWebhook_(url, '⚠️ *名簿の確認で「違う」が押されました*\n' +
         '登録の名前: ' + user.name + '（' + user.staff_id + '）\n' +
         'ログインしたアカウント: ' + user.email + '\n' +
-        '学籍番号の登録を確かめてください（スタッフ名簿で直せます）。\n' +
-        'スタッフ名簿: ' + appLink_('roster'));
+        '学籍番号の登録を確かめてください（スタッフ管理で直せます）。\n' +
+        'スタッフ管理: ' + appLink_('roster'));
       notified = true;
     }
   } catch (e) { /* 知らせられなくても、本人には支援室へ連絡するよう案内する */ }

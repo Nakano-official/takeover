@@ -330,7 +330,7 @@ const SHOTS = {
   'student-mypage': ['student', 'mypage', {}],
   'newcomer-signup': ['newcomer', 'signup', {}],
   'staff-roster': ['staff', 'roster', {}],
-  'staff-staffreg': ['staff', 'staffreg', { closed: true }],     // 準備中のスイッチと、残っている申請も写す（D56・D65）
+  'staff-roster-closed': ['staff', 'roster', { closed: true }],     // 準備中のスイッチと、スタッフを登録する窓を写す（D56・D70）
   'student-closed': ['student', 'closed', { closed: true }],       // 準備中に学生が開いたとき
   'fresh-confirm': ['fresh', 'confirm', {}],                        // 職員が登録した人が初めて開いたとき（D64）
   'staff-terms': ['staff', 'terms', {}],

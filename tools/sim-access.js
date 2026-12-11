@@ -89,7 +89,7 @@ as(STUDENT);
 });
 h.check(pageOf('') === 'closed', 'ページ指定なしも準備中の画面');
 h.check(pageOf('mypage') === 'mypage', 'マイページは開ける');
-h.check(pageOf('staffreg') === 'closed', '職員の画面を指定しても準備中の画面（中身は出ない）');
+h.check(pageOf('roster') === 'closed' && pageOf('staffreg') === 'closed', '職員の画面を指定しても準備中の画面（中身は出ない）');
 const chrome = G.renderChrome_({ file: 'mypage', title: 'マイページ' }, 'mypage', G.getCurrentUser_());
 h.check(!/\?page=home"/.test(chrome) && !/\?page=absence"/.test(chrome), 'ナビに使えない画面を並べない');
 h.check(/\?page=mypage"/.test(chrome), '右上からマイページへ入れる');
@@ -111,10 +111,14 @@ h.check(h.db.vacancies.length === 0, '欠員は1件も作られていない');
 
 h.section('4) 準備中でも職員はいつも通り');
 as(STAFF);
-h.check(pageOf('home') === 'home' && pageOf('staffreg') === 'staffreg', '職員はシフト確認・スタッフの登録の画面を開ける');
+h.check(pageOf('home') === 'home' && pageOf('roster') === 'roster', '職員はシフト確認・スタッフ管理の画面を開ける');
+h.check(pageOf('staffreg') === 'roster', '★古い「スタッフの登録」のリンクは、スタッフ管理を開く（D70）');
 h.check(errOf(() => G.getDashboardData()) === null, '職員はシフトのデータを読める');
-h.check(/\?page=staffreg"/.test(G.renderChrome_({ file: 'home', title: 'シフト確認' }, 'home', G.getCurrentUser_())),
-  '職員のナビはいつも通り');
+{
+  const nav = G.renderChrome_({ file: 'home', title: 'シフト確認' }, 'home', G.getCurrentUser_());
+  h.check(/\?page=roster"/.test(nav) && /スタッフ管理/.test(nav) && !/\?page=staffreg"/.test(nav),
+    '職員のナビはいつも通り（「スタッフ管理」があり、「スタッフの登録」は無い）');
+}
 
 h.section('5) 準備中でも未登録の人は申請画面へ');
 h.setEmail('newcomer@mail.ryukoku.ac.jp');

@@ -320,7 +320,7 @@ function migrateAddContactConfirmedAt() {
   sheet.getRange(1, col, column.length, 1).setValues(column);   // 見出しと値を1回で
   invalidateSheetCache_('contacts'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
   Logger.log('✅ contacts に confirmed_at 列を足し、今いる ' + filled + ' 人を確認済みにしました（D64）。');
-  Logger.log('   これで、スタッフ名簿から職員が登録できるようになります。');
+  Logger.log('   これで、スタッフ管理の画面から職員が登録できるようになります。');
 }
 
 /** 連絡先DBの contacts の列。メールアドレス・Webhook は持たない（学生への通知は DM・D65・issue #113） */
@@ -397,7 +397,7 @@ function removeLegacyContactsDataLocked_(ss) {
     if (open.length) {
       Logger.log('❌ registrations の ' + open.join('・') + ' 行目は、status が「承認済」でも「却下」でもありません' +
         '（申請中・空欄・書き間違い）。何も消していません。申請の画面はもう無いので、申請中の人は次の順に片付けてください：' +
-        '(1)「スタッフの登録」の画面でその人を登録する (2) 本人が確認の「はい」のあとに業務と空きコマを登録したことを名簿で確かめる' +
+        '(1)「スタッフ管理」の画面でその人を登録する (2) 本人が確認の「はい」のあとに業務と空きコマを登録したことを名簿で確かめる' +
         '（申請に書いた空きコマは引き継がれない。必要なら registrations の slots・assist_slots を本人に伝える）' +
         ' (3) status を「却下」に書き換えて、もう一度実行する。');
       return null;

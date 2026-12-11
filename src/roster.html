@@ -111,12 +111,42 @@
     .sender .acts a.btn { text-decoration: none; }
     .sender code { font-size: .8rem; word-break: break-all; background: var(--surface-alt); padding: 1px 4px; border-radius: 4px; }
     .smsg { margin: 8px 0 0; }
+
+    /* 上の帯：学生への公開（D56）と、スタッフを登録するボタン。小さく1行にまとめる */
+    .topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+    .access { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; flex-wrap: wrap; font-size: .88rem; }
+    .access .pill { padding: 2px 10px; border-radius: var(--radius-pill); font-weight: 700; }
+    .access.open .pill { background: var(--ok-bg); color: var(--ok); }
+    .access.closed .pill { background: var(--warn-bg); color: var(--warn); }
+    .access .note { color: var(--text-muted); font-size: .8rem; }
+    /* スタッフを登録する窓（D64・D65）。支援室の名簿（Excel）を貼るのが主な使い方 */
+    .stabs { display: flex; gap: 6px; margin: 0 0 12px; }
+    .stabs button { flex: 1 1 0; }
+    .stabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .sform textarea { width: 100%; font-size: .95rem; padding: 8px 10px; min-height: 160px; font-family: inherit; }
+    .ptable { width: 100%; border-collapse: collapse; font-size: .82rem; margin: 8px 0; }
+    .ptable th, .ptable td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+    .ptable td:nth-child(2), .ptable td:nth-child(3), .ptable td:nth-child(4) { white-space: nowrap; }   /* 学籍番号・姓・名は1行 */
+    .ptable tr.bad td { background: var(--danger-bg); }
+    .ptable tr.skip td { color: var(--text-muted); }
+    .ptable td.why { color: var(--danger); }
+    .ptable td.st { font-size: .78rem; }
+    .ptable td.st.warn { color: var(--warn); font-weight: 600; }
+    .regfoot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
   </style>
 </head>
 <body>
   <?!= chrome ?>
 
   <main>
+    <!-- 学生への公開（D56）と、スタッフを登録する（D64・D65）。以前の「スタッフの登録」の画面をここへまとめた（2026-12-11） -->
+    <div class="card topbar">
+      <div id="access" class="access"><span class="note">学生への公開を確かめています…</span></div>
+      <button type="button" class="btn primary sm" id="regOpen" onclick="openRegDialog()">＋ スタッフを登録</button>
+    </div>
+    <!-- 登録の結果。窓を閉じても、一覧が読めなくても見えるように、窓と一覧の外に残す（PR #125 のレビュー） -->
+    <div id="regResult" class="smsg topmsg"></div>
+
     <div id="top" class="state">読み込み中…</div>
 
     <div id="body" hidden>
@@ -179,8 +209,57 @@
     </div>
   </main>
 
-  <!-- 氏名・電話・学籍番号を直す窓（D64・D65）。中身は開くたびに作る（電話番号の欄の id が1組しか無いため）。
-       登録は「スタッフの登録」の画面（staffreg.html）で行う -->
+  <!-- スタッフを登録する窓（D64・D65）。名簿から貼る・1人ずつ -->
+  <div id="regDialog" class="help-modal" hidden onclick="if (event.target === this) closeRegDialog()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="regDialogTitle">
+      <div class="help-head">
+        <h2 id="regDialogTitle">スタッフを登録する</h2>
+        <button type="button" class="help-x" onclick="closeRegDialog()" aria-label="閉じる">×</button>
+      </div>
+      <div class="help-body sform" id="reg">
+        <div class="stabs" role="tablist">
+          <button type="button" class="btn sm on" id="tabBulk" onclick="showTab('bulk')">名簿から貼る</button>
+          <button type="button" class="btn sm" id="tabOne" onclick="showTab('one')">1人ずつ</button>
+        </div>
+
+        <div id="paneBulk">
+          <p class="hint">支援室の名簿（Excel）を、<b>見出しの行ごと、まるごと</b>コピーして貼ってください。
+            <b>学籍</b>と<b>氏名</b>の列だけを読みます（学部・備考などほかの列は読みません）。
+            <b>もう登録されている人は飛ばして、新しい人だけを登録します</b>（学籍番号で見分けます）。
+            氏名は姓と名の間に空白（全角でもよい）を入れてください。</p>
+          <div class="field"><label for="bulkText">名簿を貼る</label>
+            <textarea id="bulkText" placeholder="学部&#9;学籍&#9;氏名&#9;備考&#10;理工学部&#9;Y259999&#9;山田　太郎&#9;"></textarea></div>
+          <button type="button" class="btn sm" onclick="bulkPreview()">読み取って確かめる</button>
+          <div id="bulkPreview"></div>
+          <div class="regfoot">
+            <button type="button" class="btn primary" id="bulkGo" onclick="registerBulk()" disabled>登録する</button>
+          </div>
+        </div>
+
+        <div id="paneOne" hidden>
+          <div class="field"><label for="rAccount">学籍番号</label>
+            <input id="rAccount" type="text" autocomplete="off" placeholder="例：Y259999">
+            <p class="hint">大学のメールアドレスを貼ってもかまいません（「@」より前を使います）。</p></div>
+          <div class="field"><label for="rFamily">氏名（姓と名）</label><div class="name2">
+            <input id="rFamily" type="text" placeholder="姓">
+            <input id="rGiven" type="text" placeholder="名"></div></div>
+          <div class="regfoot">
+            <button type="button" class="btn primary" id="oneGo" onclick="registerOne()">登録する</button>
+          </div>
+        </div>
+
+        <div id="regMsg" class="smsg"></div>
+        <p class="hint">学生スタッフとして登録します。電話番号・対応できる業務・空きコマは、本人が初めて開いたときに入れます。
+          登録した人は、初めて開いたときに「あなたは〇〇さんですか？」と確かめます。確かめるまで通知は届きません。
+          登録した人は、この画面の一覧に「確認まだ」で並びます。</p>
+      </div>
+      <div class="help-foot" style="justify-content:flex-end">
+        <button type="button" class="btn" onclick="closeRegDialog()">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 氏名・電話・学籍番号を直す窓（D64・D65）。中身は開くたびに作る（電話番号の欄の id が1組しか無いため） -->
   <div id="staffDialog" class="help-modal" hidden onclick="if (event.target === this) closeStaffDialog()">
     <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="staffDialogTitle">
       <div class="help-head">
@@ -507,7 +586,7 @@
 
     // ── 氏名・電話・学籍番号を直す（D64・D65）──────────────────────
     //
-    // 登録は「スタッフの登録」の画面（staffreg.html）に移した（2026-11-30）。ここは直すだけ。
+    // 登録はこの画面の上の「＋ スタッフを登録」（2026-12-11 に「スタッフの登録」の画面から戻した）。
     // 電話番号の3つの欄（shared-contact）は id が1組だけなので、窓の中身は開くたびに作る。
     var DIALOG = { staffId: '' };
 
@@ -597,8 +676,295 @@
     }
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeStaffDialog();
+      if (e.key !== 'Escape') return;
+      if (e.isComposing || e.keyCode === 229) return;   // 日本語の変換を取り消す Escape では閉じない（PR #125 のレビュー）
+      closeStaffDialog();
+      closeRegDialog();
     });
+
+    // ===== スタッフを登録する（D64・D65・以前の「スタッフの登録」の画面）=====
+    var KNOWN = {};     // 登録済みの学籍番号 → 氏名（貼った名簿の「登録済み」の印に使う。最後はサーバーが見分ける）
+    var PARSED = [];    // 読み取った名簿
+    var REG_SENDING = false;   // 登録の途中は窓を閉じさせない（結果と復旧の案内を見落とさない・PR #125 のレビュー）
+
+    function setRegMsg(kind, html) {
+      document.getElementById('regMsg').innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
+    }
+    // 窓の中と、窓の外（上の帯の下）の両方に出す。窓を閉じても結果が残る
+    function setRegResult(kind, html) {
+      setRegMsg(kind, html);
+      document.getElementById('regResult').innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
+    }
+    function nameKey(n) { return String(n || '').replace(/[\s　]+/g, ''); }
+
+    // 登録は一覧の表示（前回の表示・D49）に頼らない。登録済みかはサーバーが学籍番号で見分けるので、
+    // 一覧を読めないあいだも登録できる（viewCacheLocked で止めない・PR #125 のレビュー）
+    function openRegDialog() {
+      if (!REG_SENDING) setRegMsg('', '');
+      loadKnown();
+      var modal = document.getElementById('regDialog');
+      modal.hidden = false;
+      document.body.classList.add('help-open');
+      dialogOpen(modal, document.getElementById(document.getElementById('paneOne').hidden ? 'bulkText' : 'rAccount'));
+    }
+    function closeRegDialog() {
+      var modal = document.getElementById('regDialog');
+      if (modal.hidden || REG_SENDING) return;
+      modal.hidden = true;
+      document.body.classList.remove('help-open');
+      dialogClose(modal);
+    }
+
+    function showTab(tab) {
+      document.getElementById('paneBulk').hidden = tab !== 'bulk';
+      document.getElementById('paneOne').hidden = tab !== 'one';
+      document.getElementById('tabBulk').className = 'btn sm' + (tab === 'bulk' ? ' on' : '');
+      document.getElementById('tabOne').className = 'btn sm' + (tab === 'one' ? ' on' : '');
+      setRegMsg('', '');
+    }
+
+    // ── 名簿から貼った内容を読む（支援室の Excel：学部・学籍・氏名・備考・D65）──
+    // 見出しの行があれば「学籍」「氏名」の列を使う。無ければ、学籍番号の形のセルと、その右のセルを氏名として読む。
+    var STUDENT_NO_RE = /^[A-Za-z]{0,3}\d{2}(\d{3,}|[A-Za-z][A-Za-z0-9]{1,})$/;   // Util.gs の studentNoOfEmail_ と同じ形
+    var MAIL_DOMAIN = '@mail.ryukoku.ac.jp';
+    function toAccount(c) {
+      var v = String(c || '').trim().replace(/[０-９Ａ-Ｚａ-ｚ＠．]/g, function (x) { return String.fromCharCode(x.charCodeAt(0) - 0xFEE0); });
+      if (v.indexOf('@') !== -1) {
+        if (v.toLowerCase().slice(-MAIL_DOMAIN.length) !== MAIL_DOMAIN) return '';
+        v = v.slice(0, v.indexOf('@'));
+      }
+      return STUDENT_NO_RE.test(v) ? v.toUpperCase() : '';
+    }
+    function headerIndex(cells, words) {
+      for (var i = 0; i < cells.length; i++) {
+        for (var k = 0; k < words.length; k++) if (cells[i].indexOf(words[k]) !== -1) return i;
+      }
+      return -1;
+    }
+    function parseBulk(text) {
+      var lines = String(text || '').split(/\r?\n/);
+      var head = null;   // { acc, name, phone }（見出しの行の列の位置）
+      var out = [];
+      lines.forEach(function (line, i) {
+        if (!line.trim()) return;
+        var cells = (line.indexOf('\t') !== -1 ? line.split('\t') : line.split(',')).map(function (c) { return c.trim(); });
+        if (!out.length && !head) {
+          var hAcc = headerIndex(cells, ['学籍', '学生番号', '学生証']);
+          var hName = headerIndex(cells, ['氏名', '名前']);
+          if (hAcc !== -1 && hName !== -1) { head = { acc: hAcc, name: hName, phone: headerIndex(cells, ['電話']) }; return; }
+        }
+        var acc = '', rawAcc = '', name = '', phone = '', noAcc = false;
+        if (head) {
+          rawAcc = cells[head.acc] || '';
+          acc = toAccount(rawAcc);
+          name = cells[head.name] || '';
+          phone = head.phone !== -1 ? (cells[head.phone] || '') : '';
+        } else {
+          // 見出しの行が無い（または読めない）とき：学籍番号の形のセルと、その右のセルを氏名として読む。
+          // どの行も捨てない（1行目を見出しとみなして黙って捨てると、おかしい1行目に気づけない）。電話は読まない
+          var ai = -1;
+          for (var j = 0; j < cells.length; j++) if (toAccount(cells[j])) { ai = j; break; }
+          if (ai !== -1) {
+            rawAcc = cells[ai]; acc = toAccount(rawAcc);
+            for (var k = ai + 1; k < cells.length; k++) if (cells[k]) { name = cells[k]; break; }
+          } else {
+            noAcc = true;
+          }
+        }
+        var nm = splitName(name.replace(/　/g, ' '));
+        var why = noAcc ? '学籍番号が見つかりません（見出しの行なら「学籍」と「氏名」の列があるか確かめてください）'
+          : !rawAcc && !acc ? '学籍番号がありません'
+          : !acc ? '学籍番号の形が違います（' + rawAcc + '）'
+          : !name ? '氏名がありません'
+          : (!nm[0] || !nm[1]) ? '姓と名が分けられません（姓と名の間に空白を入れてください）' : '';
+        out.push({ line: i + 1, account: acc || rawAcc || (noAcc ? cells.filter(Boolean)[0] || '' : ''),
+          family_name: nm[0], given_name: nm[1], phone: phone, why: why });
+      });
+      // 登録済み・同じ貼り付けの中で2回目、の印（サーバーでも同じように見分ける）
+      var seen = {};
+      out.forEach(function (r) {
+        if (r.why) return;
+        var now = KNOWN[r.account];
+        var full = r.family_name + ' ' + r.given_name;
+        if (now !== undefined) { r.state = 'registered'; r.current = now; r.nameDiffers = nameKey(now) !== nameKey(full); return; }
+        if (seen[r.account]) {
+          if (nameKey(seen[r.account]) !== nameKey(full)) r.why = '同じ学籍番号が上の行にもあり、氏名が違います';
+          else r.state = 'duplicate';
+          return;
+        }
+        seen[r.account] = full;
+        r.state = 'new';
+      });
+      return out;
+    }
+
+    function bulkPreview() {
+      var rows = parseBulk(document.getElementById('bulkText').value);
+      PARSED = rows;
+      var bad = rows.filter(function (r) { return r.why; }).length;
+      var fresh = rows.filter(function (r) { return r.state === 'new'; }).length;
+      var skip = rows.filter(function (r) { return r.state === 'registered' || r.state === 'duplicate'; }).length;
+      var differs = rows.filter(function (r) { return r.nameDiffers; }).length;
+      var stateText = function (r) {
+        if (r.why) return '<td class="why">' + escapeHtml(r.why) + '</td>';
+        if (r.state === 'new') return '<td class="st">新しく登録</td>';
+        if (r.state === 'duplicate') return '<td class="st">上の行と同じ人（飛ばす）</td>';
+        return r.nameDiffers
+          ? '<td class="st warn">登録済み・名簿の名前が違う（今の名簿：' + escapeHtml(r.current) + '）</td>'
+          : '<td class="st">登録済み（飛ばす）</td>';
+      };
+      var table = rows.length
+        ? '<table class="ptable"><thead><tr><th>行</th><th>学籍番号</th><th>姓</th><th>名</th><th></th></tr></thead><tbody>' +
+          rows.map(function (r) {
+            var cls = r.why ? ' class="bad"' : (r.state === 'new' ? '' : ' class="skip"');
+            return '<tr' + cls + '><td>' + r.line + '</td><td>' + escapeHtml(r.account) + '</td>' +
+              '<td>' + escapeHtml(r.family_name) + '</td><td>' + escapeHtml(r.given_name) + '</td>' + stateText(r) + '</tr>';
+          }).join('') + '</tbody></table>'
+        : '';
+      document.getElementById('bulkPreview').innerHTML = table +
+        '<p class="hint">' + (rows.length
+          ? rows.length + ' 人を読み取りました。<b>新しく登録するのは ' + fresh + ' 人</b>' +
+            (skip ? '（登録済みなどで飛ばすのが ' + skip + ' 人）' : '') + '。'
+          : '読み取れる行がありません。見出しの行に「学籍」と「氏名」があるか確かめてください。') +
+        (differs ? ' 名前が今の名簿と違う人が ' + differs + ' 人います（書き換えません。直すときは、一覧のその人の詳細から）。' : '') +
+        (bad ? ' <b>赤い行を直してから、もう一度「読み取って確かめる」を押してください。</b>' : '') + '</p>';
+      var go = document.getElementById('bulkGo');
+      go.disabled = !fresh || bad > 0;
+      go.textContent = fresh ? fresh + ' 人を登録する' : '登録する';
+      setRegMsg('', '');
+    }
+
+    function registerBulk() {
+      // 登録済みの人も含めて全部送る（サーバーが学籍番号で見分けて飛ばす。この画面を開いたあとに登録された人もいるため）
+      var payload = PARSED.map(function (r) {
+        return { account: r.account, family_name: r.family_name, given_name: r.given_name, phone: r.phone };
+      });
+      sendRegistration(payload, 'bulk', document.getElementById('bulkGo'));
+    }
+
+    function registerOne() {
+      var payload = [{
+        account: document.getElementById('rAccount').value.trim(),
+        family_name: document.getElementById('rFamily').value.trim(),
+        given_name: document.getElementById('rGiven').value.trim(),
+      }];
+      sendRegistration(payload, 'one', document.getElementById('oneGo'));
+    }
+
+    function sendRegistration(payload, mode, go) {
+      if (REG_SENDING) return;
+      REG_SENDING = true;
+      var label = go.textContent;
+      go.disabled = true;
+      go.textContent = '登録しています…';
+      var done = function (res) {
+        REG_SENDING = false;
+        go.textContent = label;
+        go.disabled = false;
+        if (res && res.ok === false) {
+          // 形のおかしい行が1つでもあれば、誰も登録していない。何行目の何かを出す
+          var lineOf = function (i) { return mode === 'bulk' && PARSED[i - 1] ? PARSED[i - 1].line : i; };
+          setRegResult('err', 'まだ誰も登録していません。次を直してください：<br>' + res.errors.map(function (e) {
+            return (mode === 'bulk' ? lineOf(e.line) + '行目 ' : '') + escapeHtml(e.account ? e.account + '：' : '') + escapeHtml(e.message);
+          }).join('<br>'));
+          return;
+        }
+        var reg = (res && res.registered) || [];
+        var skipped = (res && res.skipped) || [];
+        if (mode === 'one' && !reg.length && skipped.length) {
+          setRegResult('err', escapeHtml('この学籍番号は、もう登録されています（' + (skipped[0].current || skipped[0].name) + 'さん）。'));
+          return;
+        }
+        var differs = skipped.filter(function (x) { return x.nameDiffers; });
+        setRegResult(differs.length ? 'warn' : 'ok', escapeHtml(
+          (reg.length
+            ? reg.length + ' 人を登録しました（' + reg.map(function (x) { return x.name; }).join('・') + '）。本人が初めて開いたときに確認が出ます。'
+            : '新しく登録する人はいませんでした。') +
+          (skipped.length ? '　登録済みなどの ' + skipped.length + ' 人は飛ばしました。' : '') +
+          (differs.length ? '　名前が今の名簿と違う人：' + differs.map(function (x) {
+            return x.account + '（貼った名前：' + x.name + '／今の名簿：' + x.current + '）';
+          }).join('・') + '。書き換えていません。直すときは、一覧のその人の詳細から直してください。' : '')));
+        if (reg.length) {
+          if (mode === 'bulk') {
+            document.getElementById('bulkText').value = '';
+            document.getElementById('bulkPreview').innerHTML = '';
+            go.disabled = true;
+            go.textContent = '登録する';
+          } else {
+            ['rAccount', 'rFamily', 'rGiven'].forEach(function (id) { document.getElementById(id).value = ''; });
+          }
+          // 一覧を読み直す（登録した人が「確認まだ」で並ぶ・D49 の書き込んだら捨てる）
+          viewCacheClear();
+          load();
+        }
+        loadKnown();
+      };
+      google.script.run
+        .withSuccessHandler(done)
+        .withFailureHandler(function (e) {
+          REG_SENDING = false;
+          go.disabled = false;
+          go.textContent = label;
+          // 途中まで書けている（名簿の行だけできた）ことがある。サーバーの案内をそのまま残し、一覧も読み直す
+          // 名簿（staffs）の行だけできていると、学籍番号で登録済みと見分けられない。もう一度貼ると同じ人の行が増えるので、
+          // サーバーの復旧の案内を先に出し、直すまで登録し直さないよう伝える（PR #125 のレビュー）。一覧は裏で読み直す
+          setRegResult('err', escapeHtml(e.message) + '<br><b>途中まで登録されていることがあります。上の案内のとおりに直すまで、同じ人をもう一度登録しないでください</b>' +
+            '（名簿の行だけができた人は、登録済みと見分けられず、もう一度貼ると行が増えます）。');
+          viewCacheClear();
+          load();
+          loadKnown();
+        })
+        .registerStaff(payload);
+    }
+
+    function loadKnown() {
+      google.script.run
+        .withSuccessHandler(function (list) {
+          KNOWN = {};
+          (list || []).forEach(function (x) { KNOWN[x.account] = x.name; });
+        })
+        .withFailureHandler(function () { /* 読めなくても登録はできる（最後はサーバーが見分ける） */ })
+        .getRegisteredAccounts();
+    }
+
+    // ===== 学生への公開（D56）。小さく1行で出す =====
+    function renderAccess(res) {
+      var box = document.getElementById('access');
+      var open = !!(res && res.open);
+      box.className = 'access ' + (open ? 'open' : 'closed');
+      box.innerHTML = '<span>学生への公開</span><span class="pill">' + (open ? '公開中' : '準備中') + '</span>' +
+        (open ? '' : '<span class="note">学生はマイページだけ使えます</span>') +
+        '<button type="button" class="btn sm" onclick="setAccess(' + (open ? 'false' : 'true') + ', this)">' +
+          (open ? '準備中にする' : '公開する') + '</button>';
+    }
+
+    function setAccess(open, btn) {
+      var msg = open
+        ? '学生がシフト確認・欠勤連絡・欠員一覧・代行への回答を使えるようになります。\n（学生への通知は送りません）'
+        : '学生はマイページしか使えなくなります（欠勤連絡や代行への回答もできなくなります）。';
+      askConfirm({
+        title: open ? '学生に公開しますか？' : '「準備中」にしますか？',
+        message: msg,
+        ok: open ? '公開する' : '準備中にする',
+      }, function (yes) {
+        if (!yes) return;
+        btn.disabled = true;
+        btn.textContent = '処理中…';
+        google.script.run
+          .withSuccessHandler(renderAccess)
+          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadAccess(); })
+          .setStudentAccess(open);
+      });
+    }
+
+    function loadAccess() {
+      google.script.run
+        .withSuccessHandler(renderAccess)
+        .withFailureHandler(function () {
+          document.getElementById('access').innerHTML = '<span class="note">学生への公開の状態を読めませんでした（画面を開き直してください）</span>';
+        })
+        .getStudentAccess();
+    }
 
     // 同じタブで再び開いたときは前回の名簿を先に出す（D49）。登録・修正があるので、前回の表示の間は操作を止める（lock）。
     function load() {
@@ -717,6 +1083,7 @@
 
     load();
     loadSender();
+    loadAccess();
   </script>
 </body>
 </html>

@@ -1917,7 +1917,7 @@ function inviteToVacancy(vacancyId, staffId) {
     .some(function (c) { return String(c.staff_id).trim() === sid; });
   if (blockCandidate) throw new Error('この人は候補なので、もう依頼が届いています。');
   const contact = findRow_(SHEET.CONTACTS, 'staff_id', sid);
-  if (!contact) throw new Error('この人は連絡先DBに行がありません（スタッフ名簿の「ログイン不可」）。');
+  if (!contact) throw new Error('この人は連絡先DBに行がありません（スタッフ管理の「ログイン不可」）。');
   if (isUnconfirmedContact_(contact)) throw new Error('この人は本人の確認がまだなので、依頼は送れません。');
 
   // 記録（同じ人に二重に送らない。判断と書き込みはロックの中で）
