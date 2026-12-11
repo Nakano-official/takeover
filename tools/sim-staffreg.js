@@ -369,6 +369,36 @@ h.check(/職員/.test(errOf(() => G.getRegisteredAccounts())), '★学生は名�
   pg3.reply(pg3.calls.indexOf(c3), { ok: true, registered: [{ line: 2, name: '新人 太郎' }], skipped: [] });
   h.check(cleared === 1 && loaded === before + 1, '★登録できたら、前回の表示を捨てて一覧を読み直す');
 }
+// PR #125 のレビュー：登録の途中は窓を閉じない・失敗しても結果を窓の外に残し一覧を読み直す・一覧が読めなくても登録できる
+{
+  let cleared = 0, loaded = 0;
+  const pg5 = loadPage('roster', { include: ['shared-contact'], globals: {
+    viewCacheLoad() { loaded++; }, viewCacheLocked() { return true; }, viewCacheClear() { cleared++; },   // 一覧は前回の表示のまま（読めていない）
+    dialogOpen() {}, dialogClose() {},
+  } });
+  pg5.ctx.openRegDialog();
+  h.check(pg5.el('regDialog').hidden === false, '★一覧を読めていない（前回の表示のまま）ときも、登録の窓は開ける');
+  pg5.ctx.KNOWN = {};
+  pg5.el('bulkText').value = '学籍\t氏名\nY250001\t新人　太郎';
+  pg5.ctx.bulkPreview();
+  pg5.ctx.registerBulk();
+  const c5 = pg5.calls.filter((c) => c.name === 'registerStaff')[0];
+  h.check(!!c5, '★一覧を読めていないときも、登録を送れる（登録済みかはサーバーが見分ける）');
+  pg5.ctx.closeRegDialog();
+  h.check(pg5.el('regDialog').hidden === false, '★登録の途中は窓を閉じない');
+  const before = loaded;
+  c5.ng(new Error('連絡先DBに書けませんでした。名簿の行 S009 を消してください。'));
+  h.check(/S009/.test(pg5.el('regResult').innerHTML) && /S009/.test(pg5.el('regMsg').innerHTML),
+    '★失敗の案内を、窓の中と窓の外（上の帯の下）の両方に出す');
+  h.check(cleared === 1 && loaded === before + 1, '★失敗しても一覧を読み直す（途中まで書けた行に気づける）');
+  pg5.ctx.closeRegDialog();
+  h.check(pg5.el('regDialog').hidden === true && /S009/.test(pg5.el('regResult').innerHTML), '終わったら閉じられ、窓の外の案内は残る');
+  pg5.ctx.openRegDialog();
+  pg5.fire('document', 'keydown', { key: 'Escape', isComposing: true, keyCode: 229 });
+  h.check(pg5.el('regDialog').hidden === false, '★日本語の変換を取り消す Escape では窓を閉じない');
+  pg5.fire('document', 'keydown', { key: 'Escape' });
+  h.check(pg5.el('regDialog').hidden === true, '変換していない Escape で閉じる');
+}
 // 学生への公開のスイッチ（D56）：小さく1行で出し、押すと確かめてから切り替える
 {
   const pg4 = loadPage('roster', { include: ['shared-contact'], globals: {

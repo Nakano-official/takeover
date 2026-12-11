@@ -144,6 +144,8 @@
       <div id="access" class="access"><span class="note">学生への公開を確かめています…</span></div>
       <button type="button" class="btn primary sm" id="regOpen" onclick="openRegDialog()">＋ スタッフを登録</button>
     </div>
+    <!-- 登録の結果。窓を閉じても、一覧が読めなくても見えるように、窓と一覧の外に残す（PR #125 のレビュー） -->
+    <div id="regResult" class="smsg topmsg"></div>
 
     <div id="top" class="state">読み込み中…</div>
 
@@ -673,21 +675,31 @@
     }
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeStaffDialog(); closeRegDialog(); }
+      if (e.key !== 'Escape') return;
+      if (e.isComposing || e.keyCode === 229) return;   // 日本語の変換を取り消す Escape では閉じない（PR #125 のレビュー）
+      closeStaffDialog();
+      closeRegDialog();
     });
 
     // ===== スタッフを登録する（D64・D65・以前の「スタッフの登録」の画面）=====
     var KNOWN = {};     // 登録済みの学籍番号 → 氏名（貼った名簿の「登録済み」の印に使う。最後はサーバーが見分ける）
     var PARSED = [];    // 読み取った名簿
+    var REG_SENDING = false;   // 登録の途中は窓を閉じさせない（結果と復旧の案内を見落とさない・PR #125 のレビュー）
 
     function setRegMsg(kind, html) {
       document.getElementById('regMsg').innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
     }
+    // 窓の中と、窓の外（上の帯の下）の両方に出す。窓を閉じても結果が残る
+    function setRegResult(kind, html) {
+      setRegMsg(kind, html);
+      document.getElementById('regResult').innerHTML = html ? '<div class="notice ' + kind + '">' + html + '</div>' : '';
+    }
     function nameKey(n) { return String(n || '').replace(/[\s　]+/g, ''); }
 
+    // 登録は一覧の表示（前回の表示・D49）に頼らない。登録済みかはサーバーが学籍番号で見分けるので、
+    // 一覧を読めないあいだも登録できる（viewCacheLocked で止めない・PR #125 のレビュー）
     function openRegDialog() {
-      if (viewCacheLocked()) return;
-      setRegMsg('', '');
+      if (!REG_SENDING) setRegMsg('', '');
       loadKnown();
       var modal = document.getElementById('regDialog');
       modal.hidden = false;
@@ -696,7 +708,7 @@
     }
     function closeRegDialog() {
       var modal = document.getElementById('regDialog');
-      if (modal.hidden) return;
+      if (modal.hidden || REG_SENDING) return;
       modal.hidden = true;
       document.body.classList.remove('help-open');
       dialogClose(modal);
@@ -839,17 +851,19 @@
     }
 
     function sendRegistration(payload, mode, go) {
-      if (viewCacheLocked()) return;
+      if (REG_SENDING) return;
+      REG_SENDING = true;
       var label = go.textContent;
       go.disabled = true;
       go.textContent = '登録しています…';
       var done = function (res) {
+        REG_SENDING = false;
         go.textContent = label;
         go.disabled = false;
         if (res && res.ok === false) {
           // 形のおかしい行が1つでもあれば、誰も登録していない。何行目の何かを出す
           var lineOf = function (i) { return mode === 'bulk' && PARSED[i - 1] ? PARSED[i - 1].line : i; };
-          setRegMsg('err', 'まだ誰も登録していません。次を直してください：<br>' + res.errors.map(function (e) {
+          setRegResult('err', 'まだ誰も登録していません。次を直してください：<br>' + res.errors.map(function (e) {
             return (mode === 'bulk' ? lineOf(e.line) + '行目 ' : '') + escapeHtml(e.account ? e.account + '：' : '') + escapeHtml(e.message);
           }).join('<br>'));
           return;
@@ -857,11 +871,11 @@
         var reg = (res && res.registered) || [];
         var skipped = (res && res.skipped) || [];
         if (mode === 'one' && !reg.length && skipped.length) {
-          setRegMsg('err', escapeHtml('この学籍番号は、もう登録されています（' + (skipped[0].current || skipped[0].name) + 'さん）。'));
+          setRegResult('err', escapeHtml('この学籍番号は、もう登録されています（' + (skipped[0].current || skipped[0].name) + 'さん）。'));
           return;
         }
         var differs = skipped.filter(function (x) { return x.nameDiffers; });
-        setRegMsg(differs.length ? 'warn' : 'ok', escapeHtml(
+        setRegResult(differs.length ? 'warn' : 'ok', escapeHtml(
           (reg.length
             ? reg.length + ' 人を登録しました（' + reg.map(function (x) { return x.name; }).join('・') + '）。本人が初めて開いたときに確認が出ます。'
             : '新しく登録する人はいませんでした。') +
@@ -887,9 +901,14 @@
       google.script.run
         .withSuccessHandler(done)
         .withFailureHandler(function (e) {
+          REG_SENDING = false;
           go.disabled = false;
           go.textContent = label;
-          setRegMsg('err', escapeHtml(e.message));
+          // 途中まで書けている（名簿の行だけできた）ことがある。サーバーの案内をそのまま残し、一覧も読み直す
+          setRegResult('err', escapeHtml(e.message) + '<br>一覧を読み直しました。登録された人が一覧にいないか確かめてください（もう一度貼っても、登録済みの人は飛ばします）。');
+          viewCacheClear();
+          load();
+          loadKnown();
         })
         .registerStaff(payload);
     }
