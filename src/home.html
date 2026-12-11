@@ -1544,11 +1544,22 @@
     // 後から始めた取得の応答だけを使う。先に始めた取得の応答が後から届いても、描画もキャッシュもしない
     // （例：更新の途中で欠勤を登録すると、登録後の読み直しの最新の表が、更新の古い応答で上書きされていた）
     var TT_SEQ = 0;
+    // 読み込み（load）の途中は、更新を受け付けない（同じ取得にまとめる）。更新が読み込みを追い越すと、
+    // 更新が失敗したときに読み込みの応答も捨てていて「読み込み中…」のまま残った（PR #122 のレビュー）。
+    // 読み込みは更新を追い越してよい（後から始めた読み込みの応答を使う）
+    var LOADING = false;
+    function setRefreshEnabled() {
+      var btn = document.getElementById('refreshBtn');
+      if (btn) btn.disabled = REFRESHING || LOADING;
+    }
 
     function load(quarter) {
       // 学期を変えたときも見ている週は保つ（週はクライアント側の状態）
       var keepWeek = WEEK ? WEEK.start : null;
       var seq = ++TT_SEQ;
+      LOADING = true;
+      setRefreshEnabled();
+      function settled() { if (seq === TT_SEQ) { LOADING = false; setRefreshEnabled(); } }
       document.getElementById('content').className = 'state';
       document.getElementById('content').textContent = '読み込み中…';
       // 同じタブで再び開いたときは前回の時間割を先に出す（D49）。表示専用なので操作は止めない。
@@ -1558,8 +1569,8 @@
         rootId: 'content',
         run: function (ok, ng) {
           google.script.run
-            .withSuccessHandler(function (d) { if (seq !== TT_SEQ) return; ok(d); markAsOf(); })
-            .withFailureHandler(function (err) { if (seq !== TT_SEQ) return; ng(err); })
+            .withSuccessHandler(function (d) { if (seq !== TT_SEQ) return; settled(); ok(d); markAsOf(); })
+            .withFailureHandler(function (err) { if (seq !== TT_SEQ) return; settled(); ng(err); })
             .getTimetable(quarter || null);
         },
         render: function (data) {
@@ -1585,16 +1596,16 @@
      */
     var REFRESHING = false;
     function refreshTimetable() {
-      if (REFRESHING) return;
+      if (REFRESHING || LOADING) { ptrHide(); return; }
       REFRESHING = true;
       var seq = ++TT_SEQ;
       var btn = document.getElementById('refreshBtn');
-      btn.disabled = true;
+      setRefreshEnabled();
       btn.setAttribute('aria-busy', 'true');
       btn.setAttribute('aria-label', 'シフト表を更新中');
       function done() {
         REFRESHING = false;
-        btn.disabled = false;
+        setRefreshEnabled();
         btn.removeAttribute('aria-busy');
         btn.setAttribute('aria-label', 'シフト表を更新');
         ptrHide();
@@ -1612,7 +1623,6 @@
         .withFailureHandler(function (err) {
           done();
           if (seq !== TT_SEQ) return;
-          if (!DATA) { onError(err); return; }   // 最初の読み込みより後に押して失敗した（表がまだ無い）
           showNotice({ title: '更新できませんでした', message: (err && err.message) || String(err), kind: 'err' });
         })
         .getTimetable(null);
@@ -1647,7 +1657,7 @@
     }
     document.addEventListener('touchstart', function (e) {
       PTR.y0 = null;
-      if (REFRESHING || e.touches.length !== 1 || window.scrollY > 0 || !ptrEnabled()) return;
+      if (REFRESHING || LOADING || e.touches.length !== 1 || window.scrollY > 0 || !ptrEnabled()) return;
       PTR.y0 = e.touches[0].clientY;
       PTR.x0 = e.touches[0].clientX;
       PTR.dy = 0;
