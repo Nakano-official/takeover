@@ -37,7 +37,7 @@ const APP_URL = 'https://example.invalid/app';   // help-shots の ScriptApp の
 const PERSONAS = {
   student: {
     label: '学生スタッフ（山田 太郎）', viewer: 'student',
-    pages: ['home', 'vacancies', 'respond', 'mypage'],
+    pages: ['home', 'vacancies', 'respond', 'mypage', 'slots'],
   },
   candidate: {
     label: '代行候補の学生（小林 健太）', viewer: 'candidate',
@@ -68,6 +68,7 @@ const INDEX = [
     ['student', 'vacancies', '', '欠員一覧（自分から代行に入れる）'],
     ['candidate', 'respond', '?vacancy=V005', '代行依頼への回答（Chat の通知から開く画面）'],
     ['student', 'mypage', '', 'マイページ（連絡先・空きコマ）'],
+    ['student', 'slots', '', '今期の空きコマの登録（学期が変わる前に届く DM から開く）'],
   ]],
   ['職員の画面', [
     ['staff', 'home', '', 'シフト確認（全員分）'],

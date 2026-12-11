@@ -508,6 +508,8 @@ class Harness {
       getPublicAppUrl_: function () { return 'https://example.invalid/app'; },
       readTerms_: function () { return copy(DB().terms); },
       todayJst_: function () { return time.today(); },
+      // 学期ごとの空きコマの出し直し（D71）。SlotsCycle.gs を読み込まない検証では何もしない（読み込めば本物で上書きされる）
+      runSlotsCycleIfDue_: function () { return null; },
 
       // ── Notify.gs 相当 ──
       // 実送信の代わりに notifyLog へ積む。宛先と種別が正しいかをテスト側で見る。

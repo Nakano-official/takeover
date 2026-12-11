@@ -29,6 +29,8 @@ const PAGES = {
   // マイページ（D28）。本人が自分の連絡先と空きコマを直す画面なので、職員・学生とも入れる。
   // 編集できる項目はサーバー側（Profile.gs）で固定してあり、画面からは増やせない。
   mypage:  { file: 'mypage',  title: 'マイページ',         staffOnly: false },
+  // 今期の空きコマの登録（D71・issue #133）。学期が変わる前の DM のリンクから開く。ナビには出さない（マイページでも直せる）
+  slots:   { file: 'slots',   title: '今期の空きコマ',     staffOnly: false },
   // スタッフ管理（職員限定）。登録済みスタッフの一覧。連絡先を含むので staffOnly。
   // 職員がここで学生スタッフを登録し（支援室の名簿の Excel を貼る）、氏名・電話・学籍番号を直す（D64・D65・StaffAdmin.gs）。
   // 学生への公開のスイッチ（D56）もここ。以前の「スタッフの登録」の画面（staffreg）をまとめた（D70・2026-12-11）。
@@ -224,6 +226,10 @@ function renderPage_(config, pageKey, user, params) {
   template.user = user || {};
   template.pageKey = pageKey;
   template.params = params;
+  // 今期の空きコマの登録（D71）：どの学期の空きコマかを見出しに出す。読めなくても画面は出す
+  if (pageKey === 'slots') {
+    try { template.slotsTerm = slotsCollectTermLabel_(); } catch (e) { template.slotsTerm = ''; }
+  }
   template.appUrl = getAppUrl_();
   // ヘッダー＋ナビはここで組み立て、各画面は <?!= chrome ?> で貼るだけにする。
   // 画面ごとに手書きしないので、ナビの抜け漏れ（学期設定リンクが無い等）が起きない。

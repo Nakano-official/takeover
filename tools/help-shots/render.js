@@ -66,7 +66,7 @@ h.stub({
   },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Roster.gs', 'StaffAdmin.gs',
-  'Setup.js', 'code.js', 'Identity.gs', 'AcademicCalendar.gs']);
+  'Setup.js', 'code.js', 'Identity.gs', 'AcademicCalendar.gs', 'SlotsCycle.gs']);
 const G = h.G;
 
 // 学年暦の取り込み（issue #73）。大学のページの代わりに、テスト用の資料（tools/fixtures・2026年度の表の行）を読ませる
@@ -309,6 +309,8 @@ function renderPage(viewerKey, pageKey, params, opts) {
     pageKey: pageKey,
     appUrl: G.getAppUrl_(),
     chrome: G.renderChrome_(config, pageKey, user),
+    // 今期の空きコマの登録（D71）の見出し。本番は code.js の renderPage_ が入れる
+    slotsTerm: pageKey === 'slots' ? G.slotsCollectTermLabel_() : '',
   });
   const responses = precompute([pageKey], params || {}, opts);
   if (opts.extra) opts.extra(responses);
@@ -328,6 +330,7 @@ const SHOTS = {
   'staff-input': ['staff', 'input', {}],
   'staff-vacancies': ['staff', 'vacancies', {}],
   'student-mypage': ['student', 'mypage', {}],
+  'student-slots': ['student', 'slots', {}],                        // 今期の空きコマの登録（D71・学期が変わる前の DM から開く）
   'newcomer-signup': ['newcomer', 'signup', {}],
   'staff-roster': ['staff', 'roster', {}],
   'staff-roster-closed': ['staff', 'roster', { closed: true }],     // 準備中のスイッチと、スタッフを登録する窓を写す（D56・D70）
