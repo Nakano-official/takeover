@@ -17,7 +17,34 @@
 // スタッフの区分（staffs.role に入る値）。画面のアクセス制御と、マイページで
 // 「本人が変更してよい項目」を分ける判定に使う（code.js の doGet / requireStaff_、Profile.gs）。
 // ここに置くのは、役割の判定が1つの画面の都合ではなくドメインの区分だから。
+//   職員   … 職員の画面・関数を使う。代行の候補にはならない（支援室の共用アカウントもこれ）
+//   学生   … 学生スタッフとして勤務する（代行の候補・依頼の DM・自分から代行に入る・マイページの業務と空きコマ）
+//   管理者 … 職員の権限すべて＋学生スタッフとして勤務する（D66・issue #78）。勤務する本人の大学アカウントに付ける。
+//            名簿の画面からは選べず、スプレッドシートを直接書き換えたときだけ付く
+// 値をじかに比べず、下の canActAsStaff_ / worksAsStudent_ / isStaffOnly_ を使う（管理者を両方に数えるため）。
 const ROLE_STAFF = '職員';
+const ROLE_STUDENT = '学生';
+const ROLE_ADMIN = '管理者';
+
+/** 職員の画面・関数を使えるか（職員・管理者） */
+function canActAsStaff_(role) {
+  const r = String(role == null ? '' : role).trim();
+  return r === ROLE_STAFF || r === ROLE_ADMIN;
+}
+
+/** 学生スタッフとして勤務するか（学生・管理者）：代行の候補・依頼の DM・自分から代行に入る・マイページの業務と空きコマ */
+function worksAsStudent_(role) {
+  const r = String(role == null ? '' : role).trim();
+  return r === ROLE_STUDENT || r === ROLE_ADMIN;
+}
+
+/**
+ * 勤務しない職員か（職員だけ）。マイページ・名簿・自分の DM で「学生スタッフの項目を出さない」判定に使う。
+ * 区分が空（名簿の行が無いなど）の人は、今まで通り学生スタッフの側に倒す（そのあとの確かめで止める）
+ */
+function isStaffOnly_(role) {
+  return String(role == null ? '' : role).trim() === ROLE_STAFF;
+}
 
 // 対応できる業務（staffs.skills / courses.support_type に入る値・D9）。
 // skills 空欄は「まだ選んでいない＝どの依頼も届かない」（D65 で D9 の「全対応」を改めた）。

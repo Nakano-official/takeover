@@ -93,7 +93,7 @@ function getMyDmStatus() {
   const user = getCurrentUser_();
   if (!user) throw new Error('利用登録がありません。');
   if (user.confirmed === false) return { state: DM_STATE.UNCONFIRMED, url: '' };
-  if (String(user.role).trim() === ROLE_STAFF) return { state: 'staff', url: '' };
+  if (isStaffOnly_(user.role)) return { state: 'staff', url: '' };   // 管理者には DM が届く（D66）
   const id = String(user.staff_id).trim();
   var st = dmStatesOf_([id])[id];
   if (st.state === DM_STATE.NONE) {
@@ -147,7 +147,7 @@ function sendDmBulk_(reminder) {
   const nameById = {};
   readRows_(SHEET.STAFFS).forEach(function (s) {
     const id = String(s.staff_id || '').trim();
-    if (!id || String(s.role || '').trim() !== '学生') return;   // 送るのは学生スタッフだけ
+    if (!id || !worksAsStudent_(s.role)) return;   // 送るのは学生スタッフ（学生・管理者）だけ
     const p = { id: id, name: String(s.name || '').trim(), skills: splitSkills_(s.skills) };
     nameById[id] = p.name;
     const c = contactById[id];

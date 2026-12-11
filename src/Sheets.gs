@@ -372,6 +372,33 @@ function upsertRow_(sheetName, matchObj, rowObject) {
 }
 
 /**
+ * columns のどれかが from と一致するセルを、すべて to に書き換える。書き換えたセルの数を返す。LockServiceで保護。
+ * キーの無い行（responses など）もまとめて直せる。staff_id の付け替え（AdminMerge.gs）で使う。
+ */
+function replaceInColumns_(sheetName, columns, from, to) {
+  return withLock_(function () {
+    const sheet = getSheet_(sheetName);
+    const data = readSheetData_(sheetName); // ロック取得時にキャッシュは捨てられているので実データ
+    const idx = columns.map(function (c) { return data.headers.indexOf(c); });
+    columns.forEach(function (c, k) { if (idx[k] === -1) throw new Error('列が存在しません：' + c); });
+    const key = String(from).trim();
+    var changed = 0;
+    for (var r = 1; r < data.values.length; r++) {
+      const updates = {};
+      columns.forEach(function (c, k) {
+        if (String(data.values[r][idx[k]]).trim() === key) updates[c] = to;
+      });
+      const n = Object.keys(updates).length;
+      if (!n) continue;
+      writeRowUpdates_(sheet, r + 1, data.headers, updates);
+      changed += n;
+    }
+    if (changed) invalidateSheetCache_(sheetName);
+    return changed;
+  });
+}
+
+/**
  * keyColumn が keyValue と一致する行を物理削除する。削除件数を返す。
  * 下の行から走査するため、複数一致でも行番号がずれず安全。LockServiceで保護。
  */

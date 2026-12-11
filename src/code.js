@@ -131,7 +131,7 @@ function doGet(e) {
   }
 
   // 職員限定画面のアクセス制御
-  if (config.staffOnly && user.role !== ROLE_STAFF) {
+  if (config.staffOnly && !canActAsStaff_(user.role)) {
     return renderMessage_(
       'アクセス権限がありません',
       'この画面は職員のみが利用できます。'
@@ -187,7 +187,7 @@ function lookupIdentity_(email) {
 function requireStaff_() {
   const user = getCurrentUser_();
   if (!user) throw new Error('利用登録がありません。');
-  if (user.role !== ROLE_STAFF) throw new Error('職員権限が必要です。');
+  if (!canActAsStaff_(user.role)) throw new Error('職員権限が必要です。');
   return user;
 }
 
@@ -248,7 +248,7 @@ function renderPage_(config, pageKey, user, params) {
  */
 function renderChrome_(config, pageKey, user) {
   const appUrl = getAppUrl_();
-  const isStaff = user && user.role === ROLE_STAFF;
+  const isStaff = !!user && canActAsStaff_(user.role);
 
   // 未登録者（申請画面）にはナビを出さない。行ける画面がまだ無いので、
   // リンクを並べても押した先で弾かれるだけになる。
@@ -510,6 +510,8 @@ function getTimetable(quarter) {
   const me = {
     name: user.name,
     role: user.role,
+    isStaff: canActAsStaff_(user.role),   // 職員の操作（欠員補充管理・代わりの欠勤・休講）を出す
+    works: worksAsStudent_(user.role),    // 学生スタッフとして勤務する（自分の担当・代行に入る）。管理者は両方（D66）
     skills: meRow ? splitList(meRow.skills) : [],
     // 業務ごとの空きコマ（D32）。home は「テイクの空き枠」しか出さないが、
     // 判定をこちらに寄せておけば介助を出すときに画面側だけで足りる。
@@ -619,9 +621,9 @@ function getTimetable(quarter) {
     byCourseDate[key].push(v);
   });
 
-  // 自分から代行に入れるか（D50）。学生だけ判定する（職員は欠員補充管理で確定する）。
+  // 自分から代行に入れるか（D50）。学生スタッフとして勤務する人（学生・管理者）だけ判定する（職員は欠員補充管理で確定する）。
   const claimCtx = { courses: allCourses, vacancies: vacancies };
-  const isStudent = user.role !== ROLE_STAFF;
+  const isStudent = worksAsStudent_(user.role);
   const today = todayJst_();
 
   const vacancy = {};
@@ -755,5 +757,6 @@ function whoAmI() {
   }
   Logger.log('→ staff_id: ' + user.staff_id);
   Logger.log('→ 氏名: ' + user.name);
-  Logger.log('→ ロール: ' + user.role + (user.role === ROLE_STAFF ? '（職員：全画面可）' : '（学生：一般画面のみ）'));
+  Logger.log('→ ロール: ' + user.role + (String(user.role).trim() === ROLE_ADMIN ? '（管理者：全画面可・代行の候補にもなる）'
+    : canActAsStaff_(user.role) ? '（職員：全画面可）' : '（学生：一般画面のみ）'));
 }

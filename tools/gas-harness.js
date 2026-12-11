@@ -472,6 +472,13 @@ class Harness {
         self.db[s] = DB()[s].filter((x) => String(x[col]).trim() !== String(val).trim());
         return before - self.db[s].length;
       },
+      replaceInColumns_: function (s, cols, from, to) {
+        var n = 0;
+        DB()[s].forEach((x) => cols.forEach((c) => {
+          if (String(x[c] == null ? '' : x[c]).trim() === String(from).trim()) { x[c] = to; n++; }
+        }));
+        return n;
+      },
       invalidateSheetCache_: function () {},
       withLock_: function (fn) { return fn(); },
       // シートそのもの。表示形式の設定（列をテキスト固定にする）だけを受け付ける。値の読み書きは上の関数を通す

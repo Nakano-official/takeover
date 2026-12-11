@@ -294,7 +294,7 @@ function handleDmAuthReturn_(params, user) {
       '<p>' + body + '</p><p><a href="' + dmEscape_(back) + '" target="_top">名簿の画面へ戻る</a></p></div>'
     ).setTitle(title + ' | 支援室シフト管理');
   };
-  if (!user || String(user.role).trim() !== ROLE_STAFF) {
+  if (!user || !canActAsStaff_(user.role)) {
     return page('許可できませんでした', '職員のアカウントで、名簿の画面の「許可する」から始めてください。', false);
   }
   const cache = CacheService.getScriptCache();

@@ -189,7 +189,7 @@ function testVacancy() {
 
     // 全学生のスロットを可視化（なぜ候補になる/ならないかを確認できる）
     readRows_(SHEET.STAFFS).forEach(function (s) {
-      if (String(s.role).trim() !== '学生') return;
+      if (!worksAsStudent_(s.role)) return;
       const slots = String(s.available_slots).split(',').map(function (x) { return x.trim(); });
       const hit = slots.indexOf(slotKey) !== -1;
       Logger.log('   ' + s.staff_id + ' ' + s.name + ' [' + s.available_slots + ']' +
