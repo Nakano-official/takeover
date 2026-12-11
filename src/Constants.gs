@@ -152,7 +152,6 @@ const CONFIRMED_COL = 'confirmed_at';
 // ログインの識別子（D65）。contacts はメールアドレスを持たず、メールの「@より前」だけを account 列に持つ
 // （学生は学籍番号。支援室の共用アカウントもそのアカウントの「@より前」）。大学のアカウントは全員このドメインなので、
 // メールは「account を小文字にしたもの＋@＋このドメイン」で作る（Util.gs の emailOfAccount_ / accountOfEmail_）。
-// 移行前のDB（account 列が無く email 列がある）は、本人の特定だけ email で引く（hasAccountColumn_）。
 const UNIVERSITY_MAIL_DOMAIN = 'mail.ryukoku.ac.jp';
 const ACCOUNT_COL = 'account';
 // DM（D65）の状態（DM の場所・承認したか・送れたか）は**シートに持たない**（2026-11-30・ユーザー）。

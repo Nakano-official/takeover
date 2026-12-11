@@ -152,12 +152,6 @@ const SHOTS = [
   { id: 'staffreg-2', page: 'staff-staffreg', device: 'pc',
     clip: ['#access'],
     marks: [{ sel: '#access .now b', n: 1 }, { sel: '#access .btn', n: 2 }] },
-  { id: 'staffreg-3', page: 'staff-staffreg', device: 'pc',
-    clip: ['#apps .rg'],
-    marks: [
-      { sel: '#apps .checks', n: 1 },
-      { sel: '#apps .ops .btn.primary', n: 2 }, { sel: '#apps .ops .btn.danger', n: 3 },
-    ] },
   // ── 休講（PC・職員・D60）──
   { id: 'cancel-1', page: 'staff-home', device: 'pc',
     steps: [{ click: card('C40') }],

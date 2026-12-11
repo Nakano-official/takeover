@@ -172,7 +172,7 @@ flowchart LR
 
 | 直せる | 直せない |
 |---|---|
-| `contacts.phone` / `contacts.webhook_url` | `staffs.name`（表示と突合に使う） |
+| `contacts.phone` | `staffs.name`（表示と突合に使う） |
 | `staffs.available_slots` / `assist_slots` | `staffs.role`（自分を職員にできてしまう） |
 | `staffs.skills`（テイク／介助） | |
 
@@ -221,13 +221,13 @@ flowchart LR
 | シフト確認（時間割） | メインDB（courses・staffs・vacancies・periods・terms） | — |
 | シフト入力 | メインDB（courses・staffs・periods・terms・**vacancies**） | メインDB（courses） |
 | 欠勤連絡（シフト確認から） | メインDB（courses・periods・**staffs**）／**連絡先DB（通知用）** | メインDB（vacancies） |
-| 代行依頼への回答 | メインDB（vacancies・courses・responses・**staffs**）／**連絡先DB（webhook_url・通知用）** | メインDB（responses・vacancies） |
-| 欠員補充管理 | メインDB（vacancies・responses・courses・staffs）／連絡先DB（phone・webhook_url） | メインDB（vacancies） |
-| スタッフ名簿 | メインDB（staffs・courses）／連絡先DB（contacts・registrations） | メインDB（staffs）／連絡先DB（contacts）※直すとき（D64） |
+| 代行依頼への回答 | メインDB（vacancies・courses・responses・**staffs**）／**連絡先DB（通知用）** | メインDB（responses・vacancies） |
+| 欠員補充管理 | メインDB（vacancies・responses・courses・staffs）／連絡先DB（phone） | メインDB（vacancies） |
+| スタッフ名簿 | メインDB（staffs・courses）／連絡先DB（contacts） | メインDB（staffs）／連絡先DB（contacts）※直すとき（D64） |
 | マイページ | メインDB（staffs・periods・**courses**）／連絡先DB（contacts） | メインDB（staffs）／連絡先DB（contacts） |
-| スタッフの登録 | 連絡先DB（contacts の学籍番号と氏名・registrations） | メインDB（staffs）／連絡先DB（contacts・registrations） |
+| スタッフの登録 | 連絡先DB（contacts の学籍番号と氏名） | メインDB（staffs）／連絡先DB（contacts） |
 | 学期設定 | メインDB（terms・courses） | メインDB（terms） |
-| 時間トリガー（10分ごと） | メインDB（vacancies・courses・periods・staffs）／**連絡先DB（webhook_url・通知用）** | メインDB（vacancies） |
+| 時間トリガー（10分ごと） | メインDB（vacancies・courses・periods・staffs）／**連絡先DB（通知用）** | メインDB（vacancies） |
 
 読みに行く理由が分かりにくいものだけ補足する。
 
@@ -277,7 +277,6 @@ erDiagram
     vacancies ||--o{ responses : "回答"
     staffs   ||--o{ responses  : "回答者"
     staffs   ||--|| contacts   : "連絡先（別DB）"
-    registrations ||--o| staffs : "承認で採番（別DB）"
 ```
 
 > 列は図に入れず、下の表に置いている。9シート・60列超を1枚のER図に詰めると、
@@ -288,11 +287,11 @@ erDiagram
 | | メインDB（シフト管理） | 連絡先DB（個人情報） |
 |---|---|---|
 | アクセス権限 | 職員 + GASスクリプト | **職員のみ**（本部確認済み・D3） |
-| シート | `staffs` `courses` `vacancies` `responses` `periods` `terms` `no_class_days` `cancellations` | `contacts` `registrations` |
+| シート | `staffs` `courses` `vacancies` `responses` `periods` `terms` `no_class_days` `cancellations` | `contacts` |
 
-- Webhook URL は「知っていれば誰でも投稿できる」秘密情報なので連絡先DBに置き、
-  **画面にも返さない**（届くかどうかだけを返す・D30）。
-- `registrations` をここに置くのは、氏名・電話・Webhook を含むため（D28）。
+- 職員スペースの Webhook URL は「知っていれば誰でも投稿できる」秘密情報なので、スクリプトのプロパティ（`CHAT_WEBHOOK_URL`）に置き、
+  **画面にも返さない**（D30）。学生の個人スペースの Webhook（`contacts.webhook_url`）と、以前の利用申請（`registrations`・D28）は
+  DM（D65）・職員の登録（D64）に替わったので消した（issue #113・`migrateRemoveLegacyContactsData`）。
 
 > どちらを開くかは `Sheets.gs` の `CONTACTS_DB_SHEETS` が決める。
 > シート名を足すときはここにも足す。
@@ -415,26 +414,10 @@ erDiagram
 |---|---|
 | `staff_id` | **PK** |
 | `name` | 氏名 |
-| `account` | **本人特定のキー**（D65）。メールの「@より前」を大文字で持つ。学生は学籍番号（`Y259999` など）、支援室の共用アカウントはそのアカウントの「@より前」。**メールアドレスは持たない**：大学のアカウントは全員 `@mail.ryukoku.ac.jp` なので、メールは `emailOfAccount_` で作る。列はテキスト書式（学籍番号を数値・日付にしない）。`migrateContactsToAccount` がこの列を足して旧 `email` から埋める（§7） |
-| `email` | **移行の前の列（D65）**。新しい版は読まず、新しく登録した人には書かない。push してから移行するまでの間も今の版が動くように、DM がうまく回りだすまで残す（`webhook_url` と一緒に消す）。新しく作るDBには無い |
+| `account` | **本人特定のキー**（D65）。メールの「@より前」を大文字で持つ。学生は学籍番号（`Y259999` など）、支援室の共用アカウントはそのアカウントの「@より前」。**メールアドレスは持たない**：大学のアカウントは全員 `@mail.ryukoku.ac.jp` なので、メールは `emailOfAccount_` で作る。列はテキスト書式（学籍番号を数値・日付にしない） |
 | `phone` | 電話番号。欠員補充管理・名簿・本人のマイページに出す（D11）。**本人が入れる**（確認の「はい」のあとの登録とマイページ・D65。支援室の名簿に電話番号は無いので、D64 の「職員が入れる」を戻した）。職員も名簿の画面で直せる |
-| `webhook_url` | **秘密。どの画面にも出さない**（D30） |
 | ～（DM の状態） | **持たない**（D65・2026-11-30）。DM の場所・承認したか（`INVITED`／`JOINED`）・送れたかは、その都度 Chat API に聞く。覚えた値が古くなって食い違うのを防ぐため |
 | `confirmed_at` | **本人の確認**（D64）。空＝職員が登録して、本人がまだ「あなたは〇〇さんですか？」に答えていない。**空の人には通知を送らない**。列が無い（移行前）・値がある＝確認済み。`migrateAddContactConfirmedAt` が列を足し、今いる全員に日時を入れる |
-
-#### `registrations`（連絡先DB・職員のみ）
-
-| 列 | 意味・決まり |
-|---|---|
-| `registration_id` | **PK** |
-| `email` | `Session` から取る（申請者が詐称できない） |
-| `name` / `phone` / `webhook_url` / `skills` | 申請の内容。`name` は「姓 名」（半角スペース）、`phone` は `090-1234-5678` の形（D54） |
-| `slots` / `assist_slots` | テイク／介助の空きコマ。承認で `staffs.available_slots` / `assist_slots` になる（D54） |
-| `note` | 申請者からの補足 |
-| `status` | `申請中` / `承認済` / `却下` |
-| `applied_at` / `decided_at` / `decided_by` | 申請・決裁の記録 |
-| `staff_id` | 承認で採番される（ここで `staffs` / `contacts` に行ができる） |
-| `reject_reason` | 却下の理由 |
 
 ### 押さえておくべき決まりごと
 
@@ -527,9 +510,9 @@ Chat の権限を書く必要がある（backlog 16）。
 
 1. `Session.getActiveUser().getEmail()` でログイン中のメールを取る
 2. メールが `@mail.ryukoku.ac.jp` なら「@より前」を大文字にして、**連絡先DBの `contacts.account` で引いて `staff_id` を得る**（D65）。
-   ほかのドメインは名簿に同じ値があっても `null`。`account` 列が無い（移行の前）あいだだけ、今まで通り `email` 列で引く
+   ほかのドメインは名簿に同じ値があっても `null`。`account` 列が無ければ誰も特定しない（`email` 列で引く道は issue #113 で外した）
 3. メインDBの `staffs` を `staff_id` で引いて `role`（職員 / 学生）を得る
-4. `contacts` に無ければ `null` ＝ 未登録。`doGet` が利用登録の申請画面へ回す
+4. `contacts` に無ければ `null` ＝ 未登録。`doGet` が「登録がありません」の画面（支援室へ連絡する案内）を出す
 
 - **職員限定のサーバー関数は先頭で `requireStaff_()` を呼ぶ**、という規約にしてある。
   学生が使う画面の関数は `getOpenUser_()`（`Access.gs`）で本人を確かめる。学生への公開が「準備中」なら

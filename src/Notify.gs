@@ -180,7 +180,7 @@ function chatApiError_(r) {
 
 /**
  * DM の宛先（staff_id → {email, phone, unconfirmed}）を、連絡先DBを1回読んで作る。
- * account 列が無い（移行の前）ときは email が空になる（送らない）。
+ * account 列が無いときは email が空になる（送らない）。
  */
 function dmRecipients_() {
   const out = {};
@@ -210,7 +210,7 @@ function sendDms_(targets, opts) {
   if (!list.length) return out;
   if (!hasAccountColumn_()) {
     list.forEach(function (t) {
-      out[t.key] = { sent: false, phone: '', reason: '連絡先DBの移行（migrateContactsToAccount）がまだのため、DM を送っていません' };
+      out[t.key] = { sent: false, phone: '', reason: '連絡先DBの contacts に account 列が無いため、DM を送っていません' };
     });
     return out;
   }

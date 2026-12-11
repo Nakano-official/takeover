@@ -231,10 +231,21 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 | 関数 | 何をするか | 決定 |
 |---|---|---|
 | `migrateAddNoClassDaysSheet()` | メインDBに `no_class_days`（授業の無い日）シートを足す。無いと学期設定の「授業の無い日」が使えない | D53 |
-| `migrateAddRegistrationAssistSlots()` | 連絡先DBの `registrations` に `assist_slots` 列を足す。無いと申請の介助の空きコマが保存されない | D54 |
 | `migrateMoveCoursesToFlags()` | `courses` に `move_before` / `move_after` 列を足し、移動の枠のコマを介助のコマの印へ移し替える | D58 |
 | `migrateAddCancellationsSheet()` | メインDBに `cancellations`（その日だけの休講）シートを足す | D60 |
 | `migrateAddContactConfirmedAt()` | 連絡先DBの `contacts` に `confirmed_at`（本人の確認）列を足し、**今いる全員を確認済みにする**。実行するまで、名簿の画面からの登録は止まる | D64 |
+| `migrateRemoveLegacyContactsData()` | 連絡先DBの `contacts` の `email`・`webhook_url` 列と `registrations` シートを消す。**消したデータは戻せない**。下の順に行う | issue #113 |
+
+`migrateRemoveLegacyContactsData()` の順番（issue #113）：
+
+1. **古い版が使えるうちに**確かめる。この版から、本人は `contacts.account` だけで特定し、利用申請の画面も無くなる
+   - `contacts` に `account` 列があり、全員の行に学籍番号（メールの「@より前」の大文字）が入っている。
+     空の人は、この版を入れたあと入れなくなる
+   - 古い版の「スタッフの登録」の画面に、残っている申請（申請中）が無い。あれば古い版のうちに承認か却下を済ませる
+2. `clasp push` → デプロイを更新する
+3. 必要なら連絡先DBのコピーを取ってから、GAS エディタで `migrateRemoveLegacyContactsData()` を1回実行する。
+   `account` が空の行や、済んでいない申請があれば何も消さずに止まり、ログに行番号と片付け方を出す
+   （実行しなくても動く。新しい版は `email`・`webhook_url` を読まない）
 
 既存の利用者名の空白を揃えるとき（D59）は、先に `previewUserStudentNames()` で何が変わるかを確かめてから
 `fixUserStudentNames()` を実行する。
@@ -248,8 +259,8 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 3. そのURLをスクリプトプロパティ `CHAT_WEBHOOK_URL` に登録。
 4. GAS の `testNotify` で疎通確認（Chatに届けばOK）。
 
-> スタッフ個別のWebhookは**学生本人が作成し、利用登録の申請かマイページで自分で登録する**。
-> 作り方は画面の中に同梱してある（D46）ので、職員が案内を配る必要はない。
+> 学生スタッフへの通知は、支援室アカウントから Google Chat の **DM** で届く（D65・D69）。学生が Webhook を作る必要はない。
+> 送り主の設定は `docs/guides/dm-sender.md`。スタッフ個別の Webhook（以前の D46）は使わなくなった（issue #113）。
 
 ---
 

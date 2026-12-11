@@ -23,11 +23,10 @@ const SHEET = {
   CANCELLATIONS: 'cancellations',   // 個別の休講（その日のそのコマだけ・D60）
   CONTACTS: 'contacts',
   // 利用登録の申請（D28）。氏名・電話・Webhook を含むので**連絡先DB側**に置く。
-  REGISTRATIONS: 'registrations',
 };
 
 // 連絡先DBに属するシート（これ以外はメインDB扱い）
-const CONTACTS_DB_SHEETS = [SHEET.CONTACTS, SHEET.REGISTRATIONS];
+const CONTACTS_DB_SHEETS = [SHEET.CONTACTS];
 
 // 書き込みロックの最大待機時間（ミリ秒）
 const LOCK_TIMEOUT_MS = 15000;

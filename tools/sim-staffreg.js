@@ -14,7 +14,8 @@
  *   6. 移行の前（confirmed_at や account の列が無い）は登録を止め、今いる人はそのまま入れる
  *   7. 職員が学籍番号を直したら、確認をやり直す。**職員の行の学籍番号（ログインの識別子）は変えられない**
  *   8. 名簿の画面：支援室の Excel（学部・学籍・氏名・備考）を貼って読める。登録済みの人に印が付く
- *   9. 移行（migrateContactsToAccount）：email を学籍番号に書き換え、DM の列を足す。おかしい行が1つでもあれば何も書き換えない
+ *   9. 使わなくなった連絡先を消す（migrateRemoveLegacyContactsData・issue #113）：email・webhook_url の列と registrations。
+ *      申請中が残っている・account 列が無いときは何も消さない
  */
 const { Harness } = require('./gas-harness');
 const { loadPage } = require('./page-vm');
@@ -42,7 +43,7 @@ h.stub({
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://example.invalid/app'; } }; } },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js', 'DmStatus.gs', 'DmSender.gs']);
+  'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'Setup.js', 'DmStatus.gs', 'DmSender.gs']);
 const G = h.G;
 const HOOK = 'https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t';
 // Notify.gs を読み込んだので、Chat への送信の一番下だけ記録にする
@@ -60,7 +61,7 @@ function setup() {
   h.add('staffs', { staff_id: 'T1', name: '職員 花子', role: '職員' });
   h.add('contacts', { staff_id: 'T1', name: '職員 花子', account: 'SHIENSHITSU' });   // 支援室の共用アカウント
   h.add('staffs', { staff_id: 'S1', name: '既存 学生', role: '学生', skills: 'テイク' });
-  h.add('contacts', { staff_id: 'S1', name: '既存 学生', account: 'Y240001', phone: '090-0000-0001', webhook_url: HOOK });
+  h.add('contacts', { staff_id: 'S1', name: '既存 学生', account: 'Y240001', phone: '090-0000-0001' });
 }
 const STAFF_MAIL = 'shienshitsu@mail.ryukoku.ac.jp';
 const asStaff = () => h.setUser({ staff_id: 'T1', name: '職員 花子', role: '職員', email: STAFF_MAIL });
@@ -84,7 +85,7 @@ h.check(c1 && c1.phone === '090-0000-0002', '電話番号は 3-4-4 にそろえ�
 h.check(c1 && c1.confirmed_at === '', '★本人の確認がまだ（confirmed_at が空）');
 h.check(c1 && !('email' in c1), '★メールアドレスは持たない（学籍番号だけ・D65）');
 h.check(s1 && s1.available_slots === '' && s1.slots_updated_at === '', '空きコマは空（本人がマイページで出す）');
-h.check(c1 && c1.webhook_url === '', '通知先は空');
+h.check(c1 && !('webhook_url' in c1), '★Webhook の列も持たない（issue #113）');
 setup(); asStaff();
 G.registerStaff([Object.assign({}, ONE, { role: '職員' })]);
 h.check(h.row('staffs', 'staff_id', contactOf('Y250001').staff_id).role === '学生',
@@ -171,22 +172,21 @@ asEmail('y240001@mail.ryukoku.ac.jp');
 h.check(G.getCurrentUser_().confirmed === true, '★列が無いあいだ、今いる人は確認済み（確認の画面を出さない）');
 h.check(G.isUnconfirmedContact_({ staff_id: 'S1', confirmed_at: '2026-01-01' }) === false &&
   G.isUnconfirmedContact_({ staff_id: 'S1', confirmed_at: '' }) === true, '値があれば確認済み・空なら確認がまだ');
-// account 列が無い（D65 の移行の前）：email で引く
+// account 列が無い：本人を特定できないので誰も入れず、登録・修正もしない（email で引く道は issue #113 で外した）
 h.reset();
-h.headers.contacts = ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'];
+h.headers.contacts = ['staff_id', 'name', 'phone', 'confirmed_at'];
 h.add('staffs', { staff_id: 'T1', name: '職員 花子', role: '職員' });
-h.add('contacts', { staff_id: 'T1', name: '職員 花子', email: STAFF_MAIL });
+h.add('contacts', { staff_id: 'T1', name: '職員 花子' });
 h.add('staffs', { staff_id: 'S1', name: '既存 学生', role: '学生' });
-h.add('contacts', { staff_id: 'S1', name: '既存 学生', email: 'Y240001@mail.ryukoku.ac.jp' });
+h.add('contacts', { staff_id: 'S1', name: '既存 学生' });
 asEmail('y240001@mail.ryukoku.ac.jp');
-const pre = G.getCurrentUser_();
-h.check(pre && pre.staff_id === 'S1', '★account 列が無いあいだは、今まで通りメールで本人を引く（push してから移行するまでも入れる）');
-asStaff();
-h.check(/migrateContactsToAccount/.test(errOf(() => G.registerStaff([ONE]))), '★account 列が無ければ、移行を案内して登録しない');
-h.check(/migrateContactsToAccount/.test(errOf(() => G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', family_name: '既存', given_name: '学生' }))),
+h.check(G.getCurrentUser_() === null, '★account 列が無ければ、本人を特定しない（メールで引かない）');
+const nContacts = h.db.contacts.length;
+asStaff();   // 職員も特定できないので、名簿の関数は使えない
+h.check(!!errOf(() => G.registerStaff([ONE])) && h.db.contacts.length === nContacts, '★account 列が無ければ登録しない');
+h.check(!!errOf(() => G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', family_name: '既存', given_name: '学生' })),
   '修正も止める');
-h.check(JSON.parse(JSON.stringify(G.getStaffRoster())).rows.filter((x) => x.staff_id === 'S1')[0].account === 'Y240001',
-  '名簿の表示は、移行の前でもメールから学籍番号を出す');
+h.check(/account 列がありません/.test(errOf(() => G.assertAccountColumn_()) || ''), 'account 列が無いことを案内する');
 h.headers.contacts = HEADERS.slice();   // 以降の節のために列を戻す
 
 h.section('5b) 大学のアカウントでなければ、名簿に同じ値があっても入れない');
@@ -199,7 +199,6 @@ setup(); asStaff();
 G.registerStaff([ONE]);
 const newId = contactOf('Y250001').staff_id;
 h.db.staffs.filter((s) => s.staff_id === newId)[0].available_slots = '月1';   // 仮に空きコマがあっても
-contactOf('Y250001').webhook_url = HOOK;                                      // 仮に通知先があっても
 asEmail(ONE_MAIL);
 h.check(G.getCurrentUser_().confirmed === false, '本人確認：学籍番号から作ったメールで引け、確認がまだ');
 G.doGet({ parameter: { page: 'home' } });
@@ -362,14 +361,14 @@ h.check(/readonly/.test(page2.el('staffDialogBody').innerHTML) && /変えられ�
   '★職員の行を直す窓では、学籍番号の欄を変えられない');
 page2.ctx.openStaffDialog('edit', 'S1');
 h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタッフの行は学籍番号を直せる');
-// 「学生スタッフの状態」はふだん閉じておく。画面全体の知らせと承認待ちは欄の外（issue #108）
+// 「学生スタッフの状態」はふだん閉じておく。画面全体の知らせは欄の外（issue #108）
 {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8');
   const m = src.match(/<details class="card statecard" id="stateCard"([^>]*)>([\s\S]*?)<\/details>/);
   h.check(!!m && !/\bopen\b/.test(m[1]), '★状態の欄は閉じた状態で出す（押すと開く）');
   h.check(!!m && /id="summary"/.test(m[2]) && /id="dmCheck"/.test(m[2]), '数のボタンと「DM の承認を確かめる」は欄の中のまま');
-  h.check(!!m && !/id="rosterMsg"/.test(m[2]) && !/id="pending"/.test(m[2]) && /id="rosterMsg"/.test(src) && /id="pending"/.test(src),
-    '★画面全体の知らせと承認待ちは、欄を閉じていても見えるように欄の外に置く');
+  h.check(!!m && !/id="rosterMsg"/.test(m[2]) && /id="rosterMsg"/.test(src),
+    '★画面全体の知らせは、欄を閉じていても見えるように欄の外に置く');
   h.check(/getElementById\('stateCard'\)\.addEventListener\('toggle'[\s\S]{0,200}clearIssueFilter\(\)/.test(src),
     '欄を閉じたら、数のボタンでの絞り込みを解く');
   // チップが区分を「学生スタッフ」に替えていたら、解いたときに元の区分（全員・職員）に戻す（PR #109 のレビュー）
@@ -386,10 +385,9 @@ h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタ�
     /getElementById\('kind'\)\.addEventListener\('change', function \(\) \{ ISSUE_FILTER = ''; KIND_BEFORE = ''; \}\)[\s\S]{0,400}\['q', 'kind', 'sort'\]\.forEach/.test(src),
     '画面のチップの処理は上と同じ手順で覚える。区分を自分で選び直したら、チップの絞り込みも解く（描画より先に）');
   page2.ctx.DATA = { rows: [], summary: { students: 0, needsAction: 0, noSkills: 0, noSlots: 0, slotsStale: 0, noPhone: 0, noContact: 0, unconfirmed: 0 },
-    termScope: ['後期'], pendingRegistrations: 2 };
+    termScope: ['後期'] };
   page2.ctx.renderSummary();
-  h.check(/承認待ちの利用登録が <b>2 件/.test(page2.el('pending').innerHTML) && !/承認待ち/.test(page2.el('scope').innerHTML),
-    '承認待ちの件数は欄の外に出す');
+  h.check(!/承認待ち/.test(page2.el('scope').innerHTML), '承認待ちの件数は出さない（申請は issue #113 で無くなった）');
   page2.ctx.DATA.pendingRegistrations = 0;
   page2.ctx.renderSummary();
   h.check(page2.el('pending').innerHTML === '', '承認待ちが無ければ何も出さない');
@@ -398,7 +396,6 @@ h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタ�
 h.section('13) 確認の「はい」のあと、その場で業務と空きコマを登録する');
 setup(); asStaff();
 G.registerStaff([ONE]);
-contactOf('Y250001').webhook_url = HOOK;
 asEmail(ONE_MAIL);
 h.check(/本人の確認/.test(errOf(() => G.updateMyProfile({ skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } }))),
   '★確認がまだの人は、業務と空きコマを保存できない');
@@ -406,8 +403,6 @@ G.confirmMyIdentity(true);
 const sv = G.updateMyProfile({ skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } });
 const meRow = h.row('staffs', 'staff_id', contactOf('Y250001').staff_id);
 h.check(sv.ok && meRow.available_slots === '月1' && meRow.skills === 'テイク', '確認のあとは、業務と空きコマを保存できる');
-h.check(contactOf('Y250001').webhook_url === HOOK, '★通知先を送らなければ、通知先は今のまま（空にしない）');
-h.check(!(sv.warnings || []).some((w) => /Webhook/.test(w)), '通知先を送らなければ、通知先の注意も出さない');
 // 画面：「はい」→ 確認 → 業務と空きコマの入力を出す
 const cp = loadPage('confirm', { include: ['shared-contact', 'shared-slots', 'shared-chat-install'] });
 cp.ctx.answer(true);
@@ -436,7 +431,7 @@ cp2.ctx.startSetup();
 cp2.reply(0, { isStudent: false });
 h.check(cp2.el('next').hidden === false && cp2.el('setupBody').innerHTML.indexOf('data-slot=') === -1, '職員として登録された人には、業務と空きコマを聞かない');
 
-h.section('14) 移行：account 列を足し、DM の列を足す（migrateContactsToAccount）。email はそのまま残す');
+h.section('14) 使わなくなった連絡先を消す（migrateRemoveLegacyContactsData・issue #113）');
 // 連絡先DBの contacts を、行列のまま持つ偽のシートで表す（移行は Sheets.gs を通らず、直接セルを書き換えるため）
 function fakeContacts(grid) {
   const sheet = {
@@ -446,6 +441,7 @@ function fakeContacts(grid) {
     getLastColumn() { return grid[0].length; },
     getLastRow() { return grid.length; },
     getMaxRows() { return grid.length + 50; },
+    deleteColumn(cn) { sheet.deletedInLock.push(lockDepth > 0); grid.forEach((row) => row.splice(cn - 1, 1)); },
     getRange(r, c, nr, nc) {
       return {
         getValues() { return grid.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc).map((v) => (v === undefined ? '' : v))); },
@@ -461,64 +457,92 @@ function fakeContacts(grid) {
       };
     },
   };
-  h.context.openContactsDb_ = function () { return { getSheetByName: (n) => (n === 'contacts' ? sheet : null) }; };
+  // registrations：申請の偽のシート（rows に status の列を持つ行の配列。null なら無い）
+  sheet.sheets = { contacts: sheet, registrations: null };
+  sheet.deleted = [];
+  sheet.deletedInLock = [];
+  h.context.openContactsDb_ = function () {
+    return {
+      getSheetByName: (n) => sheet.sheets[n] || null,
+      deleteSheet: (x) => { Object.keys(sheet.sheets).forEach((k) => { if (sheet.sheets[k] === x) { sheet.sheets[k] = null; sheet.deleted.push(k); } }); },
+    };
+  };
   return sheet;
 }
 const col = (sh, name) => sh.grid[0].indexOf(name);
+// 列を消すのがロックの中かを見る（名簿の登録・修正と重ならないように・PR #123 のレビュー）
+let lockDepth = 0;
+const realWithLock = h.context.withLock_;
+h.context.withLock_ = function (fn) { lockDepth++; try { return realWithLock ? realWithLock(fn) : fn(); } finally { lockDepth--; } };
 let flushed = 0;
 h.context.SpreadsheetApp = { flush() { flushed++; } };
 const logs = [];
 h.context.Logger = { log: (m) => logs.push(String(m)) };
 h.setUser({ staff_id: 'T1', name: '職員', role: '職員', email: STAFF_MAIL });
 let sh = fakeContacts([
-  ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'],
-  ['T1', '職員 花子', STAFF_MAIL, '', '', '2026-01-01'],
-  ['S1', '既存 学生', 'Y240001@Mail.Ryukoku.ac.jp', '090-0000-0001', HOOK, '2026-01-01'],
-  ['', '', '', '', '', ''],
+  ['staff_id', 'name', 'email', 'account', 'phone', 'webhook_url', 'confirmed_at'],
+  ['T1', '職員 花子', STAFF_MAIL, 'SHIENSHITSU', '', '', '2026-01-01'],
+  ['S1', '既存 学生', 'y240001@mail.ryukoku.ac.jp', 'Y240001', '090-0000-0001', HOOK, '2026-01-01'],
 ]);
-G.migrateContactsToAccount();
-const ac = col(sh, 'account');
-h.check(ac === 6 && sh.grid[1][ac] === 'SHIENSHITSU' && sh.grid[2][ac] === 'Y240001' && sh.grid[3][ac] === '',
-  '★account 列を新しく足し、「@より前」の大文字を入れる（空行は空のまま）');
-h.check(sh.grid[0][2] === 'email' && sh.grid[2][2] === 'Y240001@Mail.Ryukoku.ac.jp',
-  '★email 列は書き換えない（前の版がそのまま動き、前の版へ戻しても入れる・PR #59 のレビュー）');
-h.check(sh.grid[0].length === 7, '★DM の列は足さない（DM の状態はシートに持たず、その都度 Chat API に聞く・D65）');
-h.check(sh.grid[2][4] === HOOK && sh.grid[2][3] === '090-0000-0001', 'ほかの列（電話・通知先）はそのまま');
-// 2回目：前の版に戻していた間に email だけで登録された人がいれば、その行だけ埋める
-sh.grid.push(['S2', '戻し中 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '2026-01-02', '']);   // 移行のあとに前の版で承認された人
+const regSheet = (statuses) => {
+  // null は丸ごと空の行
+  const g = [['registration_id', 'email', 'status']].concat(statuses.map((st, i) => (st === null ? ['', '', ''] : ['R' + i, 'x' + i + '@mail.ryukoku.ac.jp', st])));
+  return {
+    getLastRow: () => g.length, getLastColumn: () => g[0].length,
+    getRange: (r, c0, nr, nc) => ({ getValues: () => g.slice(r - 1, r - 1 + nr).map((row) => row.slice(c0 - 1, c0 - 1 + nc)) }),
+  };
+};
+// 申請中が残っていれば、何も消さない
+sh.sheets.registrations = regSheet(['承認済', '申請中']);
 logs.length = 0;
-G.migrateContactsToAccount();
-h.check(sh.grid[0].length === 7 && sh.grid[4][ac] === 'Y240002' && sh.grid[2][ac] === 'Y240001',
-  '★もう一度実行すると、account が空で email がある行だけを埋める（列は増やさない）');
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].join() === 'staff_id,name,email,account,phone,webhook_url,confirmed_at' && sh.deleted.length === 0 &&
+  logs.some((m) => /registrations の 3 行目/.test(m) && /業務と空きコマ/.test(m)),
+  '★registrations に「申請中」が残っていれば、何も消さず、行番号と片付け方（空きコマは引き継がれない）を出す');
+// status が空欄・書き間違いの申請も、済んだとは言えないので消さない（PR #123 のレビュー）
+sh.sheets.registrations = regSheet(['承認済', '', '承認']);
 logs.length = 0;
-G.migrateContactsToAccount();
-h.check(logs.some((m) => /埋める行もありません/.test(m)), 'もう埋める行が無ければ、何も書き換えない');
-// おかしい行があれば、何も書かない
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /registrations の 3・4 行目/.test(m)),
+  '★status が空欄・書き間違いの申請があれば、何も消さない（PR #123 のレビュー）');
+// status の見出しが無ければ、申請が済んだか確かめられないので消さない
+sh.sheets.registrations = { getLastRow: () => 2, getLastColumn: () => 2,
+  getRange: () => ({ getValues: () => [['registration_id', 'email']] }) };
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /status の見出し/.test(m)),
+  '★registrations に status の見出しが無ければ、何も消さない（PR #123 のレビュー）');
+// email があるのに account が空の行があれば、消さない（学籍番号を作る手がかりが無くなる）
+sh.grid.push(['S2', '空欄 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '', '2026-01-01']);
+sh.sheets.registrations = regSheet(['承認済', null, '却下']);   // 丸ごと空の行は数えない
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /4 行目|4行目|の 4 行目/.test(m) && /account が空/.test(m)),
+  '★email があるのに account が空の行があれば、何も消さず、その行を知らせる（PR #123 のレビュー）');
+sh.grid[3][3] = 'Y240002';   // 学籍番号を入れれば進める
+// 済んだ申請だけなら、2列とシートを消す
+sh.sheets.registrations = regSheet(['承認済', null, '却下']);   // 丸ごと空の行は数えない
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].join() === 'staff_id,name,account,phone,confirmed_at', '★contacts の email・webhook_url の列を消す（ほかの列はそのまま）');
+h.check(sh.grid[2].join() === 'S1,既存 学生,Y240001,090-0000-0001,2026-01-01' && sh.grid[3].join() === 'S2,空欄 太郎,Y240002,,2026-01-01',
+  '★残す列の値はずれない（右の列から消す）');
+h.check(sh.deleted.join() === 'registrations', '★registrations シートを消す');
+h.check(sh.deletedInLock.length === 2 && sh.deletedInLock.every(Boolean), '★列を消すのはロックの中（名簿の登録・修正と重ならない・PR #123 のレビュー）');
+// 2回目は何もしない
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 5 && logs.some((m) => /済んでいます/.test(m)), '2回目は何もしない');
+// account 列が無ければ、何も消さない（本人を特定できなくなる）
 sh = fakeContacts([
   ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'],
   ['S1', '既存 学生', 'y240001@mail.ryukoku.ac.jp', '', '', ''],
-  ['S2', '学外 太郎', 'taro@example.com', '', '', ''],
-  ['S3', '重複 花子', 'Y240001@mail.ryukoku.ac.jp', '', '', ''],
 ]);
 logs.length = 0;
-G.migrateContactsToAccount();
-h.check(sh.grid[0].length === 6 && sh.writes === 0,
-  '★大学のメールでない行・同じ学籍番号になる行があれば、何も書かない（account も DM の列も足さない）');
-h.check(logs.some((m) => /3行目.*大学のメールではありません/.test(m)) && logs.some((m) => /4行目.*2行目と同じ学籍番号/.test(m)),
-  '直す行を、何行目か・なぜかで出す');
-// 見出しと値は1回の書き込みで入る：書き込みに失敗しても、見出しだけの列が残らない
-sh = fakeContacts([
-  ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'],
-  ['S1', '既存 学生', 'y240001@mail.ryukoku.ac.jp', '', '', ''],
-]);
-sh.failOnWrite = 1;
-h.check(/失敗/.test(errOf(() => G.migrateContactsToAccount())) && sh.grid[0].indexOf('account') === -1,
-  '★account の見出しと値を1回で書く（失敗しても、見出しだけ・値だけの列が残らない）');
-sh.failOnWrite = 0;
-G.migrateContactsToAccount();
-h.check(sh.grid[1][col(sh, 'account')] === 'Y240001', '失敗のあと、もう一度実行すればそのまま移行できる');
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 6 && logs.some((m) => /account 列がありません/.test(m)), '★account 列が無ければ、何も消さない');
 h.deployerEmail = 'deployer@mail.ryukoku.ac.jp';
-h.check(/スクリプトエディタ/.test(errOf(() => G.migrateContactsToAccount())), '★画面からは実行できない（GAS エディタから実行する）');
+h.check(/スクリプトエディタ/.test(errOf(() => G.migrateRemoveLegacyContactsData())), '★画面からは実行できない（GAS エディタから実行する）');
 h.deployerEmail = '';
 
 h.section('14c) confirmed_at の移行：見出しと値を1回で書く（migrateAddContactConfirmedAt）');
@@ -547,14 +571,12 @@ h.check(/本人の確認/.test(errOf(() => G.getMyProfile())), '★確認がま�
 G.confirmMyIdentity(true);
 h.check(G.getMyProfile().isStudent === true, '確認のあとは今まで通り返す');
 
-h.section('16) 学籍番号を直したら、Webhook の通知先も消し、確認をやり直す');
+h.section('16) 学籍番号を直したら、確認をやり直す');
 setup(); asStaff();
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240001', family_name: '既存', given_name: '学生', phone: '' });
-h.check(contactOf('Y240001').webhook_url === HOOK, '学籍番号を変えなければ、通知先はそのまま');
 G.updateStaffContact({ staff_id: 'S1', account: 'Y240009', family_name: '既存', given_name: '学生', phone: '' });
 const moved = contactOf('Y240009');
 h.check(moved.confirmed_at === '', '★学籍番号を変えたら、確認をやり直す');
-h.check(moved.webhook_url === '', '★Webhook の通知先も消す（Webhook に切り替えても、前の人の通知先に届かない・PR #59 のレビュー）');
 asEmail('y240009@mail.ryukoku.ac.jp');
 G.confirmMyIdentity(true);
 h.chat.log.length = 0;
@@ -658,10 +680,10 @@ G.updateStaffContact({ staff_id: 'S1', account: 'Y240009', account_before: 'Y240
 contactOf('Y240009').confirmed_at = '2026-11-25 10:00';   // 新しいアカウントで確認し直したあと
 const realGet2 = h.context.getCurrentUser_;
 h.context.getCurrentUser_ = function () { return Object.assign({}, staleMe); };
-const errStale = errOf(() => G.updateMyProfile({ phone: '080-3333-4444', webhook_url: HOOK, skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } }));
+const errStale = errOf(() => G.updateMyProfile({ phone: '080-3333-4444', skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } }));
 h.context.getCurrentUser_ = realGet2;
-h.check(/学籍番号が変わりました/.test(errStale) && contactOf('Y240009').phone === '' && contactOf('Y240009').webhook_url === '',
-  '★学籍番号が直されたあと、前のアカウントの画面から保存しても、電話番号も通知先も書かない（PR #59 のレビュー）');
+h.check(/学籍番号が変わりました/.test(errStale) && contactOf('Y240009').phone === '',
+  '★学籍番号が直されたあと、前のアカウントの画面から保存しても、電話番号を書かない（PR #59 のレビュー）');
 h.check(h.row('staffs', 'staff_id', 'S1').available_slots !== '月1', '★空きコマ・業務も書かない');
 asEmail('y240009@mail.ryukoku.ac.jp');
 h.check(G.updateMyProfile({ phone: '080-3333-4444', skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } }).ok &&
@@ -709,12 +731,12 @@ res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
 h.check(!res19.S1.sent && /接続できません/.test(res19.S1.reason), 'Chat API に通じないときは、全員を「送れなかった」にする（例外で止めない）');
 h.chat.down = false;
 h.check(!G.sendDms_([{ key: 'S9', text: 'x' }]).S9.sent, '連絡先DBに行の無い人には送らない');
-// 移行の前（account 列が無い）は送らない
-h.headers.contacts = ['staff_id', 'name', 'email', 'phone', 'webhook_url', 'confirmed_at'];
+// account 列が無ければ送らない
+h.headers.contacts = ['staff_id', 'name', 'phone', 'confirmed_at'];
 h.chat.log.length = 0;
 res19 = G.sendDms_([{ key: 'S1', text: 'x' }]);
-h.check(!res19.S1.sent && /migrateContactsToAccount/.test(res19.S1.reason) && h.chat.log.length === 0,
-  '★移行の前（account 列が無い）は DM を送らない（PR #59 のレビュー）');
+h.check(!res19.S1.sent && /account 列/.test(res19.S1.reason) && h.chat.log.length === 0,
+  '★account 列が無ければ DM を送らない（PR #59 のレビュー）');
 h.headers.contacts = HEADERS.slice();
 
 h.section('20) DM を承認したか（D65）：その都度 Chat API に聞く・帯・名簿・欠員補充管理');

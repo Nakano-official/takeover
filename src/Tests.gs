@@ -485,7 +485,7 @@ function showConfig() {
 
   // 期待するシートが揃っているか
   Logger.log('--- シートの有無 ---');
-  ['staffs', 'courses', 'vacancies', 'responses', 'periods', 'terms', 'contacts', 'registrations']
+  ['staffs', 'courses', 'vacancies', 'responses', 'periods', 'terms', 'contacts']
     .forEach(function (name) {
       try {
         getSheet_(name);

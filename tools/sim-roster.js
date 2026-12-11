@@ -20,7 +20,7 @@ const { Harness } = require('./gas-harness');
 
 const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Profile.gs',
-  'Registration.gs', 'Roster.gs']);
+  'Roster.gs']);
 const G = h.G;
 const T = h.time;
 
@@ -236,16 +236,6 @@ h.check(res.orphanContacts.length === 1, '名簿に行が無い連絡先を拾�
 h.check(res.orphanContacts[0].staff_id === 'S999', 'その staff_id が分かる');
 h.check(rowOf(res, 'S105').issues.indexOf('contact') !== -1,
   '逆向き（staffs だけ）も各行の contact で分かる');
-
-// ── 7) 承認待ち件数 ────────────────────────────────────────
-h.section('7) 承認待ちの件数');
-setup();
-h.add('registrations', { registration_id: 'R001', email: 'a@mail.ryukoku.ac.jp', name: 'A', status: '申請中' });
-h.add('registrations', { registration_id: 'R002', email: 'b@mail.ryukoku.ac.jp', name: 'B', status: '承認済' });
-h.add('registrations', { registration_id: 'R003', email: 'c@mail.ryukoku.ac.jp', name: 'C', status: '却下' });
-asStaff();
-res = G.getStaffRoster();
-h.check(res.pendingRegistrations === 1, '申請中だけを数える（承認済・却下は数えない）');
 
 // ── 8) 型の吸収 ────────────────────────────────────────────
 h.section('8) シートの型を吸収する');

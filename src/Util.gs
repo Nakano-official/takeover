@@ -4,7 +4,7 @@
  * 特定の機能に属さない、**依存の無い純粋な関数**だけをここに置く。
  *
  * かつては機能モジュールに間借りしていた。`isChatWebhook_` は Google フォーム取り込みの
- * `Forms.gs` にあり、マイページ（`Profile.gs`）と利用登録の承認（`Registration.gs`）が
+ * `Forms.gs` にあり、マイページ（`Profile.gs`）と利用登録の承認（当時の `Registration.gs`・issue #113 で廃止）が
  * それを呼んでいた。この形だと**使わなくなった機能を消すときに、生きている関数が
  * 巻き添えになる**。実際 `Forms.gs` を廃止するとき（D39）にそれが起きた。
  *
@@ -131,7 +131,7 @@ function isUnconfirmedContact_(contact) {
   return !String(contact[CONFIRMED_COL] == null ? '' : contact[CONFIRMED_COL]).trim();
 }
 
-/** contacts に account 列があるか（D65 の移行が済んでいるか） */
+/** contacts に account 列があるか（本人の特定に使う列・D65） */
 function hasAccountColumn_() {
   return getHeaders_(SHEET.CONTACTS).map(function (x) { return String(x).trim(); }).indexOf(ACCOUNT_COL) !== -1;
 }
@@ -139,7 +139,7 @@ function hasAccountColumn_() {
 /** 名簿から登録・修正する前に、移行が済んでいることを確かめる */
 function assertAccountColumn_() {
   if (!hasAccountColumn_()) {
-    throw new Error('連絡先DBに account 列がありません。GAS エディタから migrateContactsToAccount() を1回実行してください。');
+    throw new Error('連絡先DBの contacts に account 列がありません。見出しの行を確かめてください。');
   }
 }
 
@@ -155,14 +155,10 @@ function accountOfEmail_(email) {
   return s.slice(0, at).toUpperCase();
 }
 
-/**
- * contacts の1行の識別子（D65）。移行の前（account 列が無く email 列がある）は、email から作って返す（名簿の表示用）。
- */
+/** contacts の1行の識別子（D65）。大文字にそろえる */
 function contactAccount_(contact) {
   if (!contact) return '';
-  const acc = String(contact[ACCOUNT_COL] == null ? '' : contact[ACCOUNT_COL]).trim().toUpperCase();
-  if (acc) return acc;
-  return contact.email ? accountOfEmail_(contact.email) : '';
+  return String(contact[ACCOUNT_COL] == null ? '' : contact[ACCOUNT_COL]).trim().toUpperCase();
 }
 
 /** contacts.account から大学のメールを作る（D65）。DM の宛先にも使う */

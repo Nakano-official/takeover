@@ -51,9 +51,7 @@ const DEFAULT_HEADERS = {
   terms: ['term_id', 'system', 'start_date', 'end_date'],
   no_class_days: ['no_class_id', 'start_date', 'end_date', 'from_period', 'reason'],
   cancellations: ['cancellation_id', 'course_id', 'date', 'reason', 'created_by', 'created_at'],
-  contacts: ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at'],
-  registrations: ['registration_id', 'email', 'name', 'phone', 'webhook_url', 'skills', 'slots',
-    'note', 'status', 'applied_at', 'decided_at', 'decided_by', 'staff_id', 'reject_reason', 'assist_slots'],
+  contacts: ['staff_id', 'name', 'account', 'phone', 'confirmed_at'],
 };
 
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -150,7 +148,7 @@ class Harness {
     if (sheet === 'contacts' && !Object.prototype.hasOwnProperty.call(row, 'confirmed_at')) o.confirmed_at = '2026-01-01 00:00:00';
     Object.keys(row).forEach((k) => { o[k] = row[k]; });
     // contacts はメールを持たず account（「@より前」の大文字）を持つ（D65）。検証では email で書いてもよいように、
-    // account 列がある表では移行（migrateContactsToAccount）と同じく大学のメールから作り、email は捨てる
+    // account 列がある表では大学のメールから作り、email は捨てる
     if (sheet === 'contacts' && this.headers.contacts.indexOf('account') !== -1 && 'email' in row && !('account' in row)) {
       const m = String(row.email || '').match(/^(.+)@mail\.ryukoku\.ac\.jp$/i);
       o.account = m ? m[1].toUpperCase() : '';
@@ -391,7 +389,7 @@ class Harness {
       // 実行内キャッシュは持たない（毎回実データを見る）。CAS の判定結果は変わらない。
       SHEET: {
         STAFFS: 'staffs', COURSES: 'courses', VACANCIES: 'vacancies', RESPONSES: 'responses',
-        PERIODS: 'periods', TERMS: 'terms', CONTACTS: 'contacts', REGISTRATIONS: 'registrations',
+        PERIODS: 'periods', TERMS: 'terms', CONTACTS: 'contacts',
         NO_CLASS_DAYS: 'no_class_days',
         CANCELLATIONS: 'cancellations',
       },

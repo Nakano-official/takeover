@@ -22,7 +22,7 @@ h.stub({
   ScriptApp: { getService: function () { return { getUrl: function () { return DEV; } }; } },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'DmStatus.gs']);
+  'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Identity.gs', 'DmStatus.gs']);
 const G = h.G;
 const T = h.time;
 h.fakeChat();

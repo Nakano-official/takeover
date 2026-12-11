@@ -681,7 +681,7 @@ push の前にトリガーを止め、移行と確認が済んでから公開・
   - 戻す作業のあいだは、名簿の登録・修正をしない
 
 ### うまく回りだしてから
-- [ ] `contacts.webhook_url` と `contacts.email` の列を消す（DM が届いていることを確かめたら早めに）。Webhook の作り方のヘルプ・マイページの通知先URLの欄も消す
+- [x] `contacts.webhook_url` と `contacts.email` の列・`registrations` シートを消す（issue #113・2026-12-11）。コードを入れたあと、GAS エディタから `migrateRemoveLegacyContactsData()` を1回実行する
 
 ---
 
