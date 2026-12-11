@@ -39,7 +39,7 @@ const SLOTS_CYCLE_SKIP_PROP = 'SLOTS_CYCLE_SKIP'; // 利用者のメールが取
  *     その人の許可で動く。利用者（active）と実行者（effective）が**どちらも取れて同じ**ときだけ動かす。
  *     画面から呼ぶと、利用者は画面を開いた人、実行者はデプロイした人なので動かない。
  *     利用者のメールが空のときは、画面から呼ばれた可能性を消せないので動かさない（PR #134 のレビュー）。
- *     時間トリガーで空になって動かなかったときは、1日1回ログに残す（console.error・clasp logs で見られる）
+ *     メールが空で動かなかったときは、1日1回ログに残す（console.error・clasp logs で見られる。実行元は「実行数」で確かめる）
  *   - 画面から呼べないハンドラ（名前が _ で終わる関数）は、時間トリガーで呼べるかがはっきりしないので使わない。
  *     名前が _ で終わらない関数はどれも画面から呼べるので、入口を分けても判断はここで要る
  *   - あわせて、第1引数に時間トリガーのイベント（triggerUid）が無ければ動かさない
@@ -61,10 +61,11 @@ function runSlotsCycleIfDue_(e) {
   if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return null;   // ロックを取る前の軽い確かめ（ふだんはここで帰る）
   const who = scriptRunner_();
   if (!who.owner) {
-    // 時間トリガーなのに利用者のメールが取れなかったときは、ずっと動かないことになるので、1日1回ログに残す
+    // 利用者のメールが取れなかったときは、1日1回ログに残す。時間トリガーでいつも空なら、ずっと動かないことになるため。
+    // ここからは時間トリガーか画面からの呼び出しかを見分けられないので、ログでは決めつけない（実行元は Apps Script の「実行数」で見る）
     if (!who.active && props.getProperty(SLOTS_CYCLE_SKIP_PROP) !== today) {
       props.setProperty(SLOTS_CYCLE_SKIP_PROP, today);
-      console.error('空きコマの出し直し（SlotsCycle）: 時間トリガーで利用者のメールが取れないため、動かしませんでした');
+      console.error('空きコマの出し直し（SlotsCycle）: 利用者のメールが取れなかったため、動かしませんでした（どこから呼ばれたかは Apps Script の「実行数」で確かめる）');
     }
     return null;
   }

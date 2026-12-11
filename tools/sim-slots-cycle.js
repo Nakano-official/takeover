@@ -174,9 +174,10 @@ const realConsole = h.context.console;
 h.context.console = Object.assign({}, realConsole, { error: (m) => errs.push(String(m)) });
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
   '★利用者のメールが空なら動かさない（画面から呼ばれた可能性を消せない・PR #134 のレビュー）');
-h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, '時間トリガーで空だったときは、ログに残す');
+h.check(errs.filter((m) => /利用者のメールが取れなかった/.test(m)).length === 1 && !errs.some((m) => /時間トリガーで/.test(m)),
+  'メールが空だったときは、ログに残す（時間トリガーと決めつけない・PR #136 のレビュー）');
 G.runSlotsCycleIfDue_({ triggerUid: '777' });
-h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, 'ログは1日1回（10分ごとに残さない）');
+h.check(errs.filter((m) => /利用者のメールが取れなかった/.test(m)).length === 1, 'ログは1日1回（10分ごとに残さない）');
 const logs = [];
 h.context.console = Object.assign({}, realConsole, { log: (m) => logs.push(String(m)) });
 activeEmail = 'deployer@mail.ryukoku.ac.jp';
