@@ -134,8 +134,13 @@ h.check(errOf(() => G.getTimetable('')) === null, '学生がまたサーバー�
 {
   const fav = G.doGet({ parameter: { page: 'home' } }).favicon;
   h.check(/^https:\/\/.+\.png$/.test(fav || ''), 'ふつうの画面にタブのアイコン（https の PNG）を付ける');
-  const code = fs.readFileSync(path.join(SRC, 'code.js'), 'utf8');
-  h.check((code.match(/\.setTitle\(/g) || []).length === (code.match(/\.setFaviconUrl\(FAVICON_URL\)/g) || []).length,
-    'setTitle で画面を作るところすべてに、アイコンも付ける（お知らせだけの画面も）');
+  // code.js だけでなく、画面を返すほかのファイル（DM の許可のあとの画面・DmSender.gs など）も見る（PR #128 のレビュー）
+  fs.readdirSync(SRC).filter((f) => /\.(gs|js)$/.test(f)).forEach(function (f) {
+    const code = fs.readFileSync(path.join(SRC, f), 'utf8');
+    const titles = (code.match(/\.setTitle\(/g) || []).length;
+    if (!titles) return;
+    h.check(titles === (code.match(/\.setFaviconUrl\(FAVICON_URL\)/g) || []).length,
+      f + '：setTitle で画面を作るところすべてに、アイコンも付ける');
+  });
 }
 process.exit(h.report());

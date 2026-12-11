@@ -292,7 +292,7 @@ function handleDmAuthReturn_(params, user) {
       '<div style="font-family:sans-serif;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.7">' +
       '<h2 style="color:' + (ok ? '#1b7a44' : '#b3261e') + '">' + dmEscape_(title) + '</h2>' +
       '<p>' + body + '</p><p><a href="' + dmEscape_(back) + '" target="_top">名簿の画面へ戻る</a></p></div>'
-    ).setTitle(title + ' | 支援室シフト管理');
+    ).setTitle(title + ' | 支援室シフト管理').setFaviconUrl(FAVICON_URL);   // タブのアイコン（code.js の FAVICON_URL）
   };
   if (!user || String(user.role).trim() !== ROLE_STAFF) {
     return page('許可できませんでした', '職員のアカウントで、名簿の画面の「許可する」から始めてください。', false);
