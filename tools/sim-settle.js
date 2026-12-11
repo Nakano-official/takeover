@@ -227,6 +227,18 @@ h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 
   '★相方の欠勤に代行が決まっていれば、テイクをしたのはその代行の人（補充済の行が後ろでも「1人テイク」）');
 h.db.vacancies.push(h.db.vacancies.splice(h.db.vacancies.findIndex((v) => v.vacancy_id === 'VT'), 1)[0]);
 h.check(soloOf().status === '1人テイク' && soloOf().solo.join() === '代行 五郎', '1人テイクの行が後ろでも同じ');
+// 1人テイクのあとで相方も休み、職員対応で決着した → 入る人が残っていないので「1人テイク」にしない（PR #127 のレビュー）
+setup();
+asStaff();
+G.setVacancyResult('VT', '1人テイク');
+h.add('vacancies', { vacancy_id: 'VT3', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '職員対応' });
+h.check(soloOf().status === '職員対応' && soloOf().solo.length === 0, '★相方も休んで職員対応になったら、「1人テイク」ではなく「職員対応」で出す');
+h.db.vacancies.push(h.db.vacancies.splice(h.db.vacancies.findIndex((v) => v.vacancy_id === 'VT'), 1)[0]);
+h.check(soloOf().status === '職員対応' && soloOf().solo.length === 0, '1人テイクの行が後ろでも同じ');
+setup();
+asStaff();
+G.setVacancyResult('VT', '1人テイク');
+h.add('vacancies', { vacancy_id: 'VT2', date: D, course_id: 'CT', absent_staff_id: 'S2', result: '補充済', substitute_staff_id: 'S5' });
 const homeTT = JSON.parse(JSON.stringify(G.getTimetable('')));
 const homePage = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
 homePage.ctx.DATA = homeTT;

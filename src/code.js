@@ -676,9 +676,15 @@ function getTimetable(quarter) {
       // 日付が同一なので「いつの話か分からない」問題は起きない。
       const latest = related[related.length - 1];
       status = String(latest.result).trim(); // 補充済 / 1人テイク / 職員対応
-      // 1人テイクの欠員が1件でもあれば、行の順にかかわらず「1人テイク」で出す（issue #126・PR #127 のレビュー）。
-      // 例：A の欠員が1人テイク、あとから出た B の欠員が補充済 → その日は B の代行が1人でテイクをした
-      if (related.some(function (v) { return String(v.result).trim() === VACANCY_RESULT.SOLO; })) status = VACANCY_RESULT.SOLO;
+      // 1人テイクの欠員があり、その日に**実際に入る人が残っている**なら、行の順にかかわらず「1人テイク」で出す
+      // （issue #126・PR #127 のレビュー）。例：A の欠員が1人テイク、あとから出た B の欠員が補充済 → B の代行が1人でテイクをした。
+      // 残っていない（A は1人テイク、あとから B も休んで職員対応）なら、1人テイクでは出さず、ほかの決着（職員対応）を出す
+      const isSolo = function (v) { return String(v.result).trim() === VACANCY_RESULT.SOLO; };
+      if (related.some(isSolo)) {
+        const others = related.filter(function (v) { return !isSolo(v); });
+        if (soloTakersOf_(rawCourseById[key.split('|')[0]], related, nameById).length) status = VACANCY_RESULT.SOLO;
+        else if (others.length) status = String(others[others.length - 1].result).trim();
+      }
       const filled = related.filter(function (v) {
         return String(v.result).trim() === VACANCY_RESULT.FILLED && String(v.substitute_staff_id || '').trim();
       });
