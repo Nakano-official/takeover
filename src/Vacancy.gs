@@ -1203,6 +1203,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
   readRows_(SHEET.COURSES).forEach(function (c) {
     courseById[String(c.course_id).trim()] = c;
   });
+  var cal = null;   // 授業の無い日・学期の範囲（要るときだけ読む）
 
   readRows_(SHEET.VACANCIES).forEach(function (v) {
     const vid = String(v.vacancy_id).trim();
@@ -1213,7 +1214,13 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const course = courseById[String(v.course_id).trim()];
     if (!course) return;                                      // コマが消えている＝判定不能
     const dateStr = dateToStr_(v.date);
+    // 欠員が出たあとで、その日に授業が無くなった（集中補講日の取り込みなど・休講）。代行は立てられないので、
+    // 「まだ決まっていません」も締切の決着の依頼も送らない（PR #121 のレビュー）。締切を過ぎたら印だけ付ける。
+    // 単発コマ（この日だけの補講）は授業の無い日を見ないので、今まで通り知らせる
+    if (!cal) cal = classCalendar_();
+    const notHeld = !!notHeldNotice_(course, dateStr, cal);
     if (!isVacancyPastDeadline_(v, course)) {
+      if (notHeld) return;
       // まだ募集中。授業開始の30分前を過ぎても決まっていなければ、職員へ一度だけ知らせる（D67）。
       // **送れてから**印を付ける（PR #80 のレビュー）。一時的に送れなかったときは、次の実行（10分後）でもう一度送る。
       // かたまり（D45）は印が group_id ごとなので、同じ実行の中でも2つ目からは送らない
@@ -1238,6 +1245,12 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     const claim = claimIfEmpty_(SHEET.VACANCIES, 'vacancy_id', vid, 'close_notified_at',
       { close_notified_at: nowString_() });
     if (!claim.ok || !claim.claimed) return;  // 別の実行が先に処理した
+
+    if (notHeld) {
+      out.marked.push(vid);
+      say('・' + vid + '（' + dateStr + '）はその日に授業が無いため通知せずマークのみ');
+      return;
+    }
 
     // 導入前から未決着で残っている過去日の欠員は、マークするだけで通知しない。
     // 初回実行で古い欠員ぶんの通知が一斉に流れるのを防ぐ（授業はもう終わっている）。

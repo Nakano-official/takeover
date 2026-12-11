@@ -223,4 +223,35 @@ h.check(r.lateAbsence === true && r.candidates.length === 0, '代行を募集し
 h.check(/授業が終わってからの欠勤連絡です/.test(last()) && /授業の時間が終わっている/.test(last()), '職員へ「授業が終わってから」と書く');
 h.check(dmTo('Y259003').length === 0, '候補へは何も送らない');
 
+h.section('5) 欠員が出たあとで授業の無い日になったら、時間トリガーは知らせない（PR #121 のレビュー）');
+function makeNoClassToday() {
+  h.add('no_class_days', { no_class_id: 'N1', start_date: T.today(), end_date: '', from_period: '', reason: '集中補講日' });
+  G.clearClassCalendarCache_();
+}
+setup(FAR);
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+moveClassTo(SOON);
+n = posts.length;
+let dmN = h.chat.log.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 0 && posts.length === n, '★授業開始30分前でも「まだ決まっていません」を送らない');
+moveClassTo(ENDED);
+tick = G.closeExpiredRecruits();
+h.check(tick.notified.length === 0 && tick.marked.indexOf(r.vacancy_id) !== -1 && posts.length === n && h.chat.log.length === dmN,
+  '★授業の終わりでも、職員へ決着の依頼も候補へ締切も送らず、印だけ付ける');
+h.check(String(h.row('vacancies', 'vacancy_id', r.vacancy_id).close_notified_at || '').trim() !== '', '次の実行で拾い直さない（印が付く）');
+// 同じ日に「この日だけ」で入れた補講は、今まで通り知らせる
+setup(FAR);
+h.row('courses', 'course_id', 'C001').date = T.today();
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+moveClassTo(SOON);
+n = posts.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 1 && posts.length === n + 1, '★同じ日の補講（単発コマ）は、30分前に今まで通り知らせる');
+moveClassTo(ENDED);
+tick = G.closeExpiredRecruits();
+h.check(tick.notified.length === 1 && /代行が決まらないまま授業が終わりました/.test(last()), '★授業の終わりにも今まで通り決着を頼む');
+
 process.exitCode = h.report();
