@@ -223,4 +223,48 @@ h.check(r.lateAbsence === true && r.candidates.length === 0, '代行を募集し
 h.check(/授業が終わってからの欠勤連絡です/.test(last()) && /授業の時間が終わっている/.test(last()), '職員へ「授業が終わってから」と書く');
 h.check(dmTo('Y259003').length === 0, '候補へは何も送らない');
 
+h.section('5) 欠員が出たあとで授業の無い日になったら、時間トリガーは「休講」で締め、職員へ手配を頼まない（PR #121 のレビュー）');
+function makeNoClassToday() {
+  h.add('no_class_days', { no_class_id: 'N1', start_date: T.today(), end_date: '', from_period: '', reason: '集中補講日' });
+  G.clearClassCalendarCache_();
+}
+setup(FAR);
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+moveClassTo(SOON);
+n = posts.length;
+let dmN = h.chat.log.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 0 && posts.length === n, '★授業開始30分前でも「まだ決まっていません」を送らない');
+h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).result === '休講', '★取りこぼした欠員は「休講」で決着させる（個別の休講と同じ）');
+const closedNc = h.chat.log.slice(dmN).filter((x) => /「休講」で締め切られました/.test(x.text));
+h.check(closedNc.length === 1 && closedNc[0].email === 'y259003@mail.ryukoku.ac.jp', '候補へ「休講」で締め切ったと知らせる');
+moveClassTo(ENDED);
+dmN = h.chat.log.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.notified.length === 0 && posts.length === n && h.chat.log.length === dmN,
+  '★授業の終わりにも、職員へ決着の依頼も候補へ締切も送らない（決着済み）');
+// 欠員を絞って動かしたとき（e2e）は、ほかの欠員を締めない
+setup(FAR);
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+dmN = h.chat.log.length;
+tick = G.closeExpiredRecruits(false, ['V999']);
+h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).result === '' && h.chat.log.length === dmN,
+  '★欠員 ID で絞ったときは、ほかの欠員を「休講」にせず、候補へも送らない');
+tick = G.closeExpiredRecruits(false, [r.vacancy_id]);
+h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).result === '休講', '絞った欠員は締める');
+// 同じ日に「この日だけ」で入れた補講は、今まで通り知らせる
+setup(FAR);
+h.row('courses', 'course_id', 'C001').date = T.today();
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+moveClassTo(SOON);
+n = posts.length;
+tick = G.closeExpiredRecruits();
+h.check(tick.alerted.length === 1 && posts.length === n + 1, '★同じ日の補講（単発コマ）は、30分前に今まで通り知らせる');
+moveClassTo(ENDED);
+tick = G.closeExpiredRecruits();
+h.check(tick.notified.length === 1 && /代行が決まらないまま授業が終わりました/.test(last()), '★授業の終わりにも今まで通り決着を頼む');
+
 process.exitCode = h.report();

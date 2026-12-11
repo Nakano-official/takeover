@@ -176,6 +176,12 @@ function parseAcademicCalendar_(html) {
       days.forEach(function (d) {
         res.noClass.push({ start_date: d.start, end_date: d.end, from_period: from, reason: calReason_(event) });
       });
+    } else if (/集中補講/.test(x)) {
+      // 集中補講日（「海の日（集中補講実施日）」も）は普段の授業が無い。学期の授業の回数を曜日ごとに数えると、
+      // 集中補講日のある曜日だけ16回になる（2021〜2026年度）。補講への支援は「この日だけ」で入れる
+      days.forEach(function (d) {
+        res.noClass.push({ start_date: d.start, end_date: d.end, from_period: 0, reason: calReason_(event) });
+      });
     } else if (/授業実施/.test(x)) {
       res.skipped.push(label + '（授業あり）');
     } else if (HOLIDAY_NAMES_.indexOf(x.trim()) !== -1) {
@@ -408,5 +414,7 @@ function importAcademicCalendar(year, url, fingerprint) {
     return { year: y, semesters: plan.semesters.filter(function (s) { return s.changed; }).length, noClassAdded: added };
   });
   syncQuarterDates_();
+  // 授業が無くなった日の決まっていない欠員は「休講」で決着させる（PR #121 のレビュー）
+  res.closedVacancies = closeNotHeldVacancies_().length;
   return res;
 }
