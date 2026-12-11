@@ -174,12 +174,19 @@ activeEmail = 'y260001@mail.ryukoku.ac.jp';
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
   '★画面を開いた人の実行なら、登録済みのトリガーの ID を渡されても動かない（引数ではなく、実行しているアカウントで見分ける）');
 activeEmail = '';
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★締切の確認の時間トリガーからなら動く（利用者が空）');
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
-h.props.SLOTS_CYCLE_DAY = null;
+const errs = [];
+const realConsole = h.context.console;
+h.context.console = Object.assign({}, realConsole, { error: (m) => errs.push(String(m)) });
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
+  '★利用者のメールが空なら動かさない（画面から呼ばれた可能性を消せない・PR #134 のレビュー）');
+h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, '時間トリガーで空だったときは、ログに残す');
+G.runSlotsCycleIfDue_({ triggerUid: '777' });
+h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, 'ログは1日1回（10分ごとに残さない）');
+G.runSlotsCycleIfDue_({ triggerUid: '123' });
+h.context.console = realConsole;
 activeEmail = 'deployer@mail.ryukoku.ac.jp';
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '時間トリガーで利用者がトリガーを入れた人（＝実行者）でも動く');
-activeEmail = '';
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★時間トリガー（利用者＝トリガーを入れた人＝実行者）からなら動く');
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
 
 // ★2つの時間トリガーが同時に来た：どちらも「今日の印」がまだ無いのを見てから、ロックの順番を待った
 h.props.SLOTS_CYCLE_DAY = null;
@@ -208,6 +215,8 @@ h.context.sendDms_ = function () { throw new Error('送っている途中で止�
 r = G.runSlotsCycle_('2027-04-05');
 h.context.sendDms_ = realSend;
 h.check(r.errors.length === 1 && done().notified.indexOf('2027-前期') !== -1, '★送る途中で落ちても、送ったことにする');
+h.check(posts.length === 1 && /送る途中で止まりました/.test(posts[0]) && /2027-前期/.test(posts[0]) && /page=roster/.test(posts[0]),
+  '★途中で止まったことを、学期とスタッフ管理へのリンクを付けて職員スペースへ知らせる（PR #134 のレビュー）');
 dms = [];
 G.runSlotsCycle_('2027-04-06');
 h.check(dms.length === 0, '★次の日に全員へもう一度送らない');

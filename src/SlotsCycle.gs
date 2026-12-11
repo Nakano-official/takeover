@@ -27,6 +27,7 @@ const SLOTS_CLEAR_WITHIN_DAYS = 30;     // 終わってからこの日数を過�
 const SLOTS_REMIND_WITHIN_DAYS = 7;     // 開始日からこの日数を過ぎた学期には、もう知らせない
 const SLOTS_CYCLE_PROP = 'SLOTS_CYCLE';          // 済んだこと {cleared:[], notified:[], reminded:[]}（term_id）
 const SLOTS_CYCLE_DAY_PROP = 'SLOTS_CYCLE_DAY';  // 最後にまわした日（1日1回にする）
+const SLOTS_CYCLE_SKIP_PROP = 'SLOTS_CYCLE_SKIP'; // 利用者のメールが取れずに動かなかったのをログに残した日（1日1回にする）
 
 /**
  * 時間トリガー（closeExpiredRecruits）から呼ぶ。その日の9時を過ぎて、まだまわしていなければ1回まわす。
@@ -34,9 +35,13 @@ const SLOTS_CYCLE_DAY_PROP = 'SLOTS_CYCLE_DAY';  // 最後にまわした日（1
  *
  * closeExpiredRecruits は名前が _ で終わらないので、画面（google.script.run）からも呼べる。
  * 全員の空きコマを消し、全員へ DM を送る処理なので、**時間トリガーから呼ばれたとき**だけ動かす（PR #134 のレビュー）。
- *   - **実行しているアカウントで見分ける（引数は見ない）**：画面から呼ぶと、利用者（active）は画面を開いた人、
- *     実行者（effective）はデプロイした人になる。時間トリガーでは、利用者は空か、トリガーを入れた人（＝実行者）になる。
- *     利用者がいて実行者と違えば、画面から呼ばれたので動かない。引数をどう作っても、ここは画面からは変えられない
+ *   - **実行しているアカウントで見分ける（引数は見ない）**：時間トリガーは、トリガーを入れた人のアカウントで、
+ *     その人の許可で動く。利用者（active）と実行者（effective）が**どちらも取れて同じ**ときだけ動かす。
+ *     画面から呼ぶと、利用者は画面を開いた人、実行者はデプロイした人なので動かない。
+ *     利用者のメールが空のときは、画面から呼ばれた可能性を消せないので動かさない（PR #134 のレビュー）。
+ *     時間トリガーで空になって動かなかったときは、1日1回ログに残す（console.error・clasp logs で見られる）
+ *   - 画面から呼べないハンドラ（名前が _ で終わる関数）は、時間トリガーで呼べるかがはっきりしないので使わない。
+ *     名前が _ で終わらない関数はどれも画面から呼べるので、入口を分けても判断はここで要る
  *   - あわせて、第1引数のイベントの triggerUid が、このプロジェクトの closeExpiredRecruits の時間トリガーかを見る
  *     （エディタからの手動実行・締切の確認の runDeadlineCheckNow では動かさない）
  * 二重の実行：その日の実行権は、ロックの中で「今日の印」を読んで書いて取る。担当の引き継ぎで古いトリガーが残り、
@@ -44,7 +49,6 @@ const SLOTS_CYCLE_DAY_PROP = 'SLOTS_CYCLE_DAY';  // 最後にまわした日（1
  * @param {Object=} e 時間トリガーのイベント（closeExpiredRecruits の第1引数）
  */
 function runSlotsCycleIfDue_(e) {
-  if (!isRunByScriptOwner_()) return null;
   const uid = e && typeof e === 'object' ? String(e.triggerUid || '') : '';
   if (!uid) return null;
   const now = new Date();
@@ -53,6 +57,15 @@ function runSlotsCycleIfDue_(e) {
   const today = todayJst_();
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return null;   // ロックを取る前の軽い確かめ（ふだんはここで帰る）
+  const who = scriptRunner_();
+  if (!who.owner) {
+    // 時間トリガーなのに利用者のメールが取れなかったときは、ずっと動かないことになるので、1日1回ログに残す
+    if (!who.active && props.getProperty(SLOTS_CYCLE_SKIP_PROP) !== today && isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) {
+      props.setProperty(SLOTS_CYCLE_SKIP_PROP, today);
+      console.error('空きコマの出し直し（SlotsCycle）: 時間トリガーで利用者のメールが取れないため、動かしませんでした');
+    }
+    return null;
+  }
   // 1日1回だけここまで来るので、トリガーの一覧を読むのも1日1回で済む
   if (!isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) return null;
   const claimed = withLock_(function () {
@@ -65,13 +78,13 @@ function runSlotsCycleIfDue_(e) {
 }
 
 /**
- * 時間トリガー（またはデプロイした人の実行）か。画面を開いた人の実行なら false。
- * 利用者（active）が空＝時間トリガーなど、画面を開いた人がいない実行。DOMAIN 公開の画面では、同じ大学の利用者のメールは必ず取れる
+ * 実行しているのが、このスクリプトの実行者本人か（時間トリガー・エディタからの実行）。
+ * owner は、利用者（active）と実行者（effective）のメールがどちらも取れて同じときだけ true。画面を開いた人の実行・メールが空なら false
  */
-function isRunByScriptOwner_() {
+function scriptRunner_() {
   const active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   const effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  return !active || active === effective;
+  return { active: active, owner: !!active && active === effective };
 }
 
 /** uid がこのプロジェクトの handler の時間トリガーか（トリガーを入れた人の実行でだけ一覧に出る） */
@@ -109,6 +122,9 @@ function runSlotsCycle_(today) {
         'まだ登録していない人は、スタッフ管理の「本人未更新」で分かります。\nスタッフ管理: ' + appLink_('roster'), out);
     } catch (e) {
       out.errors.push(s.term_id + ' の空きコマを消せませんでした: ' + e.message);
+      // 消したことは記録していないので、明日もう一度試す。職員にも知らせる
+      postSlotsCycleToStaff_('⚠️ *' + s.term_id + 'が終わったので学生スタッフの空きコマを消そうとしましたが、途中で止まりました。*\n' +
+        '明日もう一度試します。理由: ' + e.message + '\nスタッフ管理: ' + appLink_('roster'), out);
     }
   });
 
@@ -132,6 +148,12 @@ function runSlotsCycle_(today) {
       out[remindOnly ? 'reminded' : 'notified'].push({ term_id: s.term_id, count: res.count, failed: res.failed });
     } catch (e) {
       out.errors.push(s.term_id + ' の空きコマの知らせを送れませんでした: ' + e.message);
+      // 「送った」は先に書いてあるので、自動ではもう送らない。誰に届いたか分からないことを職員へ知らせる（PR #134 のレビュー）
+      postSlotsCycleToStaff_('⚠️ *' + s.term_id + 'の「今期の空きコマを登録してください」の DM を' +
+        (remindOnly ? '（開始日の2回目）' : '') + '送る途中で止まりました。*\n' +
+        '誰に届いたかは分かりません。同じ学生へ2通届かないよう、自動ではもう送りません。\n' +
+        'スタッフ管理の「本人未更新」で、まだ登録していない人に声をかけてください。\n' +
+        '理由: ' + e.message + '\nスタッフ管理: ' + appLink_('roster'), out);
     }
   });
 
