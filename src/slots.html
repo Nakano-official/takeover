@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <?!= include('shared-styles') ?>
+  <style>
+    :root { --main-max: 720px; }
+    h2 { font-size: 1.05rem; margin: 0 0 8px; }
+    .lead { font-size: .88rem; color: var(--text-muted); margin: 0 0 6px; line-height: 1.7; }
+    .term { font-size: 1.15rem; font-weight: 700; margin: 4px 0 10px; color: var(--brand-ink); overflow-wrap: anywhere; }
+    .step { font-size: .78rem; font-weight: 700; color: var(--brand-ink); margin: 0 0 4px; }
+    .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+    .btns .btn { flex: 1 1 140px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <!--
+    今期の空きコマの登録（D71・issue #133）。学期が変わる前に届く DM「今期の空きコマを登録してください」のリンクから開く。
+    初めての登録（confirm.html の②）と同じ形で、対応できる業務と空きコマだけを出す（電話番号はマイページで直す）。
+    入力部品はマイページと同じ（shared-slots.html）。保存は updateMyProfile（Profile.gs）で、マイページと同じ決まり。
+  -->
+  <?!= chrome ?>
+
+  <main>
+    <div class="card" id="head">
+      <p class="step">学期が変わります</p>
+      <h2>今期の空きコマを登録してください</h2>
+      <div class="term" id="term"><?= slotsTerm || '' ?></div>
+      <p class="lead">代行のお願いは、ここで選んだ<b>業務</b>と<b>空きコマ</b>に合う人に届きます。
+        履修の時間割を見ながら、<b>授業が入っていないコマ</b>を選んでください。履修が変わったら、あとからマイページで直せます。</p>
+    </div>
+    <div id="body" class="state">読み込み中…</div>
+    <div id="foot" hidden>
+      <button type="button" class="btn primary block" id="save" onclick="saveSlots()">この内容で登録する</button>
+      <div id="msg"></div>
+    </div>
+
+    <div class="card" id="done" hidden>
+      <h2>登録できました</h2>
+      <p class="lead" id="doneLead">ありがとうございます。今期の代行のお願いは、この空きコマに合わせて届きます。</p>
+      <div id="warn"></div>
+      <div class="btns">
+        <a class="btn primary" href="<?= appUrl ?>?page=home">シフト確認を開く</a>
+        <a class="btn" href="<?= appUrl ?>?page=mypage">マイページを開く</a>
+      </div>
+    </div>
+  </main>
+
+  <?!= include('shared-slots') ?>
+  <script>
+    var P = null;   // getMyProfile の戻り（業務と空きコマの入力部品が使う）
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    if (!document.getElementById('term').textContent.trim()) document.getElementById('term').hidden = true;
+
+    function load() {
+      google.script.run
+        .withSuccessHandler(function (p) {
+          P = p;
+          var body = document.getElementById('body');
+          if (!p || !p.isStudent) {
+            body.className = 'card';
+            body.innerHTML = '<p>職員の方は、空きコマの登録は要りません。</p>';
+            return;
+          }
+          body.className = '';
+          body.innerHTML = renderSkills(p) + renderSlots(p);
+          document.getElementById('foot').hidden = false;
+        })
+        .withFailureHandler(function (err) {
+          var body = document.getElementById('body');
+          body.className = 'state';
+          body.textContent = 'エラー: ' + err.message;
+        })
+        .getMyProfile();
+    }
+
+    function saveSlots() {
+      if (!P) return;
+      var skills = pickedSkills();
+      if (!skills.length) {
+        setMsg('err', '対応できる業務を1つ以上選んでください（選んでいないと、どの代行依頼も届きません）。');
+        return;
+      }
+      var slots = pickedSlotsByType(P);
+      var any = Object.keys(slots).some(function (t) { return slots[t].length; });
+      if (!any) {
+        askConfirm({
+          title: '空きコマが選ばれていません',
+          message: 'このままだと、今期の代行のお願いは届きません。\nこのまま登録しますか？（空いているコマが無い学期なら、このままで大丈夫です）',
+          ok: 'このまま登録する', cancel: '空きコマを選ぶ',
+        }, function (yes) { if (yes) send(skills, slots); });
+        return;
+      }
+      send(skills, slots);
+    }
+
+    function send(skills, slots) {
+      var btn = document.getElementById('save');
+      btn.disabled = true;
+      btn.textContent = '登録しています…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          document.getElementById('head').hidden = true;
+          document.getElementById('body').hidden = true;
+          document.getElementById('foot').hidden = true;
+          document.getElementById('done').hidden = false;
+          var w = (res && res.warnings) || [];
+          document.getElementById('warn').innerHTML = w.length
+            ? '<div class="notice warn">' + w.map(escapeHtml).join('<br>') + '</div>' : '';
+          window.scrollTo(0, 0);
+        })
+        .withFailureHandler(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'この内容で登録する';
+          setMsg('err', err.message);
+        })
+        // 業務と空きコマだけを送る（電話番号は送らない＝変えない）
+        .updateMyProfile({ skills: skills, slotsByType: slots });
+    }
+
+    function setMsg(kind, text) {
+      document.getElementById('msg').innerHTML =
+        '<div class="notice ' + kind + '" style="margin-top:12px">' + escapeHtml(text) + '</div>';
+    }
+
+    load();
+  </script>
+</body>
+</html>

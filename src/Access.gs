@@ -17,7 +17,7 @@
 const STUDENT_ACCESS_PROP = 'STUDENT_ACCESS';
 const STUDENT_ACCESS_CLOSED = 'closed';
 // 準備中でも学生が開ける画面
-const PAGES_OPEN_WHILE_CLOSED = ['mypage'];
+const PAGES_OPEN_WHILE_CLOSED = ['mypage', 'slots'];   // slots：今期の空きコマの登録（D71）。マイページと同じ中身
 const CLOSED_MESSAGE = 'ただいま準備中です。準備が整ったら使えるようになります。';
 
 function isClosedForStudents_() {

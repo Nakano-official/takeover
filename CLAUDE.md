@@ -264,6 +264,7 @@ GASエディタの「スクリプトのプロパティ」から設定し、コ�
 | STUDENT_ACCESS | 学生への公開（D56）。`closed` のときだけ「準備中」で、学生はマイページしか使えない。**無い＝公開中**。職員が承認画面のスイッチで切り替えるので、手で入れなくてよい |
 | DM_OAUTH_CLIENT_ID / DM_OAUTH_CLIENT_SECRET | 学生への DM を支援室アカウントの鍵で送るための OAuth クライアント（D69・issue #75）。Cloud で作って手で入れる（`docs/guides/dm-sender.md`）。**GitHub・Chat に貼らない** |
 | DM_REFRESH_TOKEN / DM_SENDER_EMAIL / DM_SENDER_BROKEN | 支援室アカウントの鍵・許可したアカウント・切れたときの記録。名簿の画面の「DM の送り主」で許可すると自動で入る。**手で入れない**。`DM_REFRESH_TOKEN` が無いあいだは、DM はデプロイした人から届く |
+| SLOTS_CYCLE / SLOTS_CYCLE_DAY / SLOTS_CYCLE_SKIP | 学期ごとの空きコマの出し直し（D71・`SlotsCycle.gs`）で、済んだ学期と最後にまわした日。**手で入れない**。消すと、30日以内に終わった学期の空きコマをもう一度消し、7日以内に始まる学期の DM をもう一度送る |
 | APP_URL | 公開用の `/exec` の URL。**Chat に入れるリンクはこれを使う**（`getPublicAppUrl_`。メッセージには `appLink_(画面)` で**必ず**リンクを付ける・issue #70・`tools/sim-chat-links.js` が確かめる）。`/exec` で画面が開かれると自動で入るので、手で入れなくてよい。`getUrl()` は `/dev` から操作すると `/dev` を返し、それを Chat に入れると学生が開けず、スクリプトの持ち主へ共有のリクエストが届いていた。画面の中のリンク（ナビ）は今まで通り `getAppUrl_` |
 
 **.clasp.json はGitにコミットしない（スクリプトIDが含まれるため）。**
