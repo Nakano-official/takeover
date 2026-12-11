@@ -33,12 +33,18 @@ const SLOTS_CYCLE_DAY_PROP = 'SLOTS_CYCLE_DAY';  // 最後にまわした日（1
  * 失敗しても締切の処理は止めない（呼ぶ側で受け止める）。
  *
  * closeExpiredRecruits は名前が _ で終わらないので、画面（google.script.run）からも呼べる。
- * 全員の空きコマを消し、全員へ DM を送る処理なので、**本当にこのプロジェクトの時間トリガーから呼ばれたとき**だけ動かす
- * （PR #134 のレビュー）。時間トリガーは第1引数にイベントを渡し、その triggerUid は登録済みのトリガーの ID と一致する。
- * 画面から呼ぶ人はトリガーの ID を知らないので、引数の形をまねても通らない。
+ * 全員の空きコマを消し、全員へ DM を送る処理なので、**時間トリガーから呼ばれたとき**だけ動かす（PR #134 のレビュー）。
+ *   - **実行しているアカウントで見分ける（引数は見ない）**：画面から呼ぶと、利用者（active）は画面を開いた人、
+ *     実行者（effective）はデプロイした人になる。時間トリガーでは、利用者は空か、トリガーを入れた人（＝実行者）になる。
+ *     利用者がいて実行者と違えば、画面から呼ばれたので動かない。引数をどう作っても、ここは画面からは変えられない
+ *   - あわせて、第1引数のイベントの triggerUid が、このプロジェクトの closeExpiredRecruits の時間トリガーかを見る
+ *     （エディタからの手動実行・締切の確認の runDeadlineCheckNow では動かさない）
+ * 二重の実行：その日の実行権は、ロックの中で「今日の印」を読んで書いて取る。担当の引き継ぎで古いトリガーが残り、
+ * 2つの実行が同時に来ても、印を書けた1つだけが進む（PR #134 のレビュー）。
  * @param {Object=} e 時間トリガーのイベント（closeExpiredRecruits の第1引数）
  */
 function runSlotsCycleIfDue_(e) {
+  if (!isRunByScriptOwner_()) return null;
   const uid = e && typeof e === 'object' ? String(e.triggerUid || '') : '';
   if (!uid) return null;
   const now = new Date();
@@ -46,11 +52,26 @@ function runSlotsCycleIfDue_(e) {
   if (hour < SLOTS_CYCLE_HOUR) return null;
   const today = todayJst_();
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return null;
+  if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return null;   // ロックを取る前の軽い確かめ（ふだんはここで帰る）
   // 1日1回だけここまで来るので、トリガーの一覧を読むのも1日1回で済む
   if (!isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) return null;
-  props.setProperty(SLOTS_CYCLE_DAY_PROP, today);   // 先に書く：途中で失敗しても、その日は何度もまわさない
+  const claimed = withLock_(function () {
+    if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return false;
+    props.setProperty(SLOTS_CYCLE_DAY_PROP, today);   // 先に書く：途中で失敗しても、その日は何度もまわさない
+    return true;
+  });
+  if (!claimed) return null;
   return runSlotsCycle_(today);
+}
+
+/**
+ * 時間トリガー（またはデプロイした人の実行）か。画面を開いた人の実行なら false。
+ * 利用者（active）が空＝時間トリガーなど、画面を開いた人がいない実行。DOMAIN 公開の画面では、同じ大学の利用者のメールは必ず取れる
+ */
+function isRunByScriptOwner_() {
+  const active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  const effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  return !active || active === effective;
 }
 
 /** uid がこのプロジェクトの handler の時間トリガーか（トリガーを入れた人の実行でだけ一覧に出る） */
@@ -101,10 +122,13 @@ function runSlotsCycle_(today) {
     // 開始日になっても1回目を送っていなければ（入れたのが遅かった等）、1回目として全員へ送る（2回目は送らない）
     const remindOnly = isRemind && !firstTime;
     try {
-      const res = sendSlotsNotice_(s, terms, today, remindOnly, done);
+      // 送る前に「済んだ」を書く。途中で落ちたときは、同じ学生にもう一度送るより、届かない側に倒す
+      // （締切の知らせの close_notified_at と同じ考え方。送れなかった人は職員スペースへの知らせで分かる）
+      const cleared = done.cleared.slice();
       if (firstTime) done.notified.push(s.term_id);
       if (isRemind) done.reminded.push(s.term_id);
       writeSlotsCycleDone_(done);
+      const res = sendSlotsNotice_(s, terms, today, remindOnly, { cleared: cleared });
       out[remindOnly ? 'reminded' : 'notified'].push({ term_id: s.term_id, count: res.count, failed: res.failed });
     } catch (e) {
       out.errors.push(s.term_id + ' の空きコマの知らせを送れませんでした: ' + e.message);

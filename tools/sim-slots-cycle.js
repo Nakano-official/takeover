@@ -156,6 +156,13 @@ h.context.Utilities = Object.assign({}, h.context.Utilities, {
   formatDate: (d, tz, f) => (f === 'HH:mm' ? '10:00' : realFormat(d, tz, f)),
 });
 const ran = () => h.props.SLOTS_CYCLE_DAY === h.time.today();
+// 実行しているアカウント。時間トリガーは利用者が空（またはトリガーを入れた人）、画面からは画面を開いた人
+let activeEmail = '';
+const realSession = h.context.Session;
+h.context.Session = Object.assign({}, realSession, {
+  getActiveUser: () => ({ getEmail: () => activeEmail }),
+  getEffectiveUser: () => ({ getEmail: () => 'deployer@mail.ryukoku.ac.jp' }),
+});
 h.check(G.runSlotsCycleIfDue_() === null && !ran(), '★引数なし（画面から呼んだ・エディタから呼んだ）では動かない');
 h.check(G.runSlotsCycleIfDue_(true) === null && !ran(), '★締切の確認の手動実行（verbose=true）では動かない');
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '123' }) === null && !ran(),
@@ -163,14 +170,47 @@ h.check(G.runSlotsCycleIfDue_({ triggerUid: '123' }) === null && !ran(),
 triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'keepIdentityCacheAlive', getEventType: () => 'CLOCK' }];
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(), 'ほかの処理のトリガーの ID では動かない');
 triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'closeExpiredRecruits', getEventType: () => 'CLOCK' }];
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★締切の確認の時間トリガーからなら動く');
+activeEmail = 'y260001@mail.ryukoku.ac.jp';
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
+  '★画面を開いた人の実行なら、登録済みのトリガーの ID を渡されても動かない（引数ではなく、実行しているアカウントで見分ける）');
+activeEmail = '';
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★締切の確認の時間トリガーからなら動く（利用者が空）');
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
+h.props.SLOTS_CYCLE_DAY = null;
+activeEmail = 'deployer@mail.ryukoku.ac.jp';
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '時間トリガーで利用者がトリガーを入れた人（＝実行者）でも動く');
+activeEmail = '';
+
+// ★2つの時間トリガーが同時に来た：どちらも「今日の印」がまだ無いのを見てから、ロックの順番を待った
+h.props.SLOTS_CYCLE_DAY = null;
+const realLock2 = h.context.withLock_;
+let claims = 0;
+h.context.withLock_ = function (fn) {
+  // 1つ目がロックを待っているあいだに、2つ目が先にロックを取って印を書いた、という順番をまねる
+  if (claims++ === 0) realLock2(() => { h.props.SLOTS_CYCLE_DAY = h.time.today(); });
+  return realLock2(fn);
+};
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★ロックの中で今日の印を読み直し、先に取られていれば進まない（DM を2通送らない）');
+h.context.withLock_ = realLock2;
 h.props.SLOTS_CYCLE_DAY = null;
 h.context.Utilities = Object.assign({}, h.context.Utilities, {
   formatDate: (d, tz, f) => (f === 'HH:mm' ? '08:59' : realFormat(d, tz, f)),
 });
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(), '9時より前は動かない');
 h.context.Utilities = Object.assign({}, h.context.Utilities, { formatDate: realFormat });
+h.context.Session = realSession;
+
+h.section('5b) 送る前に「済んだ」を書く（途中で落ちても、同じ学生へもう一度送らない）');
+setup();
+h.props.SLOTS_CYCLE = JSON.stringify({ cleared: ['2026-後期'], notified: [], reminded: [] });
+const realSend = h.context.sendDms_;
+h.context.sendDms_ = function () { throw new Error('送っている途中で止まった'); };
+r = G.runSlotsCycle_('2027-04-05');
+h.context.sendDms_ = realSend;
+h.check(r.errors.length === 1 && done().notified.indexOf('2027-前期') !== -1, '★送る途中で落ちても、送ったことにする');
+dms = [];
+G.runSlotsCycle_('2027-04-06');
+h.check(dms.length === 0, '★次の日に全員へもう一度送らない');
 h.check(/runSlotsCycleIfDue_\(verbose\)/.test(require('fs').readFileSync(require('path').join(__dirname, '../src/Vacancy.gs'), 'utf8')),
   '締切の確認は、受け取ったイベントをそのまま渡す');
 
