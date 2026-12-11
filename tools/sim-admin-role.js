@@ -271,6 +271,29 @@ logs.length = 0;
 G.previewMergeAdminStudentRows();
 h.check(logs.some((m) => /responses に staff_id の列がありません/.test(m)), '見るだけの関数でも同じく知らせる');
 h.headers.responses = HR;
+// PR #124 のレビュー：判定に使う account の列が無ければ止める（学籍番号のある学生の行を「空」と見て消さない）
+setupMerge();
+const HC = h.headers.contacts.slice();
+h.headers.contacts = HC.filter((c) => c !== 'account');
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /contacts に account の列がありません/.test(m)),
+  '★contacts に account の列が無ければ、どこも書き換えない');
+h.headers.contacts = HC;
+setupMerge();
+h.headers.responses = HR.filter((c) => c !== 'vacancy_id');
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /responses に vacancy_id の列がありません/.test(m)), '★responses の vacancy_id も確かめる');
+h.headers.responses = HR;
+// 見出しに空白が入っている（書き込みでは見つからない）なら、最初の書き込みの前に止める
+setupMerge();
+h.headers.responses = HR.map((c) => (c === 'staff_id' ? 'staff_id ' : c));
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /responses に staff_id の列がありません/.test(m)),
+  '★見出しに空白が入っていたら、courses・vacancies を書き換える前に止める（書き込みと同じ完全一致で見る）');
+h.headers.responses = HR;
 
 h.deployerEmail = 'deployer@mail.ryukoku.ac.jp';
 h.check(/スクリプトエディタ/.test(errOf(() => G.mergeAdminStudentRows())) && /スクリプトエディタ/.test(errOf(() => G.previewMergeAdminStudentRows())),

@@ -77,11 +77,17 @@ function planAdminMerge_() {
 
   const plan = { pairs: [], errors: [], notes: [] };
 
-  // 使う列がそろっているか。1つでも欠けていれば、どこも書き換えない
-  const need = [{ sheet: SHEET.STAFFS, cols: ['staff_id'].concat(ADMIN_MERGE_STAFF_COLS) },
-    { sheet: SHEET.CONTACTS, cols: ['staff_id', 'phone'] }].concat(ADMIN_MERGE_REFS);
+  // 使う列がそろっているか。1つでも欠けていれば、どこも書き換えない。
+  // 判定に使う列（account・role・name・responses.vacancy_id）も見る：account が無いと、学籍番号のある学生の行まで
+  // 「空」に見えて、その人の行を消してしまう（PR #124 のレビュー）。
+  // 見出しは書き込み（replaceInColumns_ / updateRow_）と同じく**完全一致**で見る。空白の入った見出しを通すと、
+  // 途中のシートまで書き換えてから止まる
+  const need = [{ sheet: SHEET.STAFFS, cols: ['staff_id', 'name', 'role'].concat(ADMIN_MERGE_STAFF_COLS) },
+    { sheet: SHEET.CONTACTS, cols: ['staff_id', 'phone', ACCOUNT_COL] }].concat(ADMIN_MERGE_REFS.map(function (ref) {
+    return ref.sheet === 'responses' ? { sheet: ref.sheet, cols: ref.cols.concat(['vacancy_id']) } : ref;
+  }));
   need.forEach(function (n) {
-    const headers = getHeaders_(n.sheet).map(function (x) { return String(x).trim(); });
+    const headers = getHeaders_(n.sheet).map(function (x) { return String(x); });
     const missing = n.cols.filter(function (c) { return headers.indexOf(c) === -1; });
     if (missing.length) plan.errors.push(n.sheet + ' に ' + missing.join('・') + ' の列がありません。見出しを直してから実行してください。');
   });
