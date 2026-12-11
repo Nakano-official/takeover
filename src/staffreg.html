@@ -37,25 +37,6 @@
     .smsg:empty { display: none; }
     .smsg { margin: 10px 0 0; }
 
-    /* 昔の申請（D28）。D64 で新しい申請は来ない。残っているあいだだけ出す */
-    .apps-head { font-size: 1.05rem; margin: 22px 0 4px; }
-    .rg { background: var(--warn-bg); border: 1px solid var(--border);
-          border-left: 6px solid var(--warn); border-radius: var(--radius);
-          padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow-1); }
-    .rg h3 { font-size: 1.02rem; margin: 0 0 2px; }
-    .rg .mail { font-size: .85rem; color: var(--text-muted); margin-bottom: 10px; }
-    .dl { display: grid; grid-template-columns: 100px 1fr; gap: 7px 12px; margin: 0 0 12px; font-size: .92rem; }
-    .dl dt { color: var(--text-muted); font-size: .82rem; }
-    .dl dd { margin: 0; }
-    .dl dd.empty { color: var(--text-faint); }
-    .decide { border-top: 1px solid var(--border); padding-top: 12px; }
-    .decide .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
-    .decide label { display: block; font-size: .8rem; font-weight: 700; margin: 0 0 4px; }
-    .decide select { min-width: 130px; }
-    .checks { display: flex; gap: 14px; align-items: center; }
-    .checks label { font-weight: normal; display: inline-flex; align-items: center; gap: 5px; margin: 0; }
-    .ops { display: flex; gap: 8px; flex-wrap: wrap; }
-    .warnline { font-size: .82rem; color: var(--warn); margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -104,18 +85,11 @@
         登録した人の状態は「スタッフ名簿」で見られます。</p>
     </div>
 
-    <!-- 昔の申請（D28）。残っているあいだだけ出す -->
-    <div id="apps" hidden>
-      <h2 class="apps-head">残っている利用登録の申請</h2>
-      <p class="hint">以前は学生が自分で申請していました（今は新しい申請は来ません）。残っている申請を承認または却下してください。</p>
-      <div id="appList"></div>
-    </div>
   </main>
 
   <script>
     var KNOWN = {};     // 登録済みの学籍番号 → 氏名（貼った名簿の「登録済み」の印に使う。最後はサーバーが見分ける）
     var PARSED = [];    // 読み取った名簿
-    var APPS = [];      // 承認待ちの申請
 
     function escapeHtml(s) {
       return String(s == null ? '' : s)
@@ -333,113 +307,6 @@
         .getRegisteredAccounts();
     }
 
-    // ===== 残っている利用登録の申請（D28。D64 で新しい申請は来ない）=====
-    function renderApps(rows) {
-      APPS = (rows || []).filter(function (r) { return r.status === '申請中'; });
-      document.getElementById('apps').hidden = APPS.length === 0;
-      document.getElementById('appList').innerHTML = APPS.map(appCard).join('');
-    }
-
-    function appCard(r) {
-      var kv = function (k, v, note) {
-        var empty = !v;
-        return '<dt>' + k + '</dt><dd' + (empty ? ' class="empty"' : '') + '>' +
-          (empty ? '（未入力' + (note ? '・' + note : '') + '）' : escapeHtml(v)) + '</dd>';
-      };
-      var warn = [];
-      if (!r.slots && !r.assist_slots) warn.push('空きコマが未選択です（このままだと代行候補に出ません）');
-      return '<div class="rg"><h3>' + escapeHtml(r.name) + '</h3>' +
-        '<div class="mail">' + escapeHtml(r.email) + '</div>' +
-        '<dl class="dl">' +
-          kv('電話番号', r.phone, '職員から連絡できません') +
-          kv('申告スキル', r.skills, '空欄は未選択（どの依頼も届かない）') +
-          kv('テイクの空き', r.slots, 'テイクの代行候補に出ません') +
-          kv('介助の空き', r.assist_slots, '介助の代行候補に出ません') +
-          kv('連絡事項', r.note) +
-          kv('申請日時', r.applied_at) +
-        '</dl>' +
-        (warn.length ? '<div class="warnline">⚠️ ' + warn.map(escapeHtml).join('<br>⚠️ ') + '</div>' : '') +
-        '<div class="decide">' +
-          '<div class="row">' +
-            '<div><label>対応できる業務</label><div class="checks">' +
-              skillBox(r, 'テイク') + skillBox(r, '介助') +
-            '</div></div>' +
-          '</div>' +
-          '<div class="ops">' +
-            '<button class="btn primary sm" onclick="approve(\'' + escapeAttr(r.registration_id) + '\',this)">承認して名簿に追加</button>' +
-            '<button class="btn danger sm" onclick="reject(\'' + escapeAttr(r.registration_id) + '\',this)">却下</button>' +
-          '</div>' +
-        '</div></div>';
-    }
-
-    function skillBox(r, name) {
-      var on = String(r.skills || '').indexOf(name) !== -1;
-      return '<label><input type="checkbox" data-skill-of="' + escapeAttr(r.registration_id) + '"' +
-        ' value="' + escapeAttr(name) + '"' + (on ? ' checked' : '') + '>' + escapeHtml(name) + '</label>';
-    }
-
-    function pickedAppSkills(id) {
-      var out = [];
-      document.querySelectorAll('input[data-skill-of="' + id + '"]').forEach(function (b) {
-        if (b.checked) out.push(b.value);
-      });
-      return out.join(',');
-    }
-
-    function approve(id, btn) {
-      var skills = pickedAppSkills(id);
-      askConfirm({
-        title: 'この申請を承認しますか？',
-        message: '学生スタッフとして登録します。\n対応できる業務: ' + (skills || '（空欄＝未選択。どの依頼も届きません）') +
-          '\n\n名簿（staffs・contacts）に行が作られ、本人が全画面を使えるようになります。',
-        ok: '承認する',
-      }, function (yes) {
-        if (!yes) return;
-        disableApps(btn);
-        google.script.run
-          .withSuccessHandler(function (res) {
-            var msg = '承認しました（スタッフID: ' + res.staff_id + '）。';
-            if (res.notify && !res.notify.sent) {
-              msg += '\n\n⚠️ 本人への DM は届きませんでした：' + res.notify.reason + '\n電話などで直接伝えてください。';
-            }
-            showNotice({ title: '承認しました', message: msg });
-            loadApps();
-            loadKnown();
-          })
-          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadApps(); })
-          .approveRegistration(id, { skills: skills });   // 区分はいつも学生（サーバーも受け取らない）
-      });
-    }
-
-    function reject(id, btn) {
-      askText({
-        title: 'この申請を却下しますか？',
-        message: '却下の理由を入力してください（本人の申請画面に表示されます）。',
-        placeholder: '例：在籍が確認できません',
-        ok: '却下する',
-        danger: true,
-      }, function (reason) {
-        if (reason === null) return;
-        disableApps(btn);
-        google.script.run
-          .withSuccessHandler(loadApps)
-          .withFailureHandler(function (err) { showNotice({ title: 'エラー', message: err.message, kind: 'err' }); loadApps(); })
-          .rejectRegistration(id, reason);
-      });
-    }
-
-    function disableApps(btn) {
-      document.querySelectorAll('#appList button').forEach(function (b) { b.disabled = true; });
-      if (btn) btn.textContent = '処理中…';
-    }
-
-    function loadApps() {
-      google.script.run
-        .withSuccessHandler(renderApps)
-        .withFailureHandler(function () { /* 申請のシートが無い（移行前）などは出さない */ })
-        .getRegistrations();
-    }
-
     // ===== 学生への公開（D56）=====
     function renderAccess(res) {
       var box = document.getElementById('access');
@@ -482,7 +349,6 @@
 
     loadAccess();
     loadKnown();
-    loadApps();
   </script>
 </body>
 </html>

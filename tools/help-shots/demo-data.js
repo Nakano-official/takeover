@@ -94,13 +94,6 @@ function seed(h) {
   h.add('no_class_days', { no_class_id: 'N1', start_date: '2026-11-23', end_date: '', from_period: '', reason: '勤労感謝の日' });
   h.add('no_class_days', { no_class_id: 'N2', start_date: '2026-12-29', end_date: '2027-01-06', from_period: '', reason: '冬期休業' });
 
-  // 承認待ちの申請（利用登録の承認画面を撮るため）
-  h.add('registrations', {
-    registration_id: 'R001', email: 'taro.shinjin@example.jp', name: '新人 太郎', phone: '090-0000-1100',
-    webhook_url: 'https://chat.googleapis.com/v1/spaces/DEMO/messages', skills: 'テイク', slots: '月1,水2,木3',
-    assist_slots: '',
-    note: '', status: '申請中', applied_at: '2026-11-09 18:00',
-  });
   // クォーター（先端理工）。シフト入力のカードに学期を付けて撮るため（D52）
   h.add('terms', { term_id: '2026-3Q', system: 'quarter', start_date: '2026-09-21', end_date: '2026-11-20' });
   h.add('terms', { term_id: '2026-4Q', system: 'quarter', start_date: '2026-11-21', end_date: '2027-01-30' });
@@ -116,15 +109,13 @@ function seed(h) {
       staff_id: s[0], name: s[1], account: s[6].toUpperCase(),   // 学籍番号（D65・架空の番号）
       // 090-0000-xxxx は架空と分かる並び（実在の番号に当たらないよう 0000 を入れる）
       phone: '090-0000-' + String(1001 + i),
-      webhook_url: 'https://chat.googleapis.com/v1/spaces/DEMO' + i + '/messages?key=k&token=t',
     });
   });
   // 職員が名簿から登録したばかりで、本人がまだ「あなたは〇〇さんですか？」に答えていない学生（D64）。
   // 確認の画面と、名簿の「確認まだ」を撮るため。空きコマ・通知先はまだ無い
   h.add('staffs', { staff_id: 'S08', name: '新人 花子', role: '学生', skills: '', available_slots: '', assist_slots: '', slots_updated_at: '' });
   // 支援室の名簿に電話番号は無いので、名簿から登録したばかりの人は電話番号も空（本人が確認のあとに入れる・D65）
-  h.add('contacts', { staff_id: 'S08', name: '新人 花子', account: 'Y260108', phone: '',
-    webhook_url: '', confirmed_at: '' });
+  h.add('contacts', { staff_id: 'S08', name: '新人 花子', account: 'Y260108', phone: '', confirmed_at: '' });
   COURSES.forEach(function (c) {
     h.add('courses', {
       course_id: c[0], quarter: TERM, day: c[1], period: c[2], support_type: c[3],

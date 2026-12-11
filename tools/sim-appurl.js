@@ -26,7 +26,7 @@ var CUR = EXEC;   // いま開いている URL（getUrl() が返す値）
 const h = new Harness();
 h.stub({ ScriptApp: { getService: function () { return { getUrl: function () { return CUR; } }; } } });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Profile.gs', 'Registration.gs', 'Notify.gs', 'code.js', 'Identity.gs']);
+  'Profile.gs', 'Notify.gs', 'code.js', 'Identity.gs']);
 const G = h.G;
 const T = h.time;
 // Notify.gs を読み込んだので、まとめて送る一番下だけ差し替える（宛先と本文を記録する）
@@ -87,16 +87,6 @@ h.section('2) /dev から操作しても、Chat には /exec のリンクを入�
 CUR = DEV;   // 職員が /dev から操作している
 h.check(G.getPublicAppUrl_() === EXEC, '★Chat に使う URL は覚えた /exec');
 h.check(G.getAppUrl_() === DEV, '画面の中のリンク（ナビ）は今まで通り、開いている /dev');
-// 承認の Chat（すでに出ていた申請を承認する。新しい申請は D64 で受け付けなくなった）
-h.add('registrations', { registration_id: 'R001', email: 'newcomer@mail.ryukoku.ac.jp', name: '新人 太郎', phone: '090-0000-3333',
-  webhook_url: HOOK, skills: 'テイク', slots: DAY + '1', assist_slots: '', note: '', status: '申請中', applied_at: '2026-11-01 10:00:00' });
-asStaff();
-posted.length = 0; h.chat.log.length = 0;
-const ap = G.approveRegistration(h.db.registrations[0].registration_id);
-const approval = allSent().filter((t) => /利用登録が承認されました/.test(t.text))[0];
-h.check(ap.ok && !!approval, '前提：承認の Chat を送っている');
-h.check(approval && approval.text.indexOf(EXEC) !== -1 && approval.text.indexOf('/dev') === -1,
-  '★承認の Chat の「こちらから開けます」は /exec（/dev ではない）');
 // 代行依頼の回答リンク
 posted.length = 0; h.chat.log.length = 0;
 G.notifyNewVacancy_('V1', false);

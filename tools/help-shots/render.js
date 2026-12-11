@@ -65,7 +65,7 @@ h.stub({
     },
   },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Roster.gs', 'StaffAdmin.gs',
   'Setup.js', 'code.js', 'Identity.gs', 'AcademicCalendar.gs']);
 const G = h.G;
 
@@ -125,7 +125,6 @@ function precompute(pages, params, opts) {
     return { mode: 'key', sender: 'shienshitsu@example.invalid', senderRole: '職員', deployer: 'developer@example.invalid', brokenAt: '', brokenReason: '',
       ready: true, authUrl: '#', redirectUri: 'https://script.google.com/macros/d/SCRIPT_ID/usercallback' };
   });
-  tryPut('getRegistrations', function () { return G.getRegistrations(); });
   tryPut('getRegisteredAccounts', function () { return G.getRegisteredAccounts(); });
   // DM を承認したか（D65）。デモには Chat が無いので架空の答えを入れる（先に入れておかないと「保存されません」と出る）。
   // 学生は「まだ承認していない」として帯を見せる。職員の名簿・欠員補充管理では、学生を交互に承認済み・未承認にする

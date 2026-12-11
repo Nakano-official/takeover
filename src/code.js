@@ -108,10 +108,8 @@ function doGet(e) {
     return handleDmAuthReturn_(params, user);
   }
 
-  // 名簿（contacts）に無いアカウントは、行き止まりにせず**申請画面へ回す**（D28）。
-  // かつては「職員にお問い合わせください」で終わりだったため、名簿登録が全部職員の手作業だった。
-  // ここを開けても名簿は汚れない。申請は registrations に溜まるだけで、
-  // staffs / contacts に行ができるのは職員が承認したときだけ（Registration.gs）。
+  // 名簿（contacts）に無いアカウントは「登録がありません」の画面へ（支援室へ連絡するよう案内する）。
+  // 以前は本人が利用登録を申請していた（D28）が、職員が名簿から登録するようになった（D64）
   if (!user) {
     return renderPage_(PAGES[SIGNUP_PAGE], SIGNUP_PAGE, null, params);
   }
@@ -165,17 +163,11 @@ function getCurrentUser_() {
 }
 
 // シートから本人を引く（キャッシュに無いときだけ呼ばれる）
-// contacts はメールを持たず account（「@より前」）を持つ（D65）。移行（migrateContactsToAccount）の前は
-// account 列が無いので、今まで通り email 列で引く（push してから移行するまでの間も、誰もが入れるように）。
+// contacts はメールを持たず account（「@より前」）を持つ（D65）。email 列は消した（issue #113）
 function lookupIdentity_(email) {
-  var contact;
-  if (hasAccountColumn_()) {
-    const account = accountOfEmail_(email);
-    if (!account) return null;   // 大学のアカウントでない
-    contact = findRowCI_(SHEET.CONTACTS, ACCOUNT_COL, account);
-  } else {
-    contact = findRowCI_(SHEET.CONTACTS, 'email', email);
-  }
+  const account = accountOfEmail_(email);
+  if (!account) return null;   // 大学のアカウントでない
+  const contact = findRowCI_(SHEET.CONTACTS, ACCOUNT_COL, account);
   if (!contact) return null;
 
   const staff = findRow_(SHEET.STAFFS, 'staff_id', contact.staff_id);

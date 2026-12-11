@@ -122,7 +122,6 @@
     <div id="body" hidden>
       <!-- 画面全体の知らせ。状態の欄を閉じていても見えるように、欄の外に置く（issue #108） -->
       <div id="rosterMsg" class="smsg topmsg"></div>
-      <div id="pending" class="topmsg"></div>
 
       <!-- ふだんは要らないので閉じておく。押すと開く（issue #108） -->
       <details class="card statecard" id="stateCard">
@@ -260,11 +259,6 @@
         '「担当コマ」は ' +
         (DATA.termScope.length ? escapeHtml(DATA.termScope.join('・')) : '（学期未設定）') +
         ' のコマ数です（終わった単発コマは数えません）。';
-      // 承認待ちは、状態の欄を閉じていても見えるように欄の外に出す（issue #108）
-      document.getElementById('pending').innerHTML = DATA.pendingRegistrations
-        ? '<div class="notice info">承認待ちの利用登録が <b>' + DATA.pendingRegistrations + ' 件</b>あります（' +
-          '<a href="<?= appUrl ?>?page=staffreg">スタッフの登録</a>）。</div>'
-        : '';
     }
 
     function chip(code, tone, text) {

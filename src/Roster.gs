@@ -31,7 +31,7 @@
  * 名簿の一覧を返す（職員限定）。
  *
  * @return {{rows:Array<Object>, orphanContacts:Array<Object>, summary:Object,
- *           termScope:Array<string>, pendingRegistrations:number, generatedAt:string}}
+ *           termScope:Array<string>, generatedAt:string}}
  */
 function getStaffRoster() {
   requireStaff_();
@@ -136,7 +136,6 @@ function getStaffRoster() {
     summary: rosterSummary_(rows),
     supportTypes: SUPPORT_TYPES.slice(),
     termScope: scopeIds,
-    pendingRegistrations: rosterPendingCount_(),
     generatedAt: nowString_(),
   };
 }
@@ -215,17 +214,6 @@ function rosterSummary_(rows) {
     noPhone: count('phone'),
     unconfirmed: count('unconfirmed'),
   };
-}
-
-/** 未処理の利用登録申請の件数（「スタッフの登録」の画面への導線に出す）。registrations が無くても落とさない */
-function rosterPendingCount_() {
-  try {
-    return readRows_(SHEET.REGISTRATIONS).filter(function (r) {
-      return String(r.status || '').trim() === REGISTRATION_STATUS.PENDING;
-    }).length;
-  } catch (e) {
-    return 0;   // シート未作成（移行前）。名簿の表示自体は続けたい
-  }
 }
 
 /**

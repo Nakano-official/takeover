@@ -227,13 +227,12 @@ function buildDummyData_() {
     };
   }));
 
-  // 連絡先（ダミー）。webhook_url は空（運用時に登録）
+  // 連絡先（ダミー）
   const contacts = staff.concat(students).map(function (p, i) {
     return {
       staff_id: p.id, name: p.name,
       account: p.id,   // 学籍番号の代わり（ダミー・D65）
       phone: '000-0000-' + ('000' + (i + 1)).slice(-4),
-      webhook_url: '',
       confirmed_at: nowString_(),   // ダミーは確認済み（確認の画面を出さない・D64）
     };
   });
@@ -282,84 +281,6 @@ function migrateCoursesColumns() {
   Logger.log('   既存行の新カラムは空です。時間割の内容を入力してください。');
 }
 
-// registrations シートの列（Setup と Registration.gs で共有する唯一の出所）
-const REGISTRATION_HEADERS = [
-  'registration_id',
-  'email',          // 申請者（Session から取る。本人が入力する項目ではない）
-  'name',           // 氏名（承認時に staffs.name になる）
-  'phone',
-  'webhook_url',
-  'skills',         // 本人の申告。承認時に職員が確定させる
-  'slots',          // テイクの空きコマ（'月1,火3'）
-  'note',           // 申請者からの連絡事項
-  'status',         // 申請中 / 承認済 / 却下
-  'applied_at',
-  'decided_at',
-  'decided_by',     // 承認・却下した職員の staff_id
-  'staff_id',       // 承認で採番された staff_id（却下なら空）
-  'reject_reason',
-  'assist_slots',   // 介助の空きコマ（移動介助の枠も入る・D54）
-];
-
-/**
- * 既存の連絡先DBに registrations シートを追加する（D28・利用登録の申請）。
- *
- * 未登録者が自分で申請を出し、職員が承認して初めて staffs / contacts に行ができる。
- * このシートが無いと申請画面が保存できない。冪等。
- */
-function migrateAddRegistrationsSheet() {
-  requireEditorRun_();
-  const ss = openContactsDb_();
-  var sheet = ss.getSheetByName('registrations');
-  if (sheet) {
-    Logger.log('✅ 連絡先DBには既に registrations シートがあります（追加なし）。');
-    return;
-  }
-  sheet = ss.insertSheet('registrations');
-  sheet.getRange(1, 1, 1, REGISTRATION_HEADERS.length).setValues([REGISTRATION_HEADERS]);
-  ['phone', 'applied_at', 'decided_at'].forEach(function (name) {
-    const idx = REGISTRATION_HEADERS.indexOf(name);
-    if (idx === -1) return;
-    sheet.getRange(2, idx + 1, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
-  });
-  applyHeaderStyle_([sheet], '#cc0000');
-  invalidateSheetCache_('registrations'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
-  Logger.log('✅ 連絡先DBに registrations シートを追加しました。');
-  Logger.log('   スタッフは「スタッフの登録」画面から、支援室の名簿を貼って登録します。');
-}
-
-/**
- * 既存の staffs シートに slots_updated_at 列を追加する（D28・マイページ）。
- *
- * 本人がマイページで空きコマを更新した日時を記録する。available_slots は上書き運用なので、
- * これが無いと「今学期出し直したのか、前の学期のままなのか」を職員が区別できない。
- * 入れておくと**未更新者を一覧で見分けられ**、再収集のリマインドも時間トリガー（D22）に乗せられる。
- *
- * 追加した列はテキスト書式にして日時値への自動変換を防ぐ（10-6b と同じ理由）。冪等。
- */
-function migrateAddRegistrationAssistSlots() {
-  requireEditorRun_();
-  const ss = openContactsDb_();
-  const sheet = ss.getSheetByName('registrations');
-  if (!sheet) { Logger.log('❌ registrations シートが見つかりません。'); return; }
-
-  const lastCol = sheet.getLastColumn();
-  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
-    return String(h).trim();
-  });
-  if (headers.indexOf('assist_slots') !== -1) {
-    Logger.log('✅ registrations には既に assist_slots 列があります（追加なし）。');
-    return;
-  }
-
-  const col = lastCol + 1;
-  sheet.getRange(1, col, 1, 1).setValues([['assist_slots']]);
-  sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
-  invalidateSheetCache_('registrations'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
-  Logger.log('✅ registrations に assist_slots 列を追加しました（D54）。');
-  Logger.log('   この列が無いと、申請の介助の空きコマが保存されません。');
-}
-
 /**
  * 既存の連絡先DBの contacts に confirmed_at（本人の確認・D64）列を足す。GAS エディタから1回実行する。
  * **今いる全員を確認済みにする**（日時を入れる）。空になるのは、このあと職員が名簿から登録した人だけ。
@@ -381,10 +302,10 @@ function migrateAddContactConfirmedAt() {
     return;
   }
   const col = lastCol + 1;
-  // 今いる人（staff_id か識別子が入っている行）は確認済みにする。識別子は D65 の移行の前後どちらでも読む
+  // 今いる人（staff_id か学籍番号が入っている行）は確認済みにする
   const lastRow = sheet.getLastRow();
   const idCol = headers.indexOf('staff_id') + 1;
-  const keyCols = ['email', ACCOUNT_COL].map(function (h) { return headers.indexOf(h) + 1; }).filter(function (c) { return c > 0; });
+  const keyCols = [ACCOUNT_COL].map(function (h) { return headers.indexOf(h) + 1; }).filter(function (c) { return c > 0; });
   const n = Math.max(lastRow - 1, 0);
   const ids = n ? sheet.getRange(2, idCol, n, 1).getValues() : [];
   const keys = keyCols.map(function (c) { return n ? sheet.getRange(2, c, n, 1).getValues() : []; });
@@ -402,81 +323,66 @@ function migrateAddContactConfirmedAt() {
   Logger.log('   これで、スタッフ名簿から職員が登録できるようになります。');
 }
 
-/** 新しく作る連絡先DBの contacts の列（D65 の移行のあとと同じ並び。email は持たない） */
-// DM の状態は持たない（その都度 Chat API に聞く・D65）。webhook_url は DM に切り替えたら消す
-const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'webhook_url', 'confirmed_at'];
+/** 連絡先DBの contacts の列。メールアドレス・Webhook は持たない（学生への通知は DM・D65・issue #113） */
+// DM の状態も持たない（その都度 Chat API に聞く・D65）
+const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'confirmed_at'];
 
 /**
- * 既存の連絡先DBの contacts に、学籍番号（account）の列を足す（D65）。GAS エディタから1回実行する。
- *
- *  - **email 列は書き換えず、そのまま残す**。account は新しい列に作る（PR #59 のレビュー）。
- *    push してから移行するまでの間も、今の版（email で本人を引く）が動き続ける。
- *    email 列は、DM がうまく回りだしてから webhook_url と一緒に消す（backlog 16）
- *  - **全部の行を確かめてから、見出しと値を1回の書き込みで入れる**。大学のメール（@mail.ryukoku.ac.jp）でない行や、
- *    同じ学籍番号になる行が1つでもあれば、何も書かずに止まる（直してからもう一度実行する）
- *  - 2回目以降は、account が空で email がある行（移行のあとに前の版で承認された人など）だけを埋める。
- *    **公開の直前にもう一度実行して、空欄が無いことを確かめる**（backlog 16「本番に入れるとき」）
- *
- * この関数を実行するまで、名簿からの登録・修正は止めてある（本人の特定は email 列のまま動く）。
+ * 連絡先DBから、使わなくなった個人の連絡先を消す（issue #113）。GAS エディタから1回実行する。
+ *   - contacts の email 列（D65 の移行の前に本人の特定に使っていた）
+ *   - contacts の webhook_url 列（学生が作った個人スペースの Webhook。学生への通知は DM になった・D65）
+ *   - registrations シート（以前の利用申請・D28。D64 で職員が名簿から登録するようになった）
+ * **消したデータは戻せない**。registrations に「申請中」が残っていれば、何も消さずに止まる。
+ * contacts に account 列が無ければ（本人の特定に使う列）、何も消さずに止まる。2回目以降は何もしない。
+ * 先に、この関数の入った版を clasp push してデプロイを更新しておく（古い版は消す列を読み書きする）。
  */
-function migrateContactsToAccount() {
+function migrateRemoveLegacyContactsData() {
   requireEditorRun_();
   const ss = openContactsDb_();
   const sheet = ss.getSheetByName('contacts');
   if (!sheet) { Logger.log('❌ contacts シートが見つかりません。'); return; }
-
-  var lastCol = sheet.getLastColumn();
-  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
-  const mailIdx = headers.indexOf('email');
-  const accIdx = headers.indexOf(ACCOUNT_COL);
-  if (mailIdx === -1 && accIdx === -1) { Logger.log('❌ contacts に email 列も account 列もありません。見出しの行を確かめてください。'); return; }
-
-  const lastRow = sheet.getLastRow();
-  const n = Math.max(lastRow - 1, 0);
-  const mails = mailIdx !== -1 && n ? sheet.getRange(2, mailIdx + 1, n, 1).getValues() : [];
-  const accs = accIdx !== -1 && n ? sheet.getRange(2, accIdx + 1, n, 1).getValues() : [];
-  const bad = [];
-  const seen = {};   // 学籍番号 → 行番号
-  var filled = 0;
-  const values = [];
-  for (var i = 0; i < n; i++) {
-    const row = i + 2;
-    const have = accs.length ? String(accs[i][0] == null ? '' : accs[i][0]).trim().toUpperCase() : '';
-    const mail = mails.length ? String(mails[i][0] == null ? '' : mails[i][0]).trim() : '';
-    var acc = have;
-    if (!acc && mail) {
-      acc = accountOfEmail_(mail);
-      if (!acc) { bad.push(row + '行目：大学のメールではありません（' + mail + '）'); values.push(['']); continue; }
-      filled++;
-    }
-    if (acc && seen[acc]) bad.push(row + '行目：' + seen[acc] + '行目と同じ学籍番号（' + acc + '）になります');
-    if (acc) seen[acc] = row;
-    values.push([acc]);
-  }
-  if (bad.length) {
-    Logger.log('❌ 何も書き換えていません。次の行を直してから、もう一度実行してください：');
-    bad.forEach(function (b) { Logger.log('   ' + b); });
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  if (headers.indexOf(ACCOUNT_COL) === -1) {
+    Logger.log('❌ contacts に account 列がありません。本人を特定できなくなるので、何も消していません。');
     return;
   }
-
-  if (accIdx === -1) {
-    // 新しい列に、見出しと値を1回で書く（学籍番号を数値や日付に変えられないよう、先に列をテキストにする）
-    const col = lastCol + 1;
-    sheet.getRange(2, col, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
-    sheet.getRange(1, col, n + 1, 1).setValues([[ACCOUNT_COL]].concat(values));
-    Logger.log('✅ account 列（学籍番号）を足しました：' + Object.keys(seen).length + ' 人（D65）。email 列はそのまま残しています。');
-  } else if (filled) {
-    sheet.getRange(2, accIdx + 1, n, 1).setValues(values);
-    Logger.log('✅ account が空だった ' + filled + ' 人を、email から埋めました（D65）。');
-  } else {
-    Logger.log('✅ contacts には既に account 列があり、埋める行もありません（書き換えなし）。');
+  const reg = ss.getSheetByName('registrations');
+  if (reg && reg.getLastRow() > 1) {
+    const rh = reg.getRange(1, 1, 1, reg.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+    const st = rh.indexOf('status');
+    const pending = st === -1 ? 0 : reg.getRange(2, st + 1, reg.getLastRow() - 1, 1).getValues()
+      .filter(function (r) { return String(r[0]).trim() === '申請中'; }).length;
+    if (pending) {
+      Logger.log('❌ registrations に「申請中」が ' + pending + ' 件あります。何も消していません。');
+      return;
+    }
   }
 
+  // 列は右から消す（左から消すと、残りの列の番号がずれる）
+  const drop = ['email', 'webhook_url'].map(function (h) { return { name: h, col: headers.indexOf(h) + 1 }; })
+    .filter(function (x) { return x.col > 0; })
+    .sort(function (x, y) { return y.col - x.col; });
+  drop.forEach(function (x) { sheet.deleteColumn(x.col); });
+  if (reg) ss.deleteSheet(reg);
   invalidateSheetCache_('contacts'); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
-  advanceIdentityGen_();             // 本人の特定の引き方が変わったので、キャッシュを捨てる（D48）
-  Logger.log('   これで、スタッフ名簿から学籍番号で登録・修正できるようになります。');
+
+  if (!drop.length && !reg) {
+    Logger.log('✅ 消すものはありません（済んでいます）。');
+    return;
+  }
+  Logger.log('✅ 消しました：' + drop.map(function (x) { return 'contacts の ' + x.name + ' 列'; })
+    .concat(reg ? ['registrations シート'] : []).join('・'));
 }
 
+/**
+ * 既存の staffs シートに slots_updated_at 列を追加する（D28・マイページ）。
+ *
+ * 本人がマイページで空きコマを更新した日時を記録する。available_slots は上書き運用なので、
+ * これが無いと「今学期出し直したのか、前の学期のままなのか」を職員が区別できない。
+ * 入れておくと**未更新者を一覧で見分けられ**、再収集のリマインドも時間トリガー（D22）に乗せられる。
+ *
+ * 追加した列はテキスト書式にして日時値への自動変換を防ぐ（10-6b と同じ理由）。冪等。
+ */
 function migrateAddStaffSlotsUpdatedAt() {
   requireEditorRun_();
   const ss = openMainDb_();
@@ -1685,19 +1591,7 @@ function setupContactsDb_(ss, data) {
   // account：メールの「@より前」（学生は学籍番号・D65）。dm_*：Chat の DM の場所と、送れなかった記録（D65）
   writeTable_(contactsSheet, CONTACT_HEADERS, data.contacts);
 
-  // 利用登録の申請（D28）。未登録者が自分で出し、職員が承認して初めて staffs/contacts に入る。
-  // 氏名・電話・Webhook を含むので連絡先DB側（職員のみ）に置く。
-  const regSheet = ss.insertSheet('registrations');
-  regSheet.getRange(1, 1, 1, REGISTRATION_HEADERS.length).setValues([REGISTRATION_HEADERS]);
-  // phone は先頭ゼロ、applied_at/decided_at は 'yyyy-MM-dd HH:mm:ss' 文字列で扱うためテキスト固定。
-  // 列全体に掛ける（10-6 / 10-6b の教訓）。
-  ['phone', 'applied_at', 'decided_at'].forEach(function (name) {
-    const idx = REGISTRATION_HEADERS.indexOf(name);
-    if (idx === -1) return;
-    regSheet.getRange(2, idx + 1, Math.max(regSheet.getMaxRows() - 1, 1), 1).setNumberFormat('@');
-  });
-
-  applyHeaderStyle_([contactsSheet, regSheet], '#cc0000');
+  applyHeaderStyle_([contactsSheet], '#cc0000');
 }
 
 // ─── 共通：ヘッダー書式 ──────────────────────────────────────

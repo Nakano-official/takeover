@@ -163,7 +163,7 @@ function registerScreened_(normalized) {
       available_slots: '', assist_slots: '', personal_code: '',
       slots_updated_at: '',   // 空きコマは本人がマイページで出す（名簿では「未提出」）
     });
-    const contact = { staff_id: staffId, name: e.name, phone: e.phone, webhook_url: '' };
+    const contact = { staff_id: staffId, name: e.name, phone: e.phone };
     contact[ACCOUNT_COL] = e.account;
     contact[CONFIRMED_COL] = '';   // 本人の確認がまだ
     try {
@@ -232,9 +232,7 @@ function updateStaffContact(p) {
       // 学籍番号は、変えるときだけ書く（変えないときは書かない＝ほかの画面の訂正を書き戻さない）
       updates[ACCOUNT_COL] = e.account;
       if (hasConfirmedColumn_()) updates[CONFIRMED_COL] = '';   // 確認をやり直す
-      // 覚えていた通知先（Webhook）は、前の学籍番号の人のもの。そのままだと直したあとも前の人に届くので消す（PR #59 のレビュー）。
-      // DM は宛先をシートに持たず、送るたびに今の学籍番号で探すので、消すものは無い（D65）
-      updates.webhook_url = '';
+      // DM は宛先をシートに持たず、送るたびに今の学籍番号で探すので、ほかに消すものは無い（D65）
     }
     updateRow_(SHEET.CONTACTS, 'staff_id', staffId, updates);
     return { name: e.name, accountChanged: accountChanged };

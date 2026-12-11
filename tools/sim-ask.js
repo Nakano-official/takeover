@@ -26,26 +26,28 @@ console.log('===== 画面の中の確認・お知らせ・入力の窓（#61〜#
 
 h.section('1) 入力の窓は、ボタンを押したときだけ実行する（#61）');
 {
-  const p = loadPage('staffreg');
-  const rejects = () => p.calls.filter((c) => c.name === 'rejectRegistration');
-  p.ctx.reject('R1', p.el('btnR1'));
-  h.check(!!p.ask() && /却下/.test(p.ask().title), '「却下」で理由の入力の窓が出る');
+  // 学期設定の「別の URL から読む」（以前はスタッフの登録の「却下」で確かめていた。申請は issue #113 で無くなった）
+  const p = loadPage('terms', { globals: noCache });
+  const reads = () => p.calls.filter((c) => c.name === 'previewAcademicCalendar');
+  const URL = 'https://www.ryukoku.ac.jp/campus_career/calendar/seta2027.html';
+  p.ctx.otherUrl();
+  h.check(!!p.ask() && /別の URL/.test(p.ask().title), '「別の URL から読む」で URL の入力の窓が出る');
   const input = p.el('askInput');
-  input.value = '在籍が確認できません';
+  input.value = URL;
   p.fire('document', 'keydown', { key: 'Enter', isComposing: true, keyCode: 229, target: input });
-  h.check(!!p.ask() && rejects().length === 0, '★日本語の変換を確定する Enter では却下しない（窓は開いたまま）');
+  h.check(!!p.ask() && reads().length === 0, '★日本語の変換を確定する Enter では読まない（窓は開いたまま）');
   p.fire('document', 'keydown', { key: 'Enter', target: input });
-  h.check(!!p.ask() && rejects().length === 0, '★変換していない Enter でも却下しない');
+  h.check(!!p.ask() && reads().length === 0, '★変換していない Enter でも読まない');
   p.fire('document', 'keydown', { key: 'Enter', shiftKey: true, target: input });
-  h.check(!!p.ask() && rejects().length === 0, '★Shift＋Enter でも却下しない');
+  h.check(!!p.ask() && reads().length === 0, '★Shift＋Enter でも読まない');
   p.fire('document', 'keydown', { key: 'Escape', isComposing: true, keyCode: 229, target: input });
   h.check(!!p.ask(), '変換中の Escape では閉じない（変換の取り消しだけ）');
   p.answer(true);
-  h.check(rejects().length === 1 && rejects()[0].args[1] === '在籍が確認できません', '「却下する」を押すと、入れた理由で却下する');
+  h.check(reads().length === 1 && reads()[0].args[1] === URL, 'ボタンを押すと、入れた URL で読む');
 
-  p.ctx.reject('R2', p.el('btnR2'));
-  p.fire('document', 'keydown', { key: 'Escape', target: input });
-  h.check(!p.ask() && rejects().length === 1, '変換していない Escape で閉じ、却下しない');
+  p.ctx.otherUrl();
+  p.fire('document', 'keydown', { key: 'Escape', target: p.el('askInput') });
+  h.check(!p.ask() && reads().length === 1, '変換していない Escape で閉じ、読まない');
 }
 
 h.section('2) 代行に入ったあとの知らせは、Chat の送信結果に合わせる（#62）');

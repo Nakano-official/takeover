@@ -41,7 +41,7 @@ function dmStatesOf_(staffIds) {
   const ids = (staffIds || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
   if (!ids.length) return out;
   if (!hasAccountColumn_()) {
-    ids.forEach(function (id) { out[id] = { state: DM_STATE.ERROR, url: '', reason: '連絡先DBの移行（migrateContactsToAccount）がまだです' }; });
+    ids.forEach(function (id) { out[id] = { state: DM_STATE.ERROR, url: '', reason: '連絡先DBの contacts に account 列がありません' }; });
     return out;
   }
   const rec = dmRecipients_();
