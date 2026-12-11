@@ -208,7 +208,10 @@ function applyAdminMerge_(plan) {
     });
     if (Object.keys(p.staffUpdates).length) updateRow_(SHEET.STAFFS, 'staff_id', p.adminId, p.staffUpdates);
     if (Object.keys(p.contactUpdates).length) updateRow_(SHEET.CONTACTS, 'staff_id', p.adminId, p.contactUpdates);
-    deleteRowByKey_(SHEET.STAFFS, 'staff_id', p.studentId);
+    // 連絡先（別のスプレッドシート）を先に消し、学生の staffs の行を最後に消す（PR #124 のレビュー）。
+    // staffs の行が残っていれば、途中で止まってもう一度実行したときに同じ組を見つけて続きを済ませられる。
+    // 逆の順だと、連絡先だけが残ったときに組を見つけられず、片付けられない
     if (p.hasStudentContact) deleteRowByKey_(SHEET.CONTACTS, 'staff_id', p.studentId);
+    deleteRowByKey_(SHEET.STAFFS, 'staff_id', p.studentId);
   });
 }

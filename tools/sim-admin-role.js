@@ -271,6 +271,20 @@ logs.length = 0;
 G.previewMergeAdminStudentRows();
 h.check(logs.some((m) => /responses に staff_id の列がありません/.test(m)), '見るだけの関数でも同じく知らせる');
 h.headers.responses = HR;
+// 途中で止まっても、もう一度実行すれば済ませられる（行を消す2回目で止まった場合・PR #124 のレビュー）
+setupMerge();
+{
+  const realDel = h.context.deleteRowByKey_;
+  let n = 0;
+  h.context.deleteRowByKey_ = function () { if (++n === 2) throw new Error('書けませんでした'); return realDel.apply(null, arguments); };
+  logs.length = 0;
+  try { G.mergeAdminStudentRows(); } catch (e) { /* 止まる */ }
+  h.context.deleteRowByKey_ = realDel;
+  logs.length = 0;
+  G.mergeAdminStudentRows();
+  h.check(!h.row('staffs', 'staff_id', 'S9') && !h.row('contacts', 'staff_id', 'S9') && h.row('contacts', 'staff_id', 'A1').phone === '090-1111-2222',
+    '★行を消す途中で止まっても、もう一度実行すれば学生の行（名簿・連絡先）を両方片付けられる');
+}
 // PR #124 のレビュー：判定に使う account の列が無ければ止める（学籍番号のある学生の行を「空」と見て消さない）
 setupMerge();
 const HC = h.headers.contacts.slice();
