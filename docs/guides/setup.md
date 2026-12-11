@@ -234,6 +234,18 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 | `migrateMoveCoursesToFlags()` | `courses` に `move_before` / `move_after` 列を足し、移動の枠のコマを介助のコマの印へ移し替える | D58 |
 | `migrateAddCancellationsSheet()` | メインDBに `cancellations`（その日だけの休講）シートを足す | D60 |
 | `migrateAddContactConfirmedAt()` | 連絡先DBの `contacts` に `confirmed_at`（本人の確認）列を足し、**今いる全員を確認済みにする**。実行するまで、名簿の画面からの登録は止まる | D64 |
+| `migrateRemoveLegacyContactsData()` | 連絡先DBの `contacts` の `email`・`webhook_url` 列と `registrations` シートを消す。**消したデータは戻せない**。下の順に行う | issue #113 |
+
+`migrateRemoveLegacyContactsData()` の順番（issue #113）：
+
+1. **古い版が使えるうちに**確かめる。この版から、本人は `contacts.account` だけで特定し、利用申請の画面も無くなる
+   - `contacts` に `account` 列があり、全員の行に学籍番号（メールの「@より前」の大文字）が入っている。
+     空の人は、この版を入れたあと入れなくなる
+   - 古い版の「スタッフの登録」の画面に、残っている申請（申請中）が無い。あれば古い版のうちに承認か却下を済ませる
+2. `clasp push` → デプロイを更新する
+3. 必要なら連絡先DBのコピーを取ってから、GAS エディタで `migrateRemoveLegacyContactsData()` を1回実行する。
+   `account` が空の行や、済んでいない申請があれば何も消さずに止まり、ログに行番号と片付け方を出す
+   （実行しなくても動く。新しい版は `email`・`webhook_url` を読まない）
 
 既存の利用者名の空白を揃えるとき（D59）は、先に `previewUserStudentNames()` で何が変わるかを確かめてから
 `fixUserStudentNames()` を実行する。

@@ -485,7 +485,8 @@ let sh = fakeContacts([
   ['S1', '既存 学生', 'y240001@mail.ryukoku.ac.jp', 'Y240001', '090-0000-0001', HOOK, '2026-01-01'],
 ]);
 const regSheet = (statuses) => {
-  const g = [['registration_id', 'email', 'status']].concat(statuses.map((st, i) => ['R' + i, 'x' + i + '@mail.ryukoku.ac.jp', st]));
+  // null は丸ごと空の行
+  const g = [['registration_id', 'email', 'status']].concat(statuses.map((st, i) => (st === null ? ['', '', ''] : ['R' + i, 'x' + i + '@mail.ryukoku.ac.jp', st])));
   return {
     getLastRow: () => g.length, getLastColumn: () => g[0].length,
     getRange: (r, c0, nr, nc) => ({ getValues: () => g.slice(r - 1, r - 1 + nr).map((row) => row.slice(c0 - 1, c0 - 1 + nc)) }),
@@ -496,7 +497,14 @@ sh.sheets.registrations = regSheet(['承認済', '申請中']);
 logs.length = 0;
 G.migrateRemoveLegacyContactsData();
 h.check(sh.grid[0].join() === 'staff_id,name,email,account,phone,webhook_url,confirmed_at' && sh.deleted.length === 0 &&
-  logs.some((m) => /申請中.*1 件/.test(m)), '★registrations に「申請中」が残っていれば、何も消さない');
+  logs.some((m) => /registrations の 3 行目/.test(m) && /業務と空きコマ/.test(m)),
+  '★registrations に「申請中」が残っていれば、何も消さず、行番号と片付け方（空きコマは引き継がれない）を出す');
+// status が空欄・書き間違いの申請も、済んだとは言えないので消さない（PR #123 のレビュー）
+sh.sheets.registrations = regSheet(['承認済', '', '承認']);
+logs.length = 0;
+G.migrateRemoveLegacyContactsData();
+h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /registrations の 3・4 行目/.test(m)),
+  '★status が空欄・書き間違いの申請があれば、何も消さない（PR #123 のレビュー）');
 // status の見出しが無ければ、申請が済んだか確かめられないので消さない
 sh.sheets.registrations = { getLastRow: () => 2, getLastColumn: () => 2,
   getRange: () => ({ getValues: () => [['registration_id', 'email']] }) };
@@ -506,14 +514,14 @@ h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /
   '★registrations に status の見出しが無ければ、何も消さない（PR #123 のレビュー）');
 // email があるのに account が空の行があれば、消さない（学籍番号を作る手がかりが無くなる）
 sh.grid.push(['S2', '空欄 太郎', 'y240002@mail.ryukoku.ac.jp', '', '', '', '2026-01-01']);
-sh.sheets.registrations = regSheet(['承認済']);
+sh.sheets.registrations = regSheet(['承認済', null, '却下']);   // 丸ごと空の行は数えない
 logs.length = 0;
 G.migrateRemoveLegacyContactsData();
 h.check(sh.grid[0].length === 7 && sh.deleted.length === 0 && logs.some((m) => /4 行目|4行目|の 4 行目/.test(m) && /account が空/.test(m)),
   '★email があるのに account が空の行があれば、何も消さず、その行を知らせる（PR #123 のレビュー）');
 sh.grid[3][3] = 'Y240002';   // 学籍番号を入れれば進める
 // 済んだ申請だけなら、2列とシートを消す
-sh.sheets.registrations = regSheet(['承認済', '却下']);
+sh.sheets.registrations = regSheet(['承認済', null, '却下']);   // 丸ごと空の行は数えない
 logs.length = 0;
 G.migrateRemoveLegacyContactsData();
 h.check(sh.grid[0].join() === 'staff_id,name,account,phone,confirmed_at', '★contacts の email・webhook_url の列を消す（ほかの列はそのまま）');

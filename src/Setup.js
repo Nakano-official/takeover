@@ -335,7 +335,8 @@ const CONTACT_HEADERS = ['staff_id', 'name', 'account', 'phone', 'confirmed_at']
  * **消したデータは戻せない**。次のときは何も消さずに止まる（2回目以降は何もしない）：
  *   - contacts に account 列が無い（本人の特定に使う列）
  *   - email があるのに account が空の行がある（その人の学籍番号を作る手がかりまで消える・PR #123 のレビュー）
- *   - registrations に「申請中」が残っている・status の見出しが無くて確かめられない
+ *   - registrations に、済んだ（承認済・却下）と言えない申請が残っている（申請中・空欄・書き間違い）、
+ *     または status の見出しが無くて確かめられない（PR #123 のレビュー）
  * 消すあいだは連絡先DBのロック（withLock_）を取る。名簿の登録・修正が見出しを読んでから書くまでの間に
  * 列が消えると、ずれた列に書いてしまうため（PR #123 のレビュー）。
  * 先に、この関数の入った版を clasp push してデプロイを更新しておく（古い版は消す列を読み書きする）。
@@ -386,11 +387,19 @@ function removeLegacyContactsDataLocked_(ss) {
       Logger.log('❌ registrations に status の見出しがなく、申請が済んでいるか確かめられません。何も消していません。');
       return null;
     }
-    const pending = reg.getRange(2, st + 1, reg.getLastRow() - 1, 1).getValues()
-      .filter(function (r) { return String(r[0]).trim() === '申請中'; }).length;
-    if (pending) {
-      Logger.log('❌ registrations に「申請中」が ' + pending + ' 件あります。何も消していません。' +
-        '申請の画面はもう無いので、その人を「スタッフの登録」の画面で登録してから、registrations の status を「却下」に書き換えて、もう一度実行してください。');
+    // 何か入っている行は、status が「承認済」か「却下」のときだけ済んだとみなす
+    const open = [];
+    reg.getRange(2, 1, reg.getLastRow() - 1, reg.getLastColumn()).getValues().forEach(function (r, k) {
+      const hasData = r.some(function (v) { return String(v).trim() !== ''; });
+      const status = String(r[st]).trim();
+      if (hasData && status !== '承認済' && status !== '却下') open.push(k + 2);
+    });
+    if (open.length) {
+      Logger.log('❌ registrations の ' + open.join('・') + ' 行目は、status が「承認済」でも「却下」でもありません' +
+        '（申請中・空欄・書き間違い）。何も消していません。申請の画面はもう無いので、申請中の人は次の順に片付けてください：' +
+        '(1)「スタッフの登録」の画面でその人を登録する (2) 本人が確認の「はい」のあとに業務と空きコマを登録したことを名簿で確かめる' +
+        '（申請に書いた空きコマは引き継がれない。必要なら registrations の slots・assist_slots を本人に伝える）' +
+        ' (3) status を「却下」に書き換えて、もう一度実行する。');
       return null;
     }
   }
