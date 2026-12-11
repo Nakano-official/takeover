@@ -1540,9 +1540,15 @@
       content.textContent = 'エラー: ' + err.message;
     }
 
+    // シフト表の取得の番号（PR #122 のレビュー）。読み込み（load）と更新（refreshTimetable）が重なったとき、
+    // 後から始めた取得の応答だけを使う。先に始めた取得の応答が後から届いても、描画もキャッシュもしない
+    // （例：更新の途中で欠勤を登録すると、登録後の読み直しの最新の表が、更新の古い応答で上書きされていた）
+    var TT_SEQ = 0;
+
     function load(quarter) {
       // 学期を変えたときも見ている週は保つ（週はクライアント側の状態）
       var keepWeek = WEEK ? WEEK.start : null;
+      var seq = ++TT_SEQ;
       document.getElementById('content').className = 'state';
       document.getElementById('content').textContent = '読み込み中…';
       // 同じタブで再び開いたときは前回の時間割を先に出す（D49）。表示専用なので操作は止めない。
@@ -1551,8 +1557,10 @@
         key: 'getTimetable:' + (quarter || ''),
         rootId: 'content',
         run: function (ok, ng) {
-          google.script.run.withSuccessHandler(function (d) { ok(d); markAsOf(); })
-            .withFailureHandler(ng).getTimetable(quarter || null);
+          google.script.run
+            .withSuccessHandler(function (d) { if (seq !== TT_SEQ) return; ok(d); markAsOf(); })
+            .withFailureHandler(function (err) { if (seq !== TT_SEQ) return; ng(err); })
+            .getTimetable(quarter || null);
         },
         render: function (data) {
           DATA = data;
@@ -1579,6 +1587,7 @@
     function refreshTimetable() {
       if (REFRESHING) return;
       REFRESHING = true;
+      var seq = ++TT_SEQ;
       var btn = document.getElementById('refreshBtn');
       btn.disabled = true;
       btn.setAttribute('aria-busy', 'true');
@@ -1592,7 +1601,8 @@
       }
       google.script.run
         .withSuccessHandler(function (data) {
-          viewCacheStore('<?= user.staff_id ?>', 'getTimetable:', data);
+          if (seq !== TT_SEQ) { done(); return; }   // 後から始めた読み込みがある（そちらを使う）
+          viewCacheStore('<?= user.staff_id ?>', 'getTimetable:', data, 'content');
           DATA = data;
           fillFilters();
           applyWeek(WEEK ? WEEK.start : null);
@@ -1601,6 +1611,8 @@
         })
         .withFailureHandler(function (err) {
           done();
+          if (seq !== TT_SEQ) return;
+          if (!DATA) { onError(err); return; }   // 最初の読み込みより後に押して失敗した（表がまだ無い）
           showNotice({ title: '更新できませんでした', message: (err && err.message) || String(err), kind: 'err' });
         })
         .getTimetable(null);
