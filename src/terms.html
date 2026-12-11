@@ -546,7 +546,7 @@
           plan.unreadable.map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>');
       }
       h.push('<details style="margin-top:12px"><summary>取り込まない行事（' + plan.skipped.length + '件）</summary>' +
-        '<p class="hint" style="margin-top:6px">試験・補講日・入試・曜日の振替・休業中の授業などです。曜日の振替や休業中の授業に支援が要るときは、' +
+        '<p class="hint" style="margin-top:6px">試験・入試・曜日の振替・休業中の授業などです。曜日の振替や休業中の授業に支援が要るときは、' +
         'シフト入力の「この日だけ」で登録してください。</p><ul>' +
         plan.skipped.map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></details>');
 
