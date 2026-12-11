@@ -281,6 +281,10 @@
              padding: 1px 6px; border-radius: var(--radius-pill); background: var(--warn-bg); color: var(--warn);
              border: 1px solid var(--warn-border); }
     .nocls-note { margin: 0 0 10px; font-size: .85rem; }
+    /* 決まっていない欠員がある日（issue #129）。スマホは1日ずつ見るので、曜日のボタンで気づけるように */
+    .vacday { display: inline-block; font-size: .66rem; font-weight: 700; line-height: 1.35; margin-top: 3px;
+              padding: 1px 6px; border-radius: var(--radius-pill); background: var(--danger-bg); color: var(--danger);
+              border: 1px solid var(--danger-border); }
   </style>
 </head>
 <body>
@@ -1071,6 +1075,15 @@
       return (nc.from ? nc.from + '限から授業なし' : '授業なし') + (nc.reason ? '（' + nc.reason + '）' : '');
     }
 
+    // 表示中の週のその曜日に、決まっていない欠員（募集中・授業が終わって職員の決着待ち）があるコマの数（issue #129）。
+    // 画面に出しているコマ（絞り込み・マイビューのあと）で数える。印を見てその日を開けば、そのカードがある
+    function openVacancyCount(day) {
+      if (!VIEW) return 0;
+      return VIEW.courses.filter(function (c) {
+        return c.day === day && !c.cancelled && (c.status === '欠員対応中' || c.status === '欠員（授業終了）');
+      }).length;
+    }
+
     // その曜日が「表示中の週で何月何日か」／今日かどうか
     function dayLabel(day) {
       return (WEEK && WEEK.labelByDay[day]) || '';
@@ -1092,7 +1105,8 @@
         var nc = noClassOf(day);
         h += '<th' + (isToday(day) ? ' class="today"' : '') + '>' + escapeHtml(day) + todayMark(day) +
              '<small>' + escapeHtml(dayLabel(day)) + '</small>' +
-             (nc ? '<span class="nocls">' + escapeHtml(noClassText(nc)) + '</span>' : '') + '</th>';
+             (nc ? '<span class="nocls">' + escapeHtml(noClassText(nc)) + '</span>' : '') +
+             (openVacancyCount(day) ? '<span class="vacday">未対応の欠員 ' + openVacancyCount(day) + '件</span>' : '') + '</th>';
       });
       h += '</tr></thead><tbody>';
       d.periods.filter(function (p) { return periodVisible(p); }).forEach(function (p) {
@@ -1120,7 +1134,9 @@
         h += '<button class="' + cls + '" data-day="' + escapeAttr(day) + '" onclick="selDay(\'' +
              day + '\')">' + escapeHtml(day) + todayMark(day) +
              '<small>' + escapeHtml(dayLabel(day)) + '</small>' +
-             (noClassOf(day) ? '<span class="nocls">休</span>' : '') + '</button>';
+             (noClassOf(day) ? '<span class="nocls">休</span>' : '') +
+             (openVacancyCount(day) ? '<span class="vacday" title="未対応の欠員 ' + openVacancyCount(day) + '件">欠員' +
+               (openVacancyCount(day) > 1 ? openVacancyCount(day) : '') + '</span>' : '') + '</button>';
       });
       h += '</div><div id="dayView"></div></div>';
       return h;
