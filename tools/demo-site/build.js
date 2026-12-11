@@ -176,6 +176,8 @@ function buildPage(personaKey, pageKey) {
   if (pageKey === 'respond') html = readFromUrl(html, "var VACANCY_ID = '';", 'vacancy');
   // 画面の時計は render.js が NOW に合わせている（clockShim）
   html = html.replace(/<\/body>/i, function () { return demoBar(personaKey, pageKey) + '\n</body>'; });
+  // タブのアイコン（本番は code.js の setFaviconUrl。デモは画面を直接配るので <link> で付ける）
+  html = html.replace(/<\/head>/i, '<link rel="icon" type="image/png" href="../favicon.png">\n</head>');
   return html;
 }
 
@@ -223,6 +225,8 @@ function main() {
   });
   buildHelp();
   buildIndex();
+  // タブのアイコン。本番の Web アプリもこの URL（https://nakano-official.github.io/takeover/favicon.png）を使う（code.js の FAVICON_URL）
+  fs.copyFileSync(path.join(__dirname, 'favicon.png'), path.join(DIST, 'favicon.png'));
   // GitHub Pages の Jekyll を通さない（_ で始まるファイルが消えるなどを避ける）
   fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
   console.log('✅ ' + count + ' 画面を書き出しました → ' + path.relative(process.cwd(), path.join(DIST, 'index.html')));

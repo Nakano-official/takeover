@@ -54,3 +54,13 @@ USB中継の画面（`device-relay`）は人が操作する画面ではないの
 
 Pages は誰でも見られる。**載るのは `demo-data.js` の架空データだけ**にすること。
 実データ・本番の URL・スクリプトプロパティを入れない（ビルドはそれらを一切読まない）。
+
+## タブのアイコン（`favicon.png`）
+
+`favicon.png` は Pages の `https://nakano-official.github.io/takeover/favicon.png` に載り、**本番の Web アプリもこの URL を使う**
+（`code.js` の `FAVICON_URL` → `setFaviconUrl`。Web アプリは Google の枠の中で開かれるので、画面の `<link rel="icon">` は効かない）。
+
+- 差し替えるときは、このファイルを同じ名前で置き換えて main に入れるだけ（本番の再デプロイは要らない）。
+  ブラウザが古いアイコンを覚えているので、切り替わるまで少しかかる
+- 正方形の PNG。大きいままだと毎回重いので、192×192 程度に縮めてから置く
+- `.gitignore` は `*.png` を除外しているので、このファイルだけ `!tools/demo-site/favicon.png` で外してある

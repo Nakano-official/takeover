@@ -29,6 +29,7 @@ h.stub({
       t.evaluate = function () {
         const out = { file: t.file, chrome: t.chrome };
         out.setTitle = function () { return out; };
+        out.setFaviconUrl = function (u) { out.favicon = u; return out; };
         out.addMetaTag = function () { return out; };
         out.setXFrameOptionsMode = function () { return out; };
         return out;
@@ -38,6 +39,7 @@ h.stub({
     createHtmlOutput: function (html) {
       const out = { file: '(message)', html: html };
       out.setTitle = function () { return out; };
+      out.setFaviconUrl = function (u) { out.favicon = u; return out; };
       out.addMetaTag = function () { return out; };
       out.setXFrameOptionsMode = function () { return out; };
       return out;
@@ -127,4 +129,13 @@ as(STUDENT);
 h.check(pageOf('home') === 'home', '学生がシフト確認を開ける');
 h.check(errOf(() => G.getTimetable('')) === null, '学生がまたサーバー関数を呼べる');
 
+
+// タブのアイコン：Google の枠の中で開かれるので setFaviconUrl で付ける。画面を作るところすべてに付ける
+{
+  const fav = G.doGet({ parameter: { page: 'home' } }).favicon;
+  h.check(/^https:\/\/.+\.png$/.test(fav || ''), 'ふつうの画面にタブのアイコン（https の PNG）を付ける');
+  const code = fs.readFileSync(path.join(SRC, 'code.js'), 'utf8');
+  h.check((code.match(/\.setTitle\(/g) || []).length === (code.match(/\.setFaviconUrl\(FAVICON_URL\)/g) || []).length,
+    'setTitle で画面を作るところすべてに、アイコンも付ける（お知らせだけの画面も）');
+}
 process.exit(h.report());

@@ -7,6 +7,7 @@
 
 # 実データ画像（時間割・スクリーンショット等。被支援者/スタッフの氏名を含むためコミット禁止）
 *.png
+!tools/demo-site/favicon.png
 *.jpg
 *.jpeg
 *.pdf
