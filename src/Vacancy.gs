@@ -1017,9 +1017,10 @@ function manageListSince_(terms) {
  * 授業の無い日の登録・学年暦の取り込みのあとと、時間トリガー（取りこぼし）から呼ぶ（PR #121 のレビュー）。
  * 単発コマ（この日だけの補講）は授業の無い日を見ないので、決着させない。
  * result が空のときだけ書く（claimIfEmpty_）ので、同時に代行が決まっても上書きしない。
+ * @param {Array<string>} [onlyVacancyIds] この欠員だけを見る（closeExpiredRecruits の e2e 用の絞り込みと同じ）
  * @return {Array<string>} 決着させた欠員の ID
  */
-function closeNotHeldVacancies_() {
+function closeNotHeldVacancies_(onlyVacancyIds) {
   const cal = classCalendar_();
   const today = todayJst_();
   const courseById = {};
@@ -1028,6 +1029,7 @@ function closeNotHeldVacancies_() {
   readRows_(SHEET.VACANCIES).forEach(function (v) {
     const vid = String(v.vacancy_id || '').trim();
     if (!vid || String(v.result || '').trim()) return;
+    if (onlyVacancyIds && onlyVacancyIds.indexOf(vid) === -1) return;
     const course = courseById[String(v.course_id).trim()];
     if (!course) return;
     const dateStr = dateToStr_(v.date);
@@ -1239,7 +1241,7 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
   // その日に授業が無くなった欠員は、先に「休講」で決着させる（授業の無い日の登録のあと・学期の日付を直したあとの取りこぼし）。
   // 決着したものは下で result があるので飛ばす＝「まだ決まっていません」も決着の依頼も送らない（PR #121 のレビュー）
   try {
-    closeNotHeldVacancies_().forEach(function (vid) { say('・' + vid + ' はその日に授業が無いため「休講」で決着'); });
+    closeNotHeldVacancies_(only).forEach(function (vid) { say('・' + vid + ' はその日に授業が無いため「休講」で決着'); });
   } catch (e) {
     out.errors.push('授業の無い日の欠員の決着: ' + e.message);
   }

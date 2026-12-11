@@ -244,6 +244,16 @@ dmN = h.chat.log.length;
 tick = G.closeExpiredRecruits();
 h.check(tick.notified.length === 0 && posts.length === n && h.chat.log.length === dmN,
   '★授業の終わりにも、職員へ決着の依頼も候補へ締切も送らない（決着済み）');
+// 欠員を絞って動かしたとき（e2e）は、ほかの欠員を締めない
+setup(FAR);
+r = G.submitAbsence('C001', T.today());
+makeNoClassToday();
+dmN = h.chat.log.length;
+tick = G.closeExpiredRecruits(false, ['V999']);
+h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).result === '' && h.chat.log.length === dmN,
+  '★欠員 ID で絞ったときは、ほかの欠員を「休講」にせず、候補へも送らない');
+tick = G.closeExpiredRecruits(false, [r.vacancy_id]);
+h.check(h.row('vacancies', 'vacancy_id', r.vacancy_id).result === '休講', '絞った欠員は締める');
 // 同じ日に「この日だけ」で入れた補講は、今まで通り知らせる
 setup(FAR);
 h.row('courses', 'course_id', 'C001').date = T.today();
