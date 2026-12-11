@@ -258,4 +258,30 @@ hp6.ctx.DATA = tt6;
 hp6.ctx.applyWeek(D);
 h.check(/職員対応（学生 三郎）/.test(hp6.ctx.statusBadge(hp6.ctx.DATA.courses.filter((c) => c.course_id === 'CA')[0])), '職員対応の表示は今まで通り');
 
+
+h.section('7) 決まっていない欠員がある日の日付に印を出す（issue #129）');
+setup();
+asStaff();
+{
+  const pg = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  ['fUser', 'fStaff', 'fType'].forEach((id) => { pg.el(id).value = '__all__'; });   // 絞り込みなし
+  pg.ctx.DATA = JSON.parse(JSON.stringify(G.getTimetable('')));
+  pg.ctx.applyWeek(D);
+  h.check(pg.ctx.openVacancyCount(DAY) === 3, '★その日の決まっていない欠員（3コマ）を数える');
+  h.check(/未対応の欠員 3件/.test(pg.ctx.renderPC()), '★PC：曜日の見出しに「未対応の欠員 3件」');
+  h.check(/class="vacday"[^>]*>欠員3</.test(pg.ctx.renderMobile()), '★スマホ：曜日のボタンに「欠員3」');
+  const other = pg.ctx.VIEW.days.filter((d) => d !== DAY)[0];
+  h.check(pg.ctx.openVacancyCount(other) === 0, '欠員の無い曜日には出さない');
+}
+G.setVacancyResult('VT', '1人テイク');
+G.setVacancyResult('VA', '職員対応');
+G.confirmSubstitute('VT1', 'S5');
+{
+  const pg = loadPage('home', { globals: { viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {} } });
+  ['fUser', 'fStaff', 'fType'].forEach((id) => { pg.el(id).value = '__all__'; });   // 絞り込みなし
+  pg.ctx.DATA = JSON.parse(JSON.stringify(G.getTimetable('')));
+  pg.ctx.applyWeek(D);
+  h.check(pg.ctx.openVacancyCount(DAY) === 0 && !/vacday"/.test(pg.ctx.renderMobile()) && !/未対応の欠員/.test(pg.ctx.renderPC()),
+    '★決着した（補充済・1人テイク・職員対応）なら印を出さない');
+}
 process.exit(h.report());
