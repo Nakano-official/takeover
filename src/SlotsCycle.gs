@@ -42,8 +42,10 @@ const SLOTS_CYCLE_SKIP_PROP = 'SLOTS_CYCLE_SKIP'; // 利用者のメールが取
  *     時間トリガーで空になって動かなかったときは、1日1回ログに残す（console.error・clasp logs で見られる）
  *   - 画面から呼べないハンドラ（名前が _ で終わる関数）は、時間トリガーで呼べるかがはっきりしないので使わない。
  *     名前が _ で終わらない関数はどれも画面から呼べるので、入口を分けても判断はここで要る
- *   - あわせて、第1引数のイベントの triggerUid が、このプロジェクトの closeExpiredRecruits の時間トリガーかを見る
- *     （エディタからの手動実行・締切の確認の runDeadlineCheckNow では動かさない）
+ *   - あわせて、第1引数に時間トリガーのイベント（triggerUid）が無ければ動かさない
+ *     （エディタからの手動実行・締切の確認の runDeadlineCheckNow では動かさないため。判定の根拠はアカウントのほう）
+ *   - トリガーの一覧（ScriptApp.getProjectTriggers）は読まない。時間トリガーの実行では権限が無く、
+ *     本番で10分ごとにエラーになった（2026-12-11・v94）
  * 二重の実行：その日の実行権は、ロックの中で「今日の印」を読んで書いて取る。担当の引き継ぎで古いトリガーが残り、
  * 2つの実行が同時に来ても、印を書けた1つだけが進む（PR #134 のレビュー）。
  * @param {Object=} e 時間トリガーのイベント（closeExpiredRecruits の第1引数）
@@ -60,14 +62,12 @@ function runSlotsCycleIfDue_(e) {
   const who = scriptRunner_();
   if (!who.owner) {
     // 時間トリガーなのに利用者のメールが取れなかったときは、ずっと動かないことになるので、1日1回ログに残す
-    if (!who.active && props.getProperty(SLOTS_CYCLE_SKIP_PROP) !== today && isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) {
+    if (!who.active && props.getProperty(SLOTS_CYCLE_SKIP_PROP) !== today) {
       props.setProperty(SLOTS_CYCLE_SKIP_PROP, today);
       console.error('空きコマの出し直し（SlotsCycle）: 時間トリガーで利用者のメールが取れないため、動かしませんでした');
     }
     return null;
   }
-  // 1日1回だけここまで来るので、トリガーの一覧を読むのも1日1回で済む
-  if (!isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) return null;
   const claimed = withLock_(function () {
     if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return false;
     props.setProperty(SLOTS_CYCLE_DAY_PROP, today);   // 先に書く：途中で失敗しても、その日は何度もまわさない
@@ -89,14 +89,6 @@ function scriptRunner_() {
   const active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   const effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
   return { active: active, owner: !!active && active === effective };
-}
-
-/** uid がこのプロジェクトの handler の時間トリガーか（トリガーを入れた人の実行でだけ一覧に出る） */
-function isOwnTimeTrigger_(uid, handler) {
-  return ScriptApp.getProjectTriggers().some(function (t) {
-    return String(t.getUniqueId()) === String(uid) && t.getHandlerFunction() === handler &&
-      t.getEventType() === ScriptApp.EventType.CLOCK;
-  });
 }
 
 /**

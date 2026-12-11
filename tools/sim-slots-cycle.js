@@ -146,9 +146,9 @@ h.check(row('A1').available_slots === '' && r.cleared[0].count === 1, 'ほかの
 
 h.section('5) 時間トリガーから呼ばれたときだけ・1日1回・9時を過ぎてから（runSlotsCycleIfDue_）');
 setup();
-let triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'closeExpiredRecruits', getEventType: () => 'CLOCK' }];
+// 本番の時間トリガーの実行では、トリガーの一覧を読む権限が無い（2026-12-11・v94 で10分ごとにエラーになった）。読んだら失敗させる
 h.context.ScriptApp = Object.assign({}, h.context.ScriptApp, {
-  getProjectTriggers: () => triggers, EventType: { CLOCK: 'CLOCK', ON_CHANGE: 'ON_CHANGE' },
+  getProjectTriggers: () => { throw new Error('ScriptApp.getProjectTriggers を呼び出す権限がありません'); },
 });
 // 9時より前に試すと動かないので、時刻を10時にする
 const realFormat = h.context.Utilities.formatDate;
@@ -165,11 +165,6 @@ h.context.Session = Object.assign({}, realSession, {
 });
 h.check(G.runSlotsCycleIfDue_() === null && !ran(), '★引数なし（画面から呼んだ・エディタから呼んだ）では動かない');
 h.check(G.runSlotsCycleIfDue_(true) === null && !ran(), '★締切の確認の手動実行（verbose=true）では動かない');
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '123' }) === null && !ran(),
-  '★トリガーのイベントをまねても、登録済みのトリガーの ID でなければ動かない');
-triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'keepIdentityCacheAlive', getEventType: () => 'CLOCK' }];
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(), 'ほかの処理のトリガーの ID では動かない');
-triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'closeExpiredRecruits', getEventType: () => 'CLOCK' }];
 activeEmail = 'y260001@mail.ryukoku.ac.jp';
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
   '★画面を開いた人の実行なら、登録済みのトリガーの ID を渡されても動かない（引数ではなく、実行しているアカウントで見分ける）');
@@ -182,11 +177,11 @@ h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(),
 h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, '時間トリガーで空だったときは、ログに残す');
 G.runSlotsCycleIfDue_({ triggerUid: '777' });
 h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, 'ログは1日1回（10分ごとに残さない）');
-G.runSlotsCycleIfDue_({ triggerUid: '123' });
 const logs = [];
 h.context.console = Object.assign({}, realConsole, { log: (m) => logs.push(String(m)) });
 activeEmail = 'deployer@mail.ryukoku.ac.jp';
-h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★時間トリガー（利用者＝トリガーを入れた人＝実行者）からなら動く');
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(),
+  '★時間トリガー（利用者＝トリガーを入れた人＝実行者）からなら動く。トリガーの一覧は読まない（権限が無い）');
 h.check(logs.filter((m) => /の分をまわしました/.test(m)).length === 1, '動いたことをログに残す（本番で判定を通るかを clasp logs で確かめる）');
 h.context.console = realConsole;
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
