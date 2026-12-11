@@ -20,7 +20,7 @@ node tools/sim-vacancy.js     # 欠員補充（機能A）のロジック
 node tools/sim-oneoff.js      # 単発コマ（特別授業・イベント・D27）
 node tools/sim-profile.js     # マイページ（本人が変更できる項目の境界・D28）
 node tools/sim-registration.js # 利用登録の申請と承認（D28）
-node tools/sim-roster.js      # スタッフ名簿（職員が全員を確認する画面・D30）
+node tools/sim-roster.js      # スタッフ管理（職員が全員を確認する画面・D30）
 node tools/sim-terms.js       # 学期の解決（現在（開講中）の範囲・学期の境目・D16/D36）
 node tools/sim-identity.js    # 本人確認キャッシュ（古い権限が残らないこと・D48）
 node tools/sim-selfclaim.js   # 自分から代行に入る（入れない人を弾く・先着・かたまり・D50）
@@ -31,7 +31,7 @@ node tools/sim-access.js      # 学生への公開の切り替え（準備中は
 node tools/sim-cancel.js      # 個別の休講（その日だけ・削除とは別・欠勤連絡と欠員・Chat に利用学生の名前を書かない・D60）
 node tools/sim-settle.js      # 決着の選択肢（介助に1人テイクを出さない）・判断に要る情報・欠勤連絡の確認（#52〜#54）
 node tools/sim-appurl.js      # Chat に入れるリンクは公開用の /exec（/dev から操作しても /dev を送らない）
-node tools/sim-staffreg.js    # 職員がスタッフを登録する・本人の確認まで通知を送らない・名簿から貼った内容の読み取り（D64）
+node tools/sim-staffreg.js    # 職員がスタッフを登録する（スタッフ管理の「＋ スタッフを登録」）・本人の確認まで通知を送らない・名簿から貼った内容の読み取り（D64）
 node tools/help-shots/render.js # ヘルプ撮影用に、架空データで画面を書き出す（D51・検証ではない）
 node tools/help-shots/shoot.js  # ヘルプの画像を撮り直して埋め込む（初回は tools/help-shots で npm install）
 node tools/demo-site/build.js   # GitHub Pages のデモ（架空データで全画面を行き来できる・D62）を書き出す
@@ -154,7 +154,7 @@ D1（先着確定）・D21（締切）・D22（募集クローズ／決着は職
 
 **検出できないこと**：画面の見た目と操作（申請フォーム・承認画面）。ブラウザ確認が要る。
 
-## sim-roster.js（スタッフ名簿・D30）
+## sim-roster.js（スタッフ管理・D30）
 
 `Roster.gs` を検証する。読み取り専用の画面なので、壊れ方は「書き換え」ではなく**見落とし**に出る。
 

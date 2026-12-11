@@ -3,6 +3,7 @@
  *
  *     cd tools/help-shots && npm install   （初回だけ。playwright-core が入る）
  *     node tools/help-shots/shoot.js
+ *     node tools/help-shots/shoot.js staffreg-1 staffreg-2   （名前を並べると、その画像だけ撮り直す）
  *
  * 1. render.js で架空データの画面を out/ に書き出す
  * 2. 手元の Chrome（Playwright）で開き、操作 → 枠・矢印・番号を描く → 必要な範囲だけ撮る（img/）
@@ -143,15 +144,15 @@ const SHOTS = [
     marks: [{ sel: '#summary', n: 1 }, { sel: '.controls', n: 2 }] },
   { id: 'roster-2', page: 'staff-roster', device: 'pc',
     clip: ['#groups'], marks: [] },
-  // スタッフの登録（D64・D65）。名簿を貼って読み取ったところ
-  { id: 'staffreg-1', page: 'staff-staffreg', device: 'pc',
-    steps: [{ fill: ['#bulkText', '学部\t学籍\t氏名\t備考\n理工学部\tY250101\t山田　太郎\t\n文学部\tY259901\t架空　一郎\t\n経済学部\tY259902\t架空　二郎\t2回生'] },
+  // スタッフの登録（D64・D65・D70）。スタッフ管理の「＋ スタッフを登録」で窓を開き、名簿を貼って読み取ったところ
+  { id: 'staffreg-1', page: 'staff-roster-closed', device: 'pc',
+    steps: [{ click: '#regOpen' }, { fill: ['#bulkText', '学部\t学籍\t氏名\t備考\n理工学部\tY250101\t山田　太郎\t\n文学部\tY259901\t架空　一郎\t\n経済学部\tY259902\t架空　二郎\t2回生'] },
       { click: 'button:has-text("読み取って確かめる")' }],
-    clip: ['#reg'],
+    clip: ['#regDialog .help-sheet'],
     marks: [{ sel: '#bulkText', n: 1 }, { sel: 'button:has-text("読み取って確かめる")', n: 2 }, { sel: '#bulkGo', n: 3 }] },
-  { id: 'staffreg-2', page: 'staff-staffreg', device: 'pc',
-    clip: ['#access'],
-    marks: [{ sel: '#access .now b', n: 1 }, { sel: '#access .btn', n: 2 }] },
+  { id: 'staffreg-2', page: 'staff-roster-closed', device: 'pc',
+    clip: ['.topbar'],
+    marks: [{ sel: '#access .pill', n: 1 }, { sel: '#access .btn', n: 2 }] },
   // ── 休講（PC・職員・D60）──
   { id: 'cancel-1', page: 'staff-home', device: 'pc',
     steps: [{ click: card('C40') }],
@@ -367,13 +368,17 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  const only = process.argv.slice(2);
+  const list = only.length ? SHOTS.filter((s) => only.indexOf(s.id) !== -1) : SHOTS;
+  const unknown = only.filter((id) => !SHOTS.some((s) => s.id === id));
+  if (unknown.length) { console.error('知らない画像の名前: ' + unknown.join(', ')); process.exitCode = 1; return; }
   render.main();
   fs.mkdirSync(IMG, { recursive: true });
 
   // 手元の Chrome を使う（ブラウザは入れない）
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    for (const shot of SHOTS) {
+    for (const shot of list) {
       await shoot(browser, shot);
       console.log('📷 ' + shot.id);
     }
@@ -381,7 +386,7 @@ async function main() {
     await browser.close();
   }
 
-  const res = embed(SHOTS.map((s) => s.id));
+  const res = embed(list.map((s) => s.id));
   console.log('\n埋め込み（base64 の大きさ。1話題 200KB 程度まで）');
   Object.keys(res.sizes).forEach(function (f) {
     const kb = Math.round(res.sizes[f] / 1024);
