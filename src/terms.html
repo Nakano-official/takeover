@@ -52,6 +52,22 @@
     .ncrow:first-child { border-top: none; }
     .ncrow .when { font-weight: 600; min-width: 13em; }
     .ncrow .what { flex: 1; color: var(--text-muted); }
+
+    /* 学年暦の取り込み（D53 の2回目・issue #73） */
+    .imp h3 { font-size: .92rem; margin: 16px 0 6px; }
+    .imp h3:first-child { margin-top: 0; }
+    .imp table { border-collapse: collapse; font-size: .85rem; width: 100%; }
+    .imp th, .imp td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: top; }
+    .imp th { background: var(--surface-alt); font-weight: 600; }
+    .imp .chg { font-weight: 700; color: var(--brand-ink); }
+    .imp .muted { color: var(--text-muted); }
+    .imp .ng { color: var(--danger); font-weight: 700; }
+    .imp .okmark { color: var(--ok); }
+    .imp ul { margin: 4px 0 0; padding-left: 1.3em; }
+    .imp .tablewrap { max-width: 100%; overflow-x: auto; }
+    .imp details summary { cursor: pointer; font-weight: 600; font-size: .88rem; }
+    .imp .src { margin-top: 14px; font-size: .85rem; overflow-wrap: anywhere; }
+    .imp table.qtab th, .imp table.qtab td { text-align: center; white-space: nowrap; padding: 5px 6px; }
   </style>
 </head>
 <body>
@@ -66,6 +82,23 @@
         クォーターの日付は、セメスターの日付と下の「授業の無い日」から自動で計算します。
         表はスプレッドシートを直接触らず、この画面から編集できます。
       </p>
+    </div>
+
+    <div class="card">
+      <h2>学年暦から日程を取り込む</h2>
+      <p class="hint">
+        大学の学年暦のページを読み、<b>前期・後期の授業開始日・授業終了日</b>と<b>授業の無い日</b>（祝日・全学休講・冬期休業など）を起こします。
+        登録する前に中身を見せるので、学年暦と見比べてから「学期を登録する」を押してください。
+        クォーターの切り替わりが学年暦と合わない年（曜日の振替がある年など）は登録できません。そのときは下で手で入れてください。
+      </p>
+      <div class="addbar" style="margin-top:12px">
+        <div>
+          <label for="impYear">年度</label>
+          <select id="impYear"></select>
+        </div>
+        <button class="btn primary" id="impBtn" onclick="openImport(this)">学年暦から日程を取り込む</button>
+      </div>
+      <div id="impToast" class="toast"></div>
     </div>
 
     <div class="card">
@@ -116,6 +149,21 @@
       <div id="list" class="state">読み込み中…</div>
     </div>
   </main>
+
+  <!-- 学年暦から取り込む窓（issue #73）。中身は開くたびに作る -->
+  <div id="impDialog" class="help-modal" hidden onclick="if (event.target === this) closeImport()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+      <div class="help-head">
+        <h2 id="impTitle">学年暦から日程を取り込む</h2>
+        <button type="button" class="help-x" onclick="closeImport()" aria-label="閉じる">×</button>
+      </div>
+      <div class="help-body imp" id="impBody"></div>
+      <div class="help-foot" style="justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="btn" onclick="closeImport()">やめる</button>
+        <button type="button" class="btn primary" id="impRegister" onclick="registerImport()" disabled>学期を登録する</button>
+      </div>
+    </div>
+  </div>
 
   <script>
     var DATA = null;
@@ -368,11 +416,178 @@
         .addTermsYear(y);
     }
 
+    // ─── 学年暦の取り込み（issue #73）──────────────────────────
+    var IMP = null;   // 今の窓の中身 { year, url, plan, busy }
+
+    // 年度の選択肢：今年度と来年度。1〜3月は来年度の準備の時期なので来年度を先に選んでおく
+    function fillImportYears() {
+      var sel = document.getElementById('impYear');
+      if (sel.options.length) return;
+      var now = new Date();
+      var fy = now.getMonth() + 1 >= 4 ? now.getFullYear() : now.getFullYear() - 1;
+      [fy, fy + 1].forEach(function (y) {
+        var o = document.createElement('option');
+        o.value = String(y);
+        o.textContent = y + '年度' + (y === fy ? '（今年度）' : '（来年度）');
+        sel.appendChild(o);
+      });
+      sel.value = String(now.getMonth() + 1 <= 3 ? fy + 1 : fy);
+    }
+
+    function openImport(btn, url) {
+      var year = document.getElementById('impYear').value;
+      IMP = { year: year, url: url || '', plan: null, busy: false };
+      document.getElementById('impTitle').textContent = '学年暦から ' + year + '年度の日程を取り込む';
+      document.getElementById('impBody').innerHTML = '<div class="state">学年暦を読んでいます…</div>';
+      document.getElementById('impRegister').disabled = true;
+      var modal = document.getElementById('impDialog');
+      if (modal.hidden) {
+        modal.hidden = false;
+        document.body.classList.add('help-open');
+        dialogOpen(modal, btn);
+      }
+      var mine = IMP;
+      google.script.run
+        .withSuccessHandler(function (plan) {
+          if (IMP !== mine) return;   // その間に閉じた・読み直した
+          IMP.plan = plan;
+          renderImport();
+        })
+        .withFailureHandler(function (err) {
+          if (IMP !== mine) return;
+          document.getElementById('impBody').innerHTML =
+            '<div class="notice err" style="white-space:pre-wrap">' + escapeHtml(err.message) + '</div>' +
+            '<p style="margin-top:12px"><button type="button" class="btn sm" onclick="otherUrl()">別の URL から読む</button></p>';
+        })
+        .previewAcademicCalendar(year, url || '');
+    }
+
+    function closeImport() {
+      var modal = document.getElementById('impDialog');
+      if (modal.hidden) return;
+      if (IMP && IMP.busy) return;   // 登録中は閉じない（結果を見せる）
+      modal.hidden = true;
+      document.body.classList.remove('help-open');
+      dialogClose(modal);
+      IMP = null;
+    }
+
+    function otherUrl() {
+      askText({ title: '別の URL から読む',
+        message: '学年暦のページの URL を入れてください。読めるのは大学の学年暦のページ（https://www.ryukoku.ac.jp/campus_career/calendar/ の下）だけです。',
+        placeholder: 'https://www.ryukoku.ac.jp/campus_career/calendar/…' }, function (text) {
+        if (text === null || !String(text).trim()) return;
+        openImport(null, String(text).trim());
+      });
+    }
+
+    // 2026-05-13 → 5/13（水）
+    function md(iso) {
+      if (!iso) return '';
+      var p = iso.split('-');
+      var w = '日月火水木金土'.charAt(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay());
+      return Number(p[1]) + '/' + Number(p[2]) + '（' + w + '）';
+    }
+    function span(a, b) { return !a ? '' : (b && b !== a ? md(a) + '〜' + md(b) : md(a)); }
+
+    function renderImport() {
+      var plan = IMP.plan;
+      var h = [];
+      if (plan.problems.length) {
+        h.push('<div class="notice err">登録できません。<ul>' + plan.problems.map(function (x) {
+          return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>');
+      }
+
+      h.push('<h3>学期</h3><div class="tablewrap"><table><tr><th>学期</th><th>今の設定</th><th>学年暦</th></tr>' +
+        plan.semesters.map(function (s) {
+          var cur = s.current ? span(s.current.start, s.current.end) : '<span class="muted">未登録</span>';
+          return '<tr><td>' + escapeHtml(s.label) + '（' + escapeHtml(s.label === '前期' ? '1Q・2Q' : '3Q・4Q') + '）</td><td>' +
+            cur + '</td><td' + (s.changed ? ' class="chg"' : '') + '>' + escapeHtml(span(s.next.start, s.next.end)) +
+            (s.changed && s.current ? '（変わります）' : '') + '</td></tr>';
+        }).join('') + '</table></div>');
+
+      var newCount = plan.noClass.reduce(function (k, n) { return k + n.adds.length; }, 0);
+      h.push('<h3>授業の無い日（' + plan.noClass.length + '件・新しく登録するのは ' + newCount + '件）</h3>' +
+        '<div class="tablewrap"><table>' + plan.noClass.map(function (n) {
+          return '<tr><td>' + escapeHtml(span(n.start_date, n.end_date)) + '</td><td>' +
+            (n.from_period ? escapeHtml(n.from_period + '講時以降') : '終日') + '</td><td>' + escapeHtml(n.reason) +
+            (n.registered ? '　<span class="muted">登録済み</span>' : '') +
+            (n.partly ? '　<span class="muted">一部登録済み（登録するのは ' + escapeHtml(n.adds.map(function (a) {
+              return span(a.start_date, a.end_date); }).join('・')) + '）</span>' : '') + '</td></tr>';
+        }).join('') + '</table></div>');
+
+      h.push('<h3>クォーターの切り替わり（曜日ごと）</h3>');
+      if (!plan.checkAvailable) {
+        h.push('<div class="notice err">学年暦から第2・第4クォーターの開始日が読めず、確かめられないため、登録できません。' +
+          '学期の日付と授業の無い日を手で入れてください。</div>');
+      }
+      {
+        plan.checks.filter(function (c) { return c.available; }).forEach(function (c) {
+          // 曜日は見出しにあるので、表の中は「11/16」だけにする（スマホの幅に収める）
+          var short = function (iso) { return iso ? Number(iso.slice(5, 7)) + '/' + Number(iso.slice(8, 10)) : '—'; };
+          h.push('<div style="font-size:.85rem;font-weight:600;margin:8px 0 4px">' +
+            escapeHtml(c.quarter === '2Q' ? '第2クォーターの開始' : '第4クォーターの開始') + '</div>' +
+            '<div class="tablewrap"><table class="qtab"><tr><th></th>' +
+            c.days.map(function (d) { return '<th>' + escapeHtml(d.day) + '</th>'; }).join('') + '</tr>' +
+            '<tr><th>計算</th>' + c.days.map(function (d) {
+              return '<td' + (d.ok ? '' : ' class="ng"') + '>' + escapeHtml(short(d.computed)) + '</td>'; }).join('') + '</tr>' +
+            '<tr><th>学年暦</th>' + c.days.map(function (d) { return '<td>' + escapeHtml(short(d.listed)) + '</td>'; }).join('') + '</tr>' +
+            '</table></div>' +
+            '<div style="margin:4px 0 8px;font-size:.85rem">' + (c.ok ? '<span class="okmark">✅ 学年暦と一致</span>'
+              : '<span class="ng">⚠ 合わない曜日があります</span>') + '</div>');
+        });
+        if (plan.checkAvailable && !plan.checkOk) {
+          h.push('<div class="notice err">クォーターの切り替わりが学年暦と合いません。曜日の振替などがある年は、学期の日付と授業の無い日を手で入れてください。</div>');
+        }
+      }
+
+      if (plan.unreadable.length) {
+        h.push('<div class="notice warn" style="margin-top:12px">読めなかった行があります。学年暦で確かめ、要るものは「授業の無い日」で手で足してください。<ul>' +
+          plan.unreadable.map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></div>');
+      }
+      h.push('<details style="margin-top:12px"><summary>取り込まない行事（' + plan.skipped.length + '件）</summary>' +
+        '<p class="hint" style="margin-top:6px">試験・補講日・入試・曜日の振替・休業中の授業などです。曜日の振替や休業中の授業に支援が要るときは、' +
+        'シフト入力の「この日だけ」で登録してください。</p><ul>' +
+        plan.skipped.map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul></details>');
+
+      h.push('<div class="src">読んだページ：<a href="' + escapeHtml(plan.url) + '" target="_blank" rel="noopener">' +
+        escapeHtml(plan.title || plan.url) + '</a><br>学年暦と見比べて、正しければ「学期を登録する」を押してください。' +
+        '<br><button type="button" class="btn sm" style="margin-top:6px" onclick="otherUrl()">別の URL から読む</button></div>');
+
+      document.getElementById('impBody').innerHTML = h.join('');
+      document.getElementById('impRegister').disabled = !plan.canRegister;
+    }
+
+    function registerImport() {
+      if (!IMP || !IMP.plan || IMP.busy || !IMP.plan.canRegister) return;
+      var btn = document.getElementById('impRegister');
+      var mine = IMP;
+      IMP.busy = true;
+      btn.disabled = true; btn.textContent = '登録中…';
+      google.script.run
+        .withSuccessHandler(function (res) {
+          btn.textContent = '学期を登録する';
+          mine.busy = false;
+          closeImport();
+          showToast(document.getElementById('impToast'), (res.year || mine.year) + '年度の学期を登録しました（授業の無い日を ' + (res.noClassAdded || 0) +
+            '件追加）。クォーターの境目も計算し直しました。', true);
+          load();
+        })
+        .withFailureHandler(function (err) {
+          btn.textContent = '学期を登録する';
+          mine.busy = false;
+          btn.disabled = false;
+          showNotice({ title: '登録できませんでした', message: err.message, kind: 'err' });
+        })
+        .importAcademicCalendar(mine.year, mine.plan.url, mine.plan.fingerprint);
+    }
+
     function showToast(el, msg, ok) {
       el.className = 'notice toast ' + (ok ? 'ok' : 'err');
       el.textContent = msg;
     }
 
+    fillImportYears();
     load();
   </script>
 </body>

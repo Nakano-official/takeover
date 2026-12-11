@@ -329,46 +329,49 @@ function addTermsYear(year) {
   const y = String(year == null ? '' : year).trim();
   if (!/^\d{4}$/.test(y)) throw new Error('年度は西暦4桁で指定してください（例：2027）。');
 
-  const template = yearTermsTemplate_(y); // Setup.js（関数内参照＝連結順に非依存）
-
-  const res = withLock_(function () {
-    var sheet;
-    try {
-      sheet = getSheet_(SHEET.TERMS);
-    } catch (e) {
-      throw new Error('terms（学期マスタ）シートがありません。先に migrateAddTermsSheet を実行してください。');
-    }
-    const values = sheet.getDataRange().getValues();
-    const headers = values[0].map(function (h) { return String(h).trim(); });
-    const idxId = headers.indexOf('term_id');
-    const idxStart = headers.indexOf('start_date');
-    const idxEnd = headers.indexOf('end_date');
-    if (idxId === -1 || idxStart === -1 || idxEnd === -1) {
-      throw new Error('terms シートのヘッダー（term_id/start_date/end_date）が不正です。');
-    }
-
-    // 日付列を列全体テキスト固定（追記行も日付化させない）
-    const maxDataRows = Math.max(sheet.getMaxRows() - 1, 1);
-    sheet.getRange(2, idxStart + 1, maxDataRows, 1).setNumberFormat('@');
-    sheet.getRange(2, idxEnd + 1, maxDataRows, 1).setNumberFormat('@');
-
-    const existing = {};
-    for (var r = 1; r < values.length; r++) {
-      const id = String(values[r][idxId]).trim();
-      if (id) existing[id] = true;
-    }
-
-    var added = 0, skipped = 0;
-    template.forEach(function (t) {
-      if (existing[t.term_id]) { skipped++; return; }
-      const rowArr = headers.map(function (h) { return t[h] !== undefined ? t[h] : ''; });
-      sheet.appendRow(rowArr);
-      added++;
-    });
-    return { added: added, skipped: skipped, year: y };
-  });
+  const res = withLock_(function () { return appendYearTerms_(y); });
   syncQuarterDates_();   // クォーターの日付は計算する（D53）
   return res;
+}
+
+/**
+ * 年度の学期6行のうち、無いものを雛形の日付で足す（ロックの中で呼ぶ）。
+ * 学期設定の「年度を追加」と、学年暦の取り込み（AcademicCalendar.gs）が使う。
+ * @return {{added:number, skipped:number, year:string}}
+ */
+function appendYearTerms_(y) {
+  const template = yearTermsTemplate_(y); // Setup.js（関数内参照＝連結順に非依存）
+  var headers;
+  try {
+    headers = getHeaders_(SHEET.TERMS);
+  } catch (e) {
+    throw new Error('terms（学期マスタ）シートがありません。先に migrateAddTermsSheet を実行してください。');
+  }
+  const idxStart = headers.indexOf('start_date');
+  const idxEnd = headers.indexOf('end_date');
+  if (headers.indexOf('term_id') === -1 || idxStart === -1 || idxEnd === -1) {
+    throw new Error('terms シートのヘッダー（term_id/start_date/end_date）が不正です。');
+  }
+
+  // 日付列を列全体テキスト固定（追記行も日付化させない）
+  const sheet = getSheet_(SHEET.TERMS);
+  const maxDataRows = Math.max(sheet.getMaxRows() - 1, 1);
+  sheet.getRange(2, idxStart + 1, maxDataRows, 1).setNumberFormat('@');
+  sheet.getRange(2, idxEnd + 1, maxDataRows, 1).setNumberFormat('@');
+
+  const existing = {};
+  readRows_(SHEET.TERMS).forEach(function (r) {
+    const id = String(r.term_id || '').trim();
+    if (id) existing[id] = true;
+  });
+
+  var added = 0, skipped = 0;
+  template.forEach(function (t) {
+    if (existing[t.term_id]) { skipped++; return; }
+    appendRow_(SHEET.TERMS, t);   // setValues で書く（テキスト固定の列で日付に化けない）・キャッシュも捨てる
+    added++;
+  });
+  return { added: added, skipped: skipped, year: y };
 }
 
 /**

@@ -476,6 +476,14 @@ class Harness {
       },
       invalidateSheetCache_: function () {},
       withLock_: function (fn) { return fn(); },
+      // シートそのもの。表示形式の設定（列をテキスト固定にする）だけを受け付ける。値の読み書きは上の関数を通す
+      getSheet_: function (s) {
+        if (!DB()[s]) throw new Error('シートがありません: ' + s);
+        return {
+          getMaxRows: function () { return DB()[s].length + 1000; },
+          getRange: function () { return { setNumberFormat: function () {} }; },
+        };
+      },
 
       // ── code.js / Terms.gs 相当（画面・権限まわり）──
       getCurrentUser_: function () { return self.user; },

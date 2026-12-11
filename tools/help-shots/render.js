@@ -66,8 +66,23 @@ h.stub({
   },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Registration.gs', 'Roster.gs', 'StaffAdmin.gs',
-  'Setup.js', 'code.js', 'Identity.gs']);
+  'Setup.js', 'code.js', 'Identity.gs', 'AcademicCalendar.gs']);
 const G = h.G;
+
+// 学年暦の取り込み（issue #73）。大学のページの代わりに、テスト用の資料（tools/fixtures・2026年度の表の行）を読ませる
+h.context.UrlFetchApp = {
+  fetch: function (url) {
+    if (!/\/seta\.html$/.test(url)) return { getResponseCode: function () { return 404; }, getContentText: function () { return ''; } };
+    const lines = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'academic-calendar', '2026.tsv'), 'utf8')
+      .replace(/\r/g, '').split('\n').filter(Boolean);
+    const esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+    const html = '<title>' + esc(lines[0].replace(/^# /, '')) + '</title><table>' + lines.slice(1).map(function (l) {
+      const c = l.split('\t');
+      return '<tr>' + (c[0] ? '<th>' + esc(c[0]) + '</th>' : '') + '<td>' + esc(c[1]) + '</td><td>' + esc(c[2]) + '</td></tr>';
+    }).join('') + '</table>';
+    return { getResponseCode: function () { return 200; }, getContentText: function () { return html; } };
+  },
+};
 
 /** 画面を見る人に切り替える（本物の getCurrentUser_ が contacts から引く） */
 function viewAs(staffId) {
@@ -139,6 +154,7 @@ function precompute(pages, params, opts) {
   out['setStudentAccess|true'] = { open: true };
   out['setStudentAccess|false'] = { open: false };
   tryPut('getTermsAdmin', function () { return G.getTermsAdmin(); });
+  tryPut('previewAcademicCalendar|2026', function () { return G.previewAcademicCalendar('2026'); });
   if (params.vacancy) {
     tryPut('getVacancyForRespond|' + params.vacancy, function () { return G.getVacancyForRespond(params.vacancy); });
   }
@@ -195,6 +211,8 @@ const NO_DEMO = {
   // 貼った名簿の中身で結果が変わる（学籍番号の形の確認・登録済みの人を飛ばす）ので、先に作れない。
   // 「新しく登録する人はいませんでした」と成功を装わない
   registerStaff: 'デモでは登録の結果は出せません（本番では学籍番号の形を確かめ、登録済みの人を飛ばして登録します）。',
+  // 学年暦の取り込み（issue #73）。デモはテスト用の資料の2026年度だけ読める
+  previewAcademicCalendar: 'デモでは2026年度の学年暦だけ読めます（本番では大学の学年暦のページを読みます）。',
 };
 
 /** 欠勤の返事を作る日付（デモの週と次の週）。曜日 → ['yyyy-MM-dd', …] */
