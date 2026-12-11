@@ -1223,10 +1223,11 @@ function closeExpiredRecruits(verbose, onlyVacancyIds) {
     ? onlyVacancyIds.map(function (x) { return String(x).trim(); })
     : null;
 
-  // 学期ごとの空きコマの出し直し（D71・SlotsCycle.gs）。時間トリガーから呼ばれたときだけ、1日1回（9時を過ぎてから）。
-  // トリガーを増やすと installTriggers() のやり直しが要るので、この10分ごとのトリガーに乗せる。失敗しても締切の処理は続ける
-  if (!only && verbose !== true) {
-    try { runSlotsCycleIfDue_(); } catch (e) { console.error('空きコマの出し直し（SlotsCycle）: ' + e.message); }
+  // 学期ごとの空きコマの出し直し（D71・SlotsCycle.gs）。1日1回（9時を過ぎてから）。
+  // トリガーを増やすと installTriggers() のやり直しが要るので、この10分ごとのトリガーに乗せる。失敗しても締切の処理は続ける。
+  // この関数は画面からも呼べる入口なので、本当に時間トリガーから呼ばれたかは向こうで確かめる（第1引数のイベント・PR #134 のレビュー）
+  if (!only) {
+    try { runSlotsCycleIfDue_(verbose); } catch (e) { console.error('空きコマの出し直し（SlotsCycle）: ' + e.message); }
   }
 
   // close_notified_at 列が無いDB（マイグレーション未実行）では CAS のガード列が引けない。

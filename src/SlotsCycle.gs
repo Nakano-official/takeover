@@ -29,18 +29,36 @@ const SLOTS_CYCLE_PROP = 'SLOTS_CYCLE';          // 済んだこと {cleared:[],
 const SLOTS_CYCLE_DAY_PROP = 'SLOTS_CYCLE_DAY';  // 最後にまわした日（1日1回にする）
 
 /**
- * 時間トリガーから呼ぶ。その日の9時を過ぎて、まだまわしていなければ1回まわす。
+ * 時間トリガー（closeExpiredRecruits）から呼ぶ。その日の9時を過ぎて、まだまわしていなければ1回まわす。
  * 失敗しても締切の処理は止めない（呼ぶ側で受け止める）。
+ *
+ * closeExpiredRecruits は名前が _ で終わらないので、画面（google.script.run）からも呼べる。
+ * 全員の空きコマを消し、全員へ DM を送る処理なので、**本当にこのプロジェクトの時間トリガーから呼ばれたとき**だけ動かす
+ * （PR #134 のレビュー）。時間トリガーは第1引数にイベントを渡し、その triggerUid は登録済みのトリガーの ID と一致する。
+ * 画面から呼ぶ人はトリガーの ID を知らないので、引数の形をまねても通らない。
+ * @param {Object=} e 時間トリガーのイベント（closeExpiredRecruits の第1引数）
  */
-function runSlotsCycleIfDue_() {
+function runSlotsCycleIfDue_(e) {
+  const uid = e && typeof e === 'object' ? String(e.triggerUid || '') : '';
+  if (!uid) return null;
   const now = new Date();
   const hour = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'HH:mm').slice(0, 2));
   if (hour < SLOTS_CYCLE_HOUR) return null;
   const today = todayJst_();
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty(SLOTS_CYCLE_DAY_PROP) === today) return null;
+  // 1日1回だけここまで来るので、トリガーの一覧を読むのも1日1回で済む
+  if (!isOwnTimeTrigger_(uid, 'closeExpiredRecruits')) return null;
   props.setProperty(SLOTS_CYCLE_DAY_PROP, today);   // 先に書く：途中で失敗しても、その日は何度もまわさない
   return runSlotsCycle_(today);
+}
+
+/** uid がこのプロジェクトの handler の時間トリガーか（トリガーを入れた人の実行でだけ一覧に出る） */
+function isOwnTimeTrigger_(uid, handler) {
+  return ScriptApp.getProjectTriggers().some(function (t) {
+    return String(t.getUniqueId()) === String(uid) && t.getHandlerFunction() === handler &&
+      t.getEventType() === ScriptApp.EventType.CLOCK;
+  });
 }
 
 /**
@@ -104,18 +122,23 @@ function runSlotsCycle_(today) {
  */
 function clearStudentSlots_(endDate) {
   const limit = endDate + ' 23:59:59';
-  const targets = readRows_(SHEET.STAFFS).filter(function (s) {
-    const id = String(s.staff_id || '').trim();
-    if (!id || !worksAsStudent_(s.role)) return false;
-    const updated = String(s.slots_updated_at || '').trim();
-    if (updated && updated > limit) return false;   // 学期が終わったあとに出し直した（早めに登録した）
-    return !!(String(s.available_slots || '').trim() || String(s.assist_slots || '').trim() || updated);
+  // 本人の保存（updateMyProfile）と同じロックの中で、最新の更新日を読み直してから消す（PR #134 のレビュー）。
+  // ロックの外で選ぶと、選んだあとに本人が出し直した空きコマまで消してしまう（本人には「登録できました」と出たまま）。
+  // withLock_ は入るときにシートのキャッシュを捨てるので、ここの readRows_ はロックの中の最新を読む
+  return withLock_(function () {
+    const targets = readRows_(SHEET.STAFFS).filter(function (s) {
+      const id = String(s.staff_id || '').trim();
+      if (!id || !worksAsStudent_(s.role)) return false;
+      const updated = String(s.slots_updated_at || '').trim();
+      if (updated && updated > limit) return false;   // 学期が終わったあとに出し直した（早めに登録した）
+      return !!(String(s.available_slots || '').trim() || String(s.assist_slots || '').trim() || updated);
+    });
+    targets.forEach(function (s) {
+      updateRow_(SHEET.STAFFS, 'staff_id', String(s.staff_id).trim(),
+        { available_slots: '', assist_slots: '', slots_updated_at: '' });
+    });
+    return targets.length;
   });
-  targets.forEach(function (s) {
-    updateRow_(SHEET.STAFFS, 'staff_id', String(s.staff_id).trim(),
-      { available_slots: '', assist_slots: '', slots_updated_at: '' });
-  });
-  return targets.length;
 }
 
 /**

@@ -125,10 +125,54 @@ h.props.SLOTS_CYCLE = JSON.stringify({ cleared: [], notified: [], reminded: [] }
 r = G.runSlotsCycle_('2027-04-05');
 h.check(!/消してあるので/.test(dms[0].text) && /前の学期のまま/.test(dms[0].text), '前の学期の空きコマを消していなければ、「消してある」とは書かない');
 
-h.section('5) 1日1回・9時を過ぎてから（runSlotsCycleIfDue_）');
+h.section('4b) ★消す処理と本人の保存が重なっても、出し直した空きコマは消さない（PR #134 のレビュー）');
 setup();
-h.props.SLOTS_CYCLE_DAY = h.time.today();
-h.check(G.runSlotsCycleIfDue_() === null, '★今日もうまわしていれば、まわさない');
+// 本人の保存がロックを待っていて、消す処理がロックを取る直前に終わった、という順番をまねる
+const realLock = h.context.withLock_;
+let raced = false;
+h.context.withLock_ = function (fn) {
+  if (!raced) {
+    raced = true;
+    Object.assign(row('S1'), { available_slots: '金1', slots_updated_at: '2027-02-06 09:00:01' });
+  }
+  return realLock(fn);
+};
+r = G.runSlotsCycle_('2027-02-06');
+h.context.withLock_ = realLock;
+h.check(raced, '消す処理はロックの中で動く');
+h.check(row('S1').available_slots === '金1' && row('S1').slots_updated_at === '2027-02-06 09:00:01',
+  '★ロックを待つあいだに本人が出し直した空きコマは消さない（ロックの中で読み直す）');
+h.check(row('A1').available_slots === '' && r.cleared[0].count === 1, 'ほかの人は消す');
+
+h.section('5) 時間トリガーから呼ばれたときだけ・1日1回・9時を過ぎてから（runSlotsCycleIfDue_）');
+setup();
+let triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'closeExpiredRecruits', getEventType: () => 'CLOCK' }];
+h.context.ScriptApp = Object.assign({}, h.context.ScriptApp, {
+  getProjectTriggers: () => triggers, EventType: { CLOCK: 'CLOCK', ON_CHANGE: 'ON_CHANGE' },
+});
+// 9時より前に試すと動かないので、時刻を10時にする
+const realFormat = h.context.Utilities.formatDate;
+h.context.Utilities = Object.assign({}, h.context.Utilities, {
+  formatDate: (d, tz, f) => (f === 'HH:mm' ? '10:00' : realFormat(d, tz, f)),
+});
+const ran = () => h.props.SLOTS_CYCLE_DAY === h.time.today();
+h.check(G.runSlotsCycleIfDue_() === null && !ran(), '★引数なし（画面から呼んだ・エディタから呼んだ）では動かない');
+h.check(G.runSlotsCycleIfDue_(true) === null && !ran(), '★締切の確認の手動実行（verbose=true）では動かない');
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '123' }) === null && !ran(),
+  '★トリガーのイベントをまねても、登録済みのトリガーの ID でなければ動かない');
+triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'keepIdentityCacheAlive', getEventType: () => 'CLOCK' }];
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(), 'ほかの処理のトリガーの ID では動かない');
+triggers = [{ getUniqueId: () => '777', getHandlerFunction: () => 'closeExpiredRecruits', getEventType: () => 'CLOCK' }];
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★締切の確認の時間トリガーからなら動く');
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
+h.props.SLOTS_CYCLE_DAY = null;
+h.context.Utilities = Object.assign({}, h.context.Utilities, {
+  formatDate: (d, tz, f) => (f === 'HH:mm' ? '08:59' : realFormat(d, tz, f)),
+});
+h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null && !ran(), '9時より前は動かない');
+h.context.Utilities = Object.assign({}, h.context.Utilities, { formatDate: realFormat });
+h.check(/runSlotsCycleIfDue_\(verbose\)/.test(require('fs').readFileSync(require('path').join(__dirname, '../src/Vacancy.gs'), 'utf8')),
+  '締切の確認は、受け取ったイベントをそのまま渡す');
 
 h.section('6) 空きコマの登録の画面（slots.html）');
 setup();
