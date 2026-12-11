@@ -241,6 +241,37 @@ h.row('staffs', 'staff_id', 'A1').role = '職員';
 before = snap(); logs.length = 0;
 G.mergeAdminStudentRows();
 h.check(snap() === before && logs.some((m) => /まとめるものはありません/.test(m)), '管理者が1人もいなければ、何もしない');
+// PR #124 のレビュー：止める条件を足す
+setupMerge();
+h.add('staffs', { staff_id: 'A2', name: '管理 太郎', role: '管理者' });   // 同姓同名の管理者
+h.add('contacts', { staff_id: 'A2', name: '管理 太郎', account: 'Y230002' });
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /学生の行 S9 が、同じ氏名の管理者 A1・A2/.test(m)),
+  '★1つの学生の行が2人以上の管理者の相手になるときは、何も書かない');
+setupMerge();
+h.add('responses', { vacancy_id: 'V2', staff_id: 'A1', answer: '辞退' });
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /欠員 V2 に、学生の行と管理者の行の両方の回答/.test(m)),
+  '★同じ欠員に両方の回答があれば、何も書かない（同じ人の回答が2行にならない）');
+setupMerge();
+h.row('vacancies', 'vacancy_id', 'V1').substitute_staff_id = 'A1';
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /欠員 V1 の欠勤者と代行者に/.test(m)), '★同じ欠員の欠勤者と代行者に両方が入っていれば、何も書かない');
+setupMerge();
+const HR = h.headers.responses.slice();
+h.headers.responses = HR.filter((c) => c !== 'staff_id');
+before = snap(); logs.length = 0;
+G.mergeAdminStudentRows();
+h.check(snap() === before && logs.some((m) => /responses に staff_id の列がありません/.test(m)),
+  '★使う列の見出しが無ければ、どこも書き換えない（途中まで付け替えた状態を作らない）');
+logs.length = 0;
+G.previewMergeAdminStudentRows();
+h.check(logs.some((m) => /responses に staff_id の列がありません/.test(m)), '見るだけの関数でも同じく知らせる');
+h.headers.responses = HR;
+
 h.deployerEmail = 'deployer@mail.ryukoku.ac.jp';
 h.check(/スクリプトエディタ/.test(errOf(() => G.mergeAdminStudentRows())) && /スクリプトエディタ/.test(errOf(() => G.previewMergeAdminStudentRows())),
   '★画面からは実行できない（GAS エディタから実行する）');

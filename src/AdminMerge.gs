@@ -20,7 +20,11 @@
  *   - contacts：電話番号。管理者の行が空のときだけ写す
  *   - courses の担当・vacancies の欠勤者と代行者・responses の回答者：学生の行の staff_id を管理者の staff_id へ付け替える
  *   - 最後に学生の行（staffs・contacts）を消す
- * 同じ授業の担当に、学生の行と管理者の行の両方が入っていれば（付け替えると1人が2回入る）、何もせずに止める。
+ * 次のときは何もせずに止める（PR #124 のレビュー）：
+ *   - 同じ授業の担当・同じ欠員の欠勤者と代行者に、学生の行と管理者の行の両方が入っている（付け替えると1人が2回入る）
+ *   - 同じ欠員に、学生の行と管理者の行の両方の回答がある（付け替えると同じ人の回答が2行になり、承諾・辞退を取り違える）
+ *   - 1つの学生の行が、2人以上の管理者（同姓同名）の相手になる
+ *   - 使う列（付け替える列・写す列）の見出しが無い（途中まで書き換えた状態を作らない）
  */
 
 const ADMIN_MERGE_STAFF_COLS = ['skills', 'available_slots', 'assist_slots', 'slots_updated_at'];
@@ -72,6 +76,17 @@ function planAdminMerge_() {
   contacts.forEach(function (c) { contactById[String(c.staff_id || '').trim()] = c; });
 
   const plan = { pairs: [], errors: [], notes: [] };
+
+  // 使う列がそろっているか。1つでも欠けていれば、どこも書き換えない
+  const need = [{ sheet: SHEET.STAFFS, cols: ['staff_id'].concat(ADMIN_MERGE_STAFF_COLS) },
+    { sheet: SHEET.CONTACTS, cols: ['staff_id', 'phone'] }].concat(ADMIN_MERGE_REFS);
+  need.forEach(function (n) {
+    const headers = getHeaders_(n.sheet).map(function (x) { return String(x).trim(); });
+    const missing = n.cols.filter(function (c) { return headers.indexOf(c) === -1; });
+    if (missing.length) plan.errors.push(n.sheet + ' に ' + missing.join('・') + ' の列がありません。見出しを直してから実行してください。');
+  });
+  if (plan.errors.length) return plan;
+
   staffs.forEach(function (admin) {
     if (String(admin.role || '').trim() !== ROLE_ADMIN) return;
     const adminId = String(admin.staff_id || '').trim();
@@ -118,19 +133,46 @@ function planAdminMerge_() {
         const cols = ref.cols.filter(function (col) { return String(row[col] || '').trim() === studentId; });
         if (!cols.length) return;
         refs.push({ sheet: ref.sheet, cols: cols });
-        if (ref.sheet === 'courses') {
+        if (ref.sheet === 'courses' || ref.sheet === 'vacancies') {
           const both = ref.cols.some(function (col) { return String(row[col] || '').trim() === adminId; });
-          if (both) {
+          if (both && ref.sheet === 'courses') {
             plan.errors.push(admin.name + '：授業 ' + row.course_id + ' の担当に、学生の行と管理者の行の両方が入っています。' +
               'シフト入力でどちらかを外してから実行してください。');
+          } else if (both) {
+            plan.errors.push(admin.name + '：欠員 ' + row.vacancy_id + ' の欠勤者と代行者に、学生の行と管理者の行の両方が入っています。' +
+              '欠員補充管理で直してから実行してください。');
           }
         }
       });
+    });
+    // 同じ欠員に両方の回答がある（付け替えると同じ人の回答が2行になる）
+    const answered = {};
+    readRows_(SHEET.RESPONSES).forEach(function (r) {
+      const sid = String(r.staff_id || '').trim();
+      if (sid === studentId || sid === adminId) {
+        const vid = String(r.vacancy_id || '').trim();
+        answered[vid] = answered[vid] || {};
+        answered[vid][sid] = true;
+      }
+    });
+    Object.keys(answered).forEach(function (vid) {
+      if (answered[vid][studentId] && answered[vid][adminId]) {
+        plan.errors.push(admin.name + '：欠員 ' + vid + ' に、学生の行と管理者の行の両方の回答があります。' +
+          'responses のどちらかの行を消してから実行してください（残すほうの回答を確かめて）。');
+      }
     });
     plan.pairs.push({
       name: String(admin.name || '').trim(), adminId: adminId, studentId: studentId,
       staffUpdates: staffUpdates, contactUpdates: contactUpdates, refs: refs, hasStudentContact: !!studentContact,
     });
+  });
+  const byStudent = {};
+  plan.pairs.forEach(function (p) { (byStudent[p.studentId] = byStudent[p.studentId] || []).push(p.adminId); });
+  Object.keys(byStudent).forEach(function (sid) {
+    if (byStudent[sid].length > 1) {
+      plan.errors.push('学生の行 ' + sid + ' が、同じ氏名の管理者 ' + byStudent[sid].join('・') + ' のどれの行か分かりません。' +
+        'どちらかの氏名を直す（または学生の行を手で直す）してから実行してください。');
+    }
   });
   return plan;
 }
