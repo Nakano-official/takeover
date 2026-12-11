@@ -32,7 +32,7 @@ function pageOf(year, opts) {
   const lines = fs.readFileSync(path.join(FIX, year + '.tsv'), 'utf8').replace(/\r/g, '').split('\n').filter(Boolean);
   let title = lines[0].replace(/^# /, '');
   if (opts && opts.title) title = opts.title;
-  const rows = lines.slice(1).map((l) => {
+  const rows = lines.slice(1).filter((l) => !(opts && opts.drop && opts.drop.test(l))).map((l) => {
     const [m, d, e] = l.split('\t');
     return '<tr>' + (m ? '<th rowspan="3">' + esc(m) + '</th>' : '') + '<td>' + esc(d) + '</td><td>' + esc(e) + '</td></tr>';
   });
@@ -149,6 +149,48 @@ h.add('no_class_days', { no_class_id: 'N9', start_date: '2026-05-21', end_date: 
 h.check(/もう一度読み込んで/.test(errOf(() => G.importAcademicCalendar('2026', p.url, p.fingerprint)) || ''),
   '★確認のあとに学期設定が変わったら、登録しない');
 h.check(h.db.terms.length === 0, '何も書かない');
+
+h.section('5b) クォーターの開始日が読めないページは登録しない（PR #119 のレビュー）');
+[['第2クォーターだけ無い', /第2クォーター授業開始/], ['第4クォーターだけ無い', /第4クォーター授業開始/], ['両方無い', /第[24]クォーター授業開始/]].forEach(([label, drop]) => {
+  reset();
+  SITE = { [BASE + 'seta.html']: [200, pageOf('2026', { drop })] };
+  const q = plain(G.previewAcademicCalendar('2026'));
+  h.check(!q.canRegister && !q.checkAvailable, '★' + label + '：確かめられないので登録できない');
+  h.check(/確かめられない/.test(errOf(() => G.importAcademicCalendar('2026', q.url, q.fingerprint)) || '') && h.db.terms.length === 0,
+    label + '：サーバーも止め、何も書かない');
+});
+
+h.section('5c) 期間の一部だけ登録済みなら、まだの日だけ足す（PR #119 のレビュー）');
+reset();
+h.add('no_class_days', { no_class_id: 'N1', start_date: '2026-12-31', end_date: '', from_period: '', reason: '手で入れた日' });
+h.add('no_class_days', { no_class_id: 'N2', start_date: '2026-05-13', end_date: '', from_period: '4', reason: '手で入れた日' });
+h.add('no_class_days', { no_class_id: 'N3', start_date: '2026-05-21', end_date: '', from_period: '3', reason: '手で入れた日' });
+SITE = { [BASE + 'seta.html']: [200, pageOf('2026')] };
+p = plain(G.previewAcademicCalendar('2026'));
+const winter = p.noClass.filter((n) => n.reason === '冬期休業')[0];
+h.check(winter.partly && !winter.registered && winter.adds.map((a) => a.start_date + '~' + a.end_date).join() === '2026-12-29~2026-12-30,2027-01-01~2027-01-06',
+  '★冬期休業の 12/31 だけ登録済みなら、12/29〜12/30 と 1/1〜1/6 に分けて足す：' + winter.adds.map((a) => a.start_date + '~' + a.end_date).join());
+h.check(p.noClass.filter((n) => n.start_date === '2026-05-13')[0].registered, '4講時以降が登録済みなら、5講時以降は登録済み');
+const d521 = p.noClass.filter((n) => n.start_date === '2026-05-21')[0];
+h.check(!d521.registered && d521.adds.length === 1 && d521.adds[0].from_period === 0, '3講時以降しか無い日に終日休講なら、終日を足す');
+G.importAcademicCalendar('2026', p.url, p.fingerprint);
+const days = (from, to) => h.db.no_class_days.filter((n) => n.start_date >= from && n.start_date <= to)
+  .map((n) => n.start_date + (n.end_date ? '~' + n.end_date : '')).sort().join(' ');
+h.check(days('2026-12-29', '2027-01-10') === '2026-12-29~2026-12-30 2026-12-31 2027-01-01~2027-01-06',
+  '★登録しても日が重ならない（あとで1行消せば、その日は授業日に戻る）：' + days('2026-12-29', '2027-01-10'));
+{
+  const { loadPage } = require('./page-vm');
+  const page = loadPage('terms', { globals: {} });
+  reset();
+  h.add('no_class_days', { no_class_id: 'N1', start_date: '2026-12-31', end_date: '', from_period: '', reason: '手で入れた日' });
+  SITE = { [BASE + 'seta.html']: [200, pageOf('2026', { drop: /第4クォーター授業開始/ })] };
+  const plan = plain(G.previewAcademicCalendar('2026'));
+  page.ctx.IMP = { year: plan.year, url: plan.url, plan: plan, busy: false };
+  page.ctx.renderImport();
+  const html = page.el('impBody').innerHTML;
+  h.check(page.el('impRegister').disabled && /確かめられないため、登録できません/.test(html), '画面も、確かめられないときは押せず理由を出す');
+  h.check(html.indexOf('一部登録済み（登録するのは 12' + String.fromCharCode(47) + '29（火）〜12' + String.fromCharCode(47) + '30（水）・1' + String.fromCharCode(47) + '1（金）〜1' + String.fromCharCode(47) + '6（水））') >= 0, '画面に「一部登録済み」と、登録する日を出す');
+}
 
 h.section('6) 読むページ');
 reset();

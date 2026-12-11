@@ -506,18 +506,22 @@
             (s.changed && s.current ? '（変わります）' : '') + '</td></tr>';
         }).join('') + '</table></div>');
 
-      var newCount = plan.noClass.filter(function (n) { return !n.registered; }).length;
+      var newCount = plan.noClass.reduce(function (k, n) { return k + n.adds.length; }, 0);
       h.push('<h3>授業の無い日（' + plan.noClass.length + '件・新しく登録するのは ' + newCount + '件）</h3>' +
         '<div class="tablewrap"><table>' + plan.noClass.map(function (n) {
           return '<tr><td>' + escapeHtml(span(n.start_date, n.end_date)) + '</td><td>' +
             (n.from_period ? escapeHtml(n.from_period + '講時以降') : '終日') + '</td><td>' + escapeHtml(n.reason) +
-            (n.registered ? '　<span class="muted">登録済み</span>' : '') + '</td></tr>';
+            (n.registered ? '　<span class="muted">登録済み</span>' : '') +
+            (n.partly ? '　<span class="muted">一部登録済み（登録するのは ' + escapeHtml(n.adds.map(function (a) {
+              return span(a.start_date, a.end_date); }).join('・')) + '）</span>' : '') + '</td></tr>';
         }).join('') + '</table></div>');
 
       h.push('<h3>クォーターの切り替わり（曜日ごと）</h3>');
       if (!plan.checkAvailable) {
-        h.push('<div class="notice info">学年暦にクォーターの開始日が書かれていないため、確かめられません。</div>');
-      } else {
+        h.push('<div class="notice err">学年暦から第2・第4クォーターの開始日が読めず、確かめられないため、登録できません。' +
+          '学期の日付と授業の無い日を手で入れてください。</div>');
+      }
+      {
         plan.checks.filter(function (c) { return c.available; }).forEach(function (c) {
           // 曜日は見出しにあるので、表の中は「11/16」だけにする（スマホの幅に収める）
           var short = function (iso) { return iso ? Number(iso.slice(5, 7)) + '/' + Number(iso.slice(8, 10)) : '—'; };
@@ -532,7 +536,7 @@
             '<div style="margin:4px 0 8px;font-size:.85rem">' + (c.ok ? '<span class="okmark">✅ 学年暦と一致</span>'
               : '<span class="ng">⚠ 合わない曜日があります</span>') + '</div>');
         });
-        if (!plan.checkOk) {
+        if (plan.checkAvailable && !plan.checkOk) {
           h.push('<div class="notice err">クォーターの切り替わりが学年暦と合いません。曜日の振替などがある年は、学期の日付と授業の無い日を手で入れてください。</div>');
         }
       }

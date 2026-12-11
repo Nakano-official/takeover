@@ -272,15 +272,25 @@ function buildAcademicCalendarPlan_(cal, terms, noClassRows) {
     };
   });
 
-  // 登録済みか：その期間のすべての日が、同じかより早い講時から休みとして登録されている
+  // 登録済みの日：同じかより早い講時から休みとして登録されている日。登録するのは、まだの日だけ
+  // （期間の一部だけ登録済みなら、まだの日をつながった期間ごとに足す。全体を足すと、あとで1行消しても休みが残る・PR #119 のレビュー）
   const existingIndex = noClassIndex_(noClassRows || []);
   const noClass = cal.noClass.map(function (n) {
     const dates = calEachDay_([{ start: n.start_date, end: n.end_date }]);
-    const registered = dates.every(function (d) {
+    const adds = [];
+    dates.forEach(function (d) {
       const e = existingIndex[d];
-      return e && (!e.from || (n.from_period && Number(e.from) <= n.from_period));
+      if (e && (!e.from || (n.from_period && Number(e.from) <= n.from_period))) return;
+      const last = adds[adds.length - 1];
+      if (last && shiftDateStr_(last.end_date, 1) === d) last.end_date = d;
+      else adds.push({ start_date: d, end_date: d, from_period: n.from_period, reason: n.reason });
     });
-    return { start_date: n.start_date, end_date: n.end_date, from_period: n.from_period, reason: n.reason, registered: registered };
+    return {
+      start_date: n.start_date, end_date: n.end_date, from_period: n.from_period, reason: n.reason,
+      registered: adds.length === 0,                       // すべて登録済み
+      partly: adds.length > 0 && adds.reduce(function (k, a) { return k + dayGap_(a.end_date, a.start_date) + 1; }, 0) < dates.length,
+      adds: adds,
+    };
   });
 
   // 登録したときの学期と授業の無い日で、クォーターの境目を計算する
@@ -290,7 +300,7 @@ function buildAcademicCalendarPlan_(cal, terms, noClassRows) {
       const s = semesters.filter(function (x) { return x.term_id === t.term_id; })[0];
       return s ? { term_id: t.term_id, system: t.system, start_date: s.next.start, end_date: s.next.end } : t;
     }));
-  const nextNoClass = (noClassRows || []).concat(noClass.filter(function (n) { return !n.registered; }));
+  const nextNoClass = (noClassRows || []).concat([].concat.apply([], noClass.map(function (n) { return n.adds; })));
   const ranges = computeTermRanges_(nextTerms, noClassIndex_(nextNoClass));
 
   const checks = ['2Q', '4Q'].map(function (q) {
@@ -309,8 +319,10 @@ function buildAcademicCalendarPlan_(cal, terms, noClassRows) {
       days: days,
     };
   });
-  const available = checks.some(function (c) { return c.available; });
-  const checkOk = checks.every(function (c) { return !c.available || c.ok; });
+  // 第2・第4クォーターの両方を照合できたときだけ登録できる。開始日の行が抜けた・読めなかったときに、
+  // 確かめないまま日程を書き換えない（PR #119 のレビュー）
+  const available = checks.every(function (c) { return c.available; });
+  const checkOk = checks.every(function (c) { return c.available && c.ok; });
 
   const problems = cal.problems.slice();
   semesters.forEach(function (s) {
@@ -331,7 +343,7 @@ function buildAcademicCalendarPlan_(cal, terms, noClassRows) {
   // 確認した中身と登録する中身が同じかを、登録の時に確かめる（その間にページや学期設定が変わっていないか）
   plan.fingerprint = JSON.stringify([y,
     semesters.map(function (s) { return [s.term_id, s.next.start, s.next.end, s.current ? s.current.start + s.current.end : '']; }),
-    noClass.map(function (n) { return [n.start_date, n.end_date, n.from_period, n.reason, n.registered]; })]);
+    noClass.map(function (n) { return [n.start_date, n.end_date, n.from_period, n.reason, n.adds.map(function (a) { return a.start_date + '~' + a.end_date; })]; })]);
   return plan;
 }
 
@@ -376,7 +388,8 @@ function importAcademicCalendar(year, url, fingerprint) {
     }
     if (!plan.canRegister) {
       throw new Error(plan.problems.length ? plan.problems.join('\n')
-        : 'クォーターの切り替わりが学年暦と合わないため、登録できません。学期の日付と授業の無い日を手で入れてください。');
+        : plan.checkAvailable ? 'クォーターの切り替わりが学年暦と合わないため、登録できません。学期の日付と授業の無い日を手で入れてください。'
+          : '学年暦から第2・第4クォーターの開始日が読めず、確かめられないため、登録できません。学期の日付と授業の無い日を手で入れてください。');
     }
     appendYearTerms_(y);
     plan.semesters.forEach(function (s) {
@@ -384,12 +397,13 @@ function importAcademicCalendar(year, url, fingerprint) {
     });
     var added = 0;
     plan.noClass.forEach(function (n) {
-      if (n.registered) return;
-      appendRowWithId_(SHEET.NO_CLASS_DAYS, 'no_class_id', 'N', {
-        start_date: n.start_date, end_date: n.end_date === n.start_date ? '' : n.end_date,
-        from_period: n.from_period ? String(n.from_period) : '', reason: n.reason,
+      n.adds.forEach(function (a) {
+        appendRowWithId_(SHEET.NO_CLASS_DAYS, 'no_class_id', 'N', {
+          start_date: a.start_date, end_date: a.end_date === a.start_date ? '' : a.end_date,
+          from_period: a.from_period ? String(a.from_period) : '', reason: a.reason,
+        });
+        added++;
       });
-      added++;
     });
     return { year: y, semesters: plan.semesters.filter(function (s) { return s.changed; }).length, noClassAdded: added };
   });
