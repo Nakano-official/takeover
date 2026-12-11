@@ -282,8 +282,14 @@ setup(); h.setUser({ staff_id: 'S1', name: '既存 学生', role: '学生', emai
 G.updateMyProfile({ phone: '080-9999-9999', webhook_url: HOOK, skills: ['テイク'], slotsByType: { 'テイク': ['月1'] } });
 h.check(contactOf('Y240001').phone === '080-9999-9999', '★マイページから電話番号を直せる（支援室の名簿に電話番号は無いので）');
 
-h.section('12) 「スタッフの登録」の画面：支援室の Excel を貼って読む（D65・2026-11-30 に名簿の画面から移した）');
-const page = loadPage('staffreg');
+h.section('12) スタッフ管理の「＋ スタッフを登録」：支援室の Excel を貼って読む（D65。2026-12-11 に「スタッフの登録」の画面からまとめた・D70）');
+const page = loadPage('roster', { include: ['shared-contact'], globals: {
+  viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {},
+} });
+page.ctx.openRegDialog();
+h.check(page.el('regDialog').hidden === false && page.calls.some((c) => c.name === 'getRegisteredAccounts'),
+  '★「＋ スタッフを登録」で登録の窓が開き、登録済みの学籍番号を読みに行く');
+h.check(page.calls.some((c) => c.name === 'getStudentAccess'), '★学生への公開の状態も、この画面で読む（D56）');
 const parse = (t) => page.ctx.parseBulk(t);
 page.ctx.KNOWN = {};
 let p = parse('学部\t学籍\t氏名\t備考\n理工学部\tY250001\t新人　太郎\t\n文学部\ty250002\t新人 次郎\t2回生から\n\n');
@@ -336,7 +342,7 @@ page.ctx.bulkPreview();
 h.check(page.el('bulkGo').disabled === true, '直すところがあれば登録を押せない');
 // 1人ずつ：学籍番号と氏名だけを送る（電話・業務は本人が入れる・D65）
 page.ctx.showTab('one');
-page.el('sAccount').value = 'y250005'; page.el('sFamily').value = '新人'; page.el('sGiven').value = '五郎';
+page.el('rAccount').value = 'y250005'; page.el('rFamily').value = '新人'; page.el('rGiven').value = '五郎';
 page.ctx.registerOne();
 const one = page.calls.filter((c) => c.name === 'registerStaff').pop();
 h.check(one && one.args[0].length === 1 && one.args[0][0].account === 'y250005' && one.args[0][0].given_name === '五郎' &&
@@ -348,11 +354,36 @@ h.check(known.some((x) => x.account === 'Y240001' && x.name === '既存 学生')
   'getRegisteredAccounts：登録済みの学籍番号と氏名を返す');
 h.setUser({ staff_id: 'S1', name: '既存 学生', role: '学生', email: 'y240001@mail.ryukoku.ac.jp' });
 h.check(/職員/.test(errOf(() => G.getRegisteredAccounts())), '★学生は名簿の学籍番号を読めない');
-// 名簿の画面：直す窓だけ残す（登録は「スタッフの登録」の画面へ移した）
+// 登録できたら、一覧を読み直す（登録した人が「確認まだ」で並ぶ・D49）
+{
+  let cleared = 0, loaded = 0;
+  const pg3 = loadPage('roster', { include: ['shared-contact'], globals: {
+    viewCacheLoad() { loaded++; }, viewCacheLocked() { return false; }, viewCacheClear() { cleared++; },
+  } });
+  pg3.ctx.KNOWN = {};
+  pg3.el('bulkText').value = '学籍\t氏名\nY250001\t新人　太郎';
+  pg3.ctx.bulkPreview();
+  const before = loaded;
+  pg3.ctx.registerBulk();
+  const c3 = pg3.calls.filter((c) => c.name === 'registerStaff')[0];
+  pg3.reply(pg3.calls.indexOf(c3), { ok: true, registered: [{ line: 2, name: '新人 太郎' }], skipped: [] });
+  h.check(cleared === 1 && loaded === before + 1, '★登録できたら、前回の表示を捨てて一覧を読み直す');
+}
+// 学生への公開のスイッチ（D56）：小さく1行で出し、押すと確かめてから切り替える
+{
+  const pg4 = loadPage('roster', { include: ['shared-contact'], globals: {
+    viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {},
+  } });
+  pg4.ctx.renderAccess({ open: false });
+  h.check(/準備中/.test(pg4.el('access').innerHTML) && /公開する/.test(pg4.el('access').innerHTML) && /closed/.test(pg4.el('access').className),
+    '★準備中なら「準備中」と「公開する」を出す');
+  pg4.ctx.renderAccess({ open: true });
+  h.check(/公開中/.test(pg4.el('access').innerHTML) && /準備中にする/.test(pg4.el('access').innerHTML), '公開中なら「準備中にする」');
+}
 const page2 = loadPage('roster', { include: ['shared-contact'], globals: {
   viewCacheLoad() {}, viewCacheLocked() { return false; }, viewCacheClear() {},
 } });
-h.check(typeof page2.ctx.parseBulk === 'undefined', '名簿の画面には、貼って登録する部品を残さない（1か所にする）');
+h.check((require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8').match(/id="(sAccount|rAccount)"/g) || []).join() === 'id="rAccount",id="sAccount"', '直す窓と登録の窓の欄は id が別（同じ id だと片方に入る）');
 // 職員の行を直す窓では、学籍番号を変えられない
 page2.ctx.DATA = { rows: [{ staff_id: 'T1', account: 'SHIENSHITSU', name: '職員 花子', isStudent: false, phone: '' },
   { staff_id: 'S1', account: 'Y240001', name: '既存 学生', isStudent: true, phone: '' }] };
@@ -388,9 +419,6 @@ h.check(!/readonly/.test(page2.el('staffDialogBody').innerHTML), '学生スタ�
     termScope: ['後期'] };
   page2.ctx.renderSummary();
   h.check(!/承認待ち/.test(page2.el('scope').innerHTML), '承認待ちの件数は出さない（申請は issue #113 で無くなった）');
-  page2.ctx.DATA.pendingRegistrations = 0;
-  page2.ctx.renderSummary();
-  h.check(page2.el('pending').innerHTML === '', '承認待ちが無ければ何も出さない');
 }
 
 h.section('13) 確認の「はい」のあと、その場で業務と空きコマを登録する');
