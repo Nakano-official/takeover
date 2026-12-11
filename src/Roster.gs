@@ -144,13 +144,12 @@ function getStaffRoster() {
 // ─── 内部 ──────────────────────────────────────────────────
 
 /**
- * 担当コマ数を数える対象の学期。home と同じ「現在の範囲」（前期なら 1Q/2Q も含む・D16）を使い、
- * 学期が解決できないときだけ activeTermIds_ のフォールバックに落とす（画面が全員0コマにならないように）。
+ * 担当コマ数を数える対象の学期。**今日授業がある学期**だけ（12月なら「後期・4Q」）。欠勤連絡で選べる範囲と同じ。
+ * 以前は home と同じ「現在の範囲」（前期なら終わった 1Q も含む・D16）を使っていたので、クォーター制の担当は
+ * 終わったクォーターのコマまで足されていた（issue #131）。
+ * 学期のあいだ（春休みなど）は、いちばん近い学期で数える（activeTermIds_ のフォールバック。全員0コマにならないように）。
  */
 function rosterTermIds_(courses) {
-  const terms = readTerms_();
-  const scope = currentScopeTermIds_(terms);
-  if (scope.length) return scope;
   return activeTermIds_(courses.map(function (c) { return String(c.quarter || '').trim(); }));
 }
 

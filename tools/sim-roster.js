@@ -216,6 +216,23 @@ h.check(rowOf(res, 'S101').courseCount === 3,
 h.check(rowOf(res, 'S103').courseCount === 1, '担当Bでも1コマとして数える');
 h.check(rowOf(res, 'S104').courseCount === 0, '担当が無ければ0');
 
+// 終わったクォーターのコマは数えない（issue #131）。前期の最中でも、終わった 1Q は「今持っているコマ」ではない
+h.section('5a) 終わったクォーターは数えない（issue #131）');
+setup();
+h.add('terms', { term_id: '2026-1Q', system: 'quarter', start_date: T.dateIn(-60), end_date: T.dateIn(-11) });
+h.add('courses', { course_id: 'C1Q', quarter: '2026-1Q', day: '月', period: '1', support_type: 'テイク', staff_a_id: 'S101', staff_b_id: '' });
+asStaff();
+res = G.getStaffRoster();
+h.check(res.termScope.indexOf('2026-1Q') === -1 && res.termScope.indexOf('2026-2Q') !== -1 && res.termScope.indexOf('2026-前期') !== -1,
+  '★対象は今日授業がある学期（前期・2Q）。終わった 1Q は入れない');
+h.check(rowOf(res, 'S101').courseCount === 3, '★終わった 1Q のコマは担当コマに足さない');
+// 学期のあいだ（どの学期にも今日が入らない）は、いちばん近い学期で数える
+setup();
+h.db.terms.forEach(function (t) { if (t.term_id !== '2026-後期') t.end_date = T.dateIn(-1); });
+asStaff();
+res = G.getStaffRoster();
+h.check(res.termScope.length === 1, '学期のあいだは、いちばん近い学期1つで数える');
+
 // 学期が1つも解決できないときに全員0コマにならないこと
 h.section('5b) 学期が解決できないとき');
 setup();
