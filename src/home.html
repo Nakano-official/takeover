@@ -28,6 +28,29 @@
     .fsum[hidden] { display: none; }
     .vb-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
     .vb-meta .count { margin: 0; }
+    /* シフト表の取り直し（issue #107）。押したとき・引っぱったときだけ。自動では取り直さない
+       （画面はデプロイした人として動き、同時に動ける実行の数に限りがあるため）。
+       PC は「↻」だけの小さなボタン、スマホ（760px 以下）はボタンを出さず「引っぱって更新」 */
+    .vb-tools .refresh { padding: 4px 8px; min-width: 0; line-height: 1; font-size: .95rem; }
+    .rf-ico { display: inline-block; }
+    [aria-busy="true"] > .rf-ico, .ptr.busy .rf-ico { animation: rfspin 1s linear infinite; }
+    @keyframes rfspin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      [aria-busy="true"] > .rf-ico, .ptr.busy .rf-ico { animation: none; }
+    }
+    .asof { font-size: .76rem; color: var(--text-faint); }
+    /* 引っぱって更新の目印（スマホ）。上から下りてくる小さな札 */
+    .ptr { position: fixed; top: 0; left: 50%; z-index: 60; pointer-events: none;
+           transform: translate(-50%, -48px); opacity: 0;
+           background: var(--surface); color: var(--brand-ink); border: 1px solid var(--brand-border);
+           border-radius: 999px; box-shadow: var(--shadow-1); padding: 6px 12px; font-size: .82rem; font-weight: 600; }
+    .ptr.show { opacity: 1; }
+    .ptr.settle { transition: transform .2s, opacity .2s; }
+    @media (max-width: 760px) {
+      .vb-tools .refresh { display: none; }
+      /* ブラウザの「引っぱって再読み込み」（画面ごと読み直す・遅い）と重ならないように */
+      html, body { overscroll-behavior-y: contain; }
+    }
     .legend { font-size: .76rem; color: var(--text-faint); margin-left: auto; }
 
     /* 「絞り込み」開閉ボタン（PC もスマホも） */
@@ -279,6 +302,9 @@
       <span class="wk-tag" id="wkTag"></span>
     </div>
       <div class="vb-tools">
+        <!-- 更新（issue #107・PC だけ）。スマホは引っぱって更新 -->
+        <button type="button" class="btn sm refresh" id="refreshBtn" onclick="refreshTimetable()"
+                title="シフト表を更新" aria-label="シフト表を更新"><span class="rf-ico" aria-hidden="true">↻</span></button>
         <!-- マイビューは1タップで切り替えたいので、絞り込みの中ではなく帯に置く -->
         <label class="myview" id="myviewLabel" style="display:none">
           <input type="checkbox" id="fMine" onchange="applyFilters()">
@@ -311,6 +337,7 @@
     <div id="undated"></div>
     <div class="vb-meta">
       <div id="count" class="count"></div>
+      <span class="asof" id="asOf"></span>
       <span class="legend">
         <i style="background:var(--brand)"></i>テイク（2名）
         　<i style="background:var(--help)"></i>介助（1名）
@@ -318,6 +345,7 @@
       </span>
     </div>
     <div id="content" class="state">読み込み中…</div>
+    <div class="ptr" id="ptr" aria-hidden="true"><span class="rf-ico">↻</span> <span id="ptrTxt">引っぱって更新</span></div>
     <!-- 学期の境目の但し書きは、時間割の下に置く（上に置くと時間割が下がるため・issue #72） -->
     <p class="termnote" style="margin-top:12px">※ <?= TERM_BOUNDARY_NOTICE ?></p>
     <pre id="dbg" style="display:none;white-space:pre-wrap;font-size:.75rem;line-height:1.6;
@@ -1512,9 +1540,26 @@
       content.textContent = 'エラー: ' + err.message;
     }
 
+    // シフト表の取得の番号（PR #122 のレビュー）。読み込み（load）と更新（refreshTimetable）が重なったとき、
+    // 後から始めた取得の応答だけを使う。先に始めた取得の応答が後から届いても、描画もキャッシュもしない
+    // （例：更新の途中で欠勤を登録すると、登録後の読み直しの最新の表が、更新の古い応答で上書きされていた）
+    var TT_SEQ = 0;
+    // 読み込み（load）の途中は、更新を受け付けない（同じ取得にまとめる）。更新が読み込みを追い越すと、
+    // 更新が失敗したときに読み込みの応答も捨てていて「読み込み中…」のまま残った（PR #122 のレビュー）。
+    // 読み込みは更新を追い越してよい（後から始めた読み込みの応答を使う）
+    var LOADING = false;
+    function setRefreshEnabled() {
+      var btn = document.getElementById('refreshBtn');
+      if (btn) btn.disabled = REFRESHING || LOADING;
+    }
+
     function load(quarter) {
       // 学期を変えたときも見ている週は保つ（週はクライアント側の状態）
       var keepWeek = WEEK ? WEEK.start : null;
+      var seq = ++TT_SEQ;
+      LOADING = true;
+      setRefreshEnabled();
+      function settled() { if (seq === TT_SEQ) { LOADING = false; setRefreshEnabled(); } }
       document.getElementById('content').className = 'state';
       document.getElementById('content').textContent = '読み込み中…';
       // 同じタブで再び開いたときは前回の時間割を先に出す（D49）。表示専用なので操作は止めない。
@@ -1523,7 +1568,10 @@
         key: 'getTimetable:' + (quarter || ''),
         rootId: 'content',
         run: function (ok, ng) {
-          google.script.run.withSuccessHandler(ok).withFailureHandler(ng).getTimetable(quarter || null);
+          google.script.run
+            .withSuccessHandler(function (d) { if (seq !== TT_SEQ) return; settled(); ok(d); markAsOf(); })
+            .withFailureHandler(function (err) { if (seq !== TT_SEQ) return; settled(); ng(err); })
+            .getTimetable(quarter || null);
         },
         render: function (data) {
           DATA = data;
@@ -1534,6 +1582,102 @@
         onError: onError,
       });
     }
+
+    // いつの内容か（最新を取れたとき）。「12:34 時点」
+    function markAsOf() {
+      var d = new Date();
+      document.getElementById('asOf').textContent =
+        d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2) + ' 時点';
+    }
+
+    /**
+     * 更新ボタン（issue #107）。シフト表だけを取り直す（画面ごとは読み直さない）。
+     * 見ている週・絞り込み・マイビューは保つ。取り直した内容は一時キャッシュ（D49）にも入れる。
+     */
+    var REFRESHING = false;
+    function refreshTimetable() {
+      if (REFRESHING || LOADING) { ptrHide(); return; }
+      REFRESHING = true;
+      var seq = ++TT_SEQ;
+      var btn = document.getElementById('refreshBtn');
+      setRefreshEnabled();
+      btn.setAttribute('aria-busy', 'true');
+      btn.setAttribute('aria-label', 'シフト表を更新中');
+      function done() {
+        REFRESHING = false;
+        setRefreshEnabled();
+        btn.removeAttribute('aria-busy');
+        btn.setAttribute('aria-label', 'シフト表を更新');
+        ptrHide();
+      }
+      google.script.run
+        .withSuccessHandler(function (data) {
+          if (seq !== TT_SEQ) { done(); return; }   // 後から始めた読み込みがある（そちらを使う）
+          viewCacheStore('<?= user.staff_id ?>', 'getTimetable:', data, 'content');
+          DATA = data;
+          fillFilters();
+          applyWeek(WEEK ? WEEK.start : null);
+          markAsOf();
+          done();
+        })
+        .withFailureHandler(function (err) {
+          done();
+          if (seq !== TT_SEQ) return;
+          showNotice({ title: '更新できませんでした', message: (err && err.message) || String(err), kind: 'err' });
+        })
+        .getTimetable(null);
+    }
+
+    // ─── 引っぱって更新（スマホ・issue #107）──────────────────────────
+    // いちばん上で、さらに下へ引いて離すと refreshTimetable()。横に動かしたとき・窓が開いているときは何もしない
+    var PTR_THRESHOLD = 70;   // これだけ引いたら「離すと更新」
+    var PTR = { y0: null, x0: 0, dy: 0 };
+    function ptrEnabled() {
+      return window.matchMedia && window.matchMedia('(max-width: 760px)').matches &&
+        ![].some.call(document.querySelectorAll('[role="dialog"]'), function (d) { return d.getClientRects().length > 0; });   // 窓が開いていない
+    }
+    function ptrShow(dy) {
+      var el = document.getElementById('ptr');
+      el.classList.remove('settle', 'busy');
+      el.classList.add('show');
+      el.style.transform = 'translate(-50%, ' + Math.min(dy, 84) + 'px)';
+      document.getElementById('ptrTxt').textContent = dy >= PTR_THRESHOLD ? '離すと更新' : '引っぱって更新';
+    }
+    function ptrBusy() {
+      var el = document.getElementById('ptr');
+      el.classList.add('settle', 'show', 'busy');
+      el.style.transform = 'translate(-50%, 72px)';   // ヘッダーの下
+      document.getElementById('ptrTxt').textContent = '更新中…';
+    }
+    function ptrHide() {
+      var el = document.getElementById('ptr');
+      el.classList.add('settle');
+      el.classList.remove('show', 'busy');
+      el.style.transform = 'translate(-50%, -48px)';
+    }
+    document.addEventListener('touchstart', function (e) {
+      PTR.y0 = null;
+      if (REFRESHING || LOADING || e.touches.length !== 1 || window.scrollY > 0 || !ptrEnabled()) return;
+      PTR.y0 = e.touches[0].clientY;
+      PTR.x0 = e.touches[0].clientX;
+      PTR.dy = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (PTR.y0 === null) return;
+      var dy = e.touches[0].clientY - PTR.y0;
+      var dx = Math.abs(e.touches[0].clientX - PTR.x0);
+      if (window.scrollY > 0 || dy <= 0 || dx > dy) { PTR.y0 = null; PTR.dy = 0; ptrHide(); return; }
+      PTR.dy = dy;
+      ptrShow(dy);
+    }, { passive: true });
+    function ptrEnd() {
+      if (PTR.y0 === null) return;
+      var pulled = PTR.dy >= PTR_THRESHOLD;
+      PTR.y0 = null; PTR.dy = 0;
+      if (pulled) { ptrBusy(); refreshTimetable(); } else { ptrHide(); }
+    }
+    document.addEventListener('touchend', ptrEnd);
+    document.addEventListener('touchcancel', function () { PTR.y0 = null; PTR.dy = 0; ptrHide(); });
 
     load(null);
     // 支援室からの DM を承認してもらう帯（D65）。画面を出したあとで裏で確かめる（職員にはサーバーが出さない答えを返す）
