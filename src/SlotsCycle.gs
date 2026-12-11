@@ -74,7 +74,11 @@ function runSlotsCycleIfDue_(e) {
     return true;
   });
   if (!claimed) return null;
-  return runSlotsCycle_(today);
+  const res = runSlotsCycle_(today);
+  // 時間トリガーがここまで来たことを、1日1回ログに残す（本番で判定を通るかを clasp logs で確かめる・PR #134 のレビュー）
+  console.log('空きコマの出し直し（SlotsCycle）: ' + today + ' の分をまわしました（消した学期 ' + res.cleared.length +
+    '・1回目の DM ' + res.notified.length + '・2回目の DM ' + res.reminded.length + '）');
+  return res;
 }
 
 /**

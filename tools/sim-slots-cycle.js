@@ -183,9 +183,12 @@ h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).lengt
 G.runSlotsCycleIfDue_({ triggerUid: '777' });
 h.check(errs.filter((m) => /利用者のメールが取れない/.test(m)).length === 1, 'ログは1日1回（10分ごとに残さない）');
 G.runSlotsCycleIfDue_({ triggerUid: '123' });
-h.context.console = realConsole;
+const logs = [];
+h.context.console = Object.assign({}, realConsole, { log: (m) => logs.push(String(m)) });
 activeEmail = 'deployer@mail.ryukoku.ac.jp';
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) !== null && ran(), '★時間トリガー（利用者＝トリガーを入れた人＝実行者）からなら動く');
+h.check(logs.filter((m) => /の分をまわしました/.test(m)).length === 1, '動いたことをログに残す（本番で判定を通るかを clasp logs で確かめる）');
+h.context.console = realConsole;
 h.check(G.runSlotsCycleIfDue_({ triggerUid: '777' }) === null, '★今日もうまわしていれば、まわさない');
 
 // ★2つの時間トリガーが同時に来た：どちらも「今日の印」がまだ無いのを見てから、ロックの順番を待った
