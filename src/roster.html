@@ -436,7 +436,8 @@
       return '<div class="' + cls + '" data-id="' + escapeAttr(r.staff_id) + '">' +
         '<div class="top"><span class="nm">' + escapeHtml(r.name || '（氏名なし）') + '</span>' +
           '<span class="sid">' + escapeHtml(r.studentNo || r.staff_id) + '</span>' +
-          (r.isStudent ? '' : '<span class="role staff">' + escapeHtml(r.role || '職員') + '</span>') + '</div>' +
+          (r.isAdmin ? '<span class="role staff">管理者</span>'
+            : r.isStudent ? '' : '<span class="role staff">' + escapeHtml(r.role || '職員') + '</span>') + '</div>' +
         body + '</div>';
     }
 
@@ -611,8 +612,8 @@
       DIALOG = { staffId: staffId || '' };
       var r = rowById(staffId);
       var nm = splitName(r && r.name);
-      // 学生スタッフでない行（職員など）の学籍番号はログインの識別子なので変えられない（サーバーも拒否する）
-      var lockAcc = r && !r.isStudent;
+      // 学生でない行（職員・管理者）の学籍番号はログインの識別子なので変えられない（サーバーも拒否する・D66）
+      var lockAcc = r && (!r.isStudent || r.isAdmin);
       var body = '<div class="field"><label for="sAccount">学籍番号</label>' +
           '<input id="sAccount" type="text" autocomplete="off" placeholder="例：Y259999" value="' + escapeAttr(r ? r.account : '') + '"' +
             (lockAcc ? ' readonly' : '') + '>' +

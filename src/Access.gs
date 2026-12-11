@@ -27,7 +27,7 @@ function isClosedForStudents_() {
 
 // この人が今、準備中で止められる人か（職員は止めない）
 function isClosedFor_(user) {
-  return !!user && user.role !== ROLE_STAFF && isClosedForStudents_();
+  return !!user && !canActAsStaff_(user.role) && isClosedForStudents_();
 }
 
 /**

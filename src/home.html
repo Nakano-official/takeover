@@ -711,20 +711,21 @@
      */
     function claimAction(c) {
       if (c.cancelled || !c.open || !c.open.length || isMine(c)) return '';
-      if (DATA.me && DATA.me.role === '職員') {
-        return '<div class="m-act"><a class="btn primary block" href="' + escapeAttr(APP_URL + '?page=manage') +
-          '">欠員補充管理で対応する</a></div>';
-      }
+      var manageLink = '<a class="btn primary block" href="' + escapeAttr(APP_URL + '?page=manage') + '">欠員補充管理で対応する</a>';
+      if (DATA.me && DATA.me.isStaff && !DATA.me.works) return '<div class="m-act">' + manageLink + '</div>';
+      // 管理者（D66）は自分から入ることも、欠員補充管理で対応することもできる
+      var staffLink = DATA.me && DATA.me.isStaff ? '<div style="margin-top:8px">' + manageLink + '</div>' : '';
       var hit = claimableOf(c);
       if (!hit) {
         return '<div class="m-act"><div class="notice info">' +
-          escapeHtml(c.open[0].reason || 'この欠員には入れません。') + '</div></div>';
+          escapeHtml(c.open[0].reason || 'この欠員には入れません。') + '</div>' + staffLink + '</div>';
       }
       var label = ((WEEK && WEEK.labelByDay[c.day]) || c.date) + '（' + c.day + '）';
       return '<div class="m-act">' +
         '<button type="button" class="btn ok block" onclick="claimFromTable(\'' + escapeAttr(hit.id) +
           '\', this)">' + escapeHtml(label) + ' の代行に入る</button>' +
         '<p class="hint">先着で確定します。押す前に、この時間に授業などの予定が無いか確認してください。</p>' +
+        staffLink +
       '</div>';
     }
 
@@ -832,7 +833,7 @@
     // 電話などで欠勤の連絡を受けたときに使う。登録したあとの流れ（代行の募集・締切・通知）は、学生が出したときと同じ。
     // 休む人はそのコマの担当から選ぶ（サーバーも担当かを確かめる）。休む本人には DM で知らせる。
     function staffAbsenceAction(c) {
-      if (!DATA.me || DATA.me.role !== '職員') return '';
+      if (!DATA.me || !DATA.me.isStaff) return '';
       if (!c.date || !c.inTerm || c.date < DATA.today || c.cancelled) return '';
       if (!c.staffA && !c.staffB) return '';   // 担当未定（D38）
       var label = ((WEEK && WEEK.labelByDay[c.day]) || c.date) + '（' + c.day + '）';
@@ -953,7 +954,7 @@
     // **休講と削除を取り違えない**：休講はその日だけで、授業そのものは消えない（学期のほかの週はいつも通り）。
     // 学期のすべての週から消す「削除」はシフト入力にしか置かない。ボタンの言葉でも毎回それを示す。
     function cancelAction(c) {
-      if (!DATA.me || DATA.me.role !== '職員') return '';
+      if (!DATA.me || !DATA.me.isStaff) return '';
       if (!c.date || !c.inTerm || c.date < DATA.today) return '';
       var label = ((WEEK && WEEK.labelByDay[c.day]) || c.date) + '（' + c.day + '）';
       var who = c.user_student ? escapeHtml(c.user_student) : 'この利用者';
@@ -1373,8 +1374,8 @@
       staffOpts = staffOpts.concat(staffNames.map(function (n) { return { v: n, t: n }; }));
       setOptions('fStaff', staffOpts);
 
-      // マイビューは「シフトに入る学生スタッフ」向け。職員には出さない。
-      var showMine = DATA.me && DATA.me.role === '学生';
+      // マイビューは「シフトに入る学生スタッフ」（学生・管理者）向け。職員には出さない。
+      var showMine = !!(DATA.me && DATA.me.works);
       document.getElementById('myviewLabel').style.display = showMine ? '' : 'none';
     }
 

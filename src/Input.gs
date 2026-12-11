@@ -25,7 +25,7 @@ function getInputData(quarter) {
   readRows_(SHEET.STAFFS).forEach(function (s) {
     const id = String(s.staff_id).trim();
     nameById[id] = s.name;
-    if (String(s.role).trim() === '学生') {
+    if (worksAsStudent_(s.role)) {   // 担当に選べるのは学生スタッフ（学生・管理者）
       students.push({
         staff_id: id,
         name: s.name,

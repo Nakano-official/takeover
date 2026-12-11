@@ -443,7 +443,7 @@ function settleBlockFor_(vacancy, staffId) {
  */
 function selfClaimBlocker_(vacancy, staff, ctx) {
   if (!staff) return '利用登録がありません。';
-  if (String(staff.role).trim() !== '学生') return '代行に入れるのは学生スタッフだけです。';
+  if (!worksAsStudent_(staff.role)) return '代行に入れるのは学生スタッフだけです。';
   if (String(vacancy.result || '').trim()) return 'この欠員はすでに対応が決まっています。';
   const dateStr = dateToStr_(vacancy.date);
   if (dateStr < todayJst_()) return 'この欠員は対象日を過ぎています。';
@@ -528,7 +528,8 @@ function getOpenVacancies() {
   const vacancies = readRows_(SHEET.VACANCIES);
   const ctx = { staffs: staffs, courses: courses, vacancies: vacancies };
   const today = todayJst_();
-  const isStaff = user.role === ROLE_STAFF;
+  const isStaff = canActAsStaff_(user.role);
+  const canClaim = worksAsStudent_(user.role);   // 自分から代行に入れる人（学生・管理者・D66）
 
   const nameById = {};
   var me = null;
@@ -585,7 +586,7 @@ function getOpenVacancies() {
       return isRecruitClosed_(v, courseById[String(v.course_id).trim()]);
     });
 
-    const blocker = isStaff ? '' : selfClaimBlocker_(first, me, ctx);
+    const blocker = canClaim ? selfClaimBlocker_(first, me, ctx) : '';
     return {
       vacancy_id: String(first.vacancy_id).trim(),   // claimVacancy に渡す代表（かたまりごと確定される）
       date: dateToStr_(first.date),
@@ -598,7 +599,7 @@ function getOpenVacancies() {
       deadline: deadlineMin === null ? '' :
         pad2_(Math.floor(deadlineMin / 60)) + ':' + pad2_(deadlineMin % 60),
       closed: closed,
-      claimable: !isStaff && !blocker,
+      claimable: canClaim && !blocker,
       reason: blocker,
     };
   });
@@ -609,7 +610,7 @@ function getOpenVacancies() {
     if (a.date !== b.date) return a.date < b.date ? -1 : 1;
     return a.slots[0].time < b.slots[0].time ? -1 : (a.slots[0].time > b.slots[0].time ? 1 : 0);
   });
-  return { isStaff: isStaff, today: today, items: items };
+  return { isStaff: isStaff, canClaim: canClaim, today: today, items: items };
 }
 
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
@@ -1336,7 +1337,7 @@ function findCandidates_(course, excludeStaffIds, date, ctx) {
   return allStaffs
     .filter(function (s) {
       const id = String(s.staff_id).trim();
-      if (String(s.role).trim() !== '学生') return false;             // 学生のみ候補
+      if (!worksAsStudent_(s.role)) return false;                     // 学生スタッフ（学生・管理者）のみ候補
       if (exclude.indexOf(id) !== -1) return false;                   // 欠勤者・相方を除外
       if (busy[id]) return false;                                     // 同一スロットで二重起用になる
       if (slotsOf_(s, supportType).indexOf(slotKey) === -1) return false;   // 該当スロットに空き
@@ -1818,7 +1819,7 @@ function requestRecipientsOf_(vacancy, course) {
 function assertOutsidePersonOk_(vacancy, staffId) {
   const sid = String(staffId).trim();
   const staff = findRow_(SHEET.STAFFS, 'staff_id', sid);
-  if (!staff || String(staff.role).trim() !== '学生') throw new Error('学生スタッフを選んでください。');
+  if (!staff || !worksAsStudent_(staff.role)) throw new Error('学生スタッフを選んでください。');
   if (String(vacancy.absent_staff_id).trim() === sid) throw new Error('欠勤した本人は選べません。');
   const blocked = {};
   blockCoursesOfVacancy_(vacancy).forEach(function (c) {
@@ -1866,7 +1867,7 @@ function getOutsideOptions(vacancyId) {
 
   const people = ctx.staffs.filter(function (s) {
     const id = String(s.staff_id).trim();
-    return id && String(s.role).trim() === '学生' && !blocked[id] && !candidateIds[id];
+    return id && worksAsStudent_(s.role) && !blocked[id] && !candidateIds[id];
   }).map(function (s) {
     const id = String(s.staff_id).trim();
     const warnings = [];

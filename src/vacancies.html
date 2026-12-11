@@ -89,14 +89,15 @@
       DATA = data;
       document.getElementById('staffNote').hidden = !data.isStaff;
       document.getElementById('bar').hidden = false;
-      document.getElementById('onlyLabel').style.display = data.isStaff ? 'none' : '';
+      document.getElementById('onlyLabel').style.display = data.canClaim ? '' : 'none';
 
       // 画面を開いたまま授業が終わった欠員は、聞き直さずに外す（PR #86 のレビュー。サーバーは授業が終わった欠員を返さない）
       data.items = data.items.filter(function (v) { return !isEndedNow(v); });
-      var only = !data.isStaff && document.getElementById('onlyMine').checked;
+      var only = data.canClaim && document.getElementById('onlyMine').checked;
       var list = data.items.filter(function (v) { return !only || v.claimable; });
       var canN = data.items.filter(function (v) { return v.claimable; }).length;
-      document.getElementById('count').textContent = data.isStaff
+      // 管理者は職員の案内も、入れる件数も出す（D66）
+      document.getElementById('count').textContent = !data.canClaim
         ? '募集中の欠員 ' + data.items.length + ' 件'
         : '募集中の欠員 ' + data.items.length + ' 件 ／ あなたが入れるもの ' + canN + ' 件';
 
@@ -150,7 +151,7 @@
         v.deadline ? '締切 ' + escapeHtml(v.deadline) + '（授業の終わり）' : ''].filter(Boolean).join(sep);
 
       var why = '';
-      if (!v.claimable && !DATA.isStaff && v.reason) why = '<div class="why">' + escapeHtml(v.reason) + '</div>';
+      if (!v.claimable && DATA.canClaim && v.reason) why = '<div class="why">' + escapeHtml(v.reason) + '</div>';
       else if (!v.claimable && v.closed) why = '<div class="why">授業が終わりました。職員が対応します。</div>';
       return '<div class="vac ' + cls + '"><div class="top">' + slots + btn + '</div>' +
         (line1 ? '<div class="meta">' + line1 + '</div>' : '') +

@@ -205,7 +205,8 @@ function updateStaffContact(p) {
   const staffId = String(q.staff_id || '').trim();
   const staff = findRow_(SHEET.STAFFS, 'staff_id', staffId);
   if (!staff) throw new Error('対象のスタッフが見つかりません。');
-  const isStudent = String(staff.role || '').trim() === '学生';
+  // 学籍番号を直せるのは学生だけ。職員・管理者の学籍番号はログインの識別子なので変えない（D66）
+  const isStudent = String(staff.role || '').trim() === ROLE_STUDENT;
   // 画面を開いたときの学籍番号（画面が送ってくる）。今の値と違えば、ほかの画面で直されたので止める
   const before = q.account_before === undefined ? null : String(q.account_before || '').trim().toUpperCase();
 

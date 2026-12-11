@@ -37,7 +37,7 @@ function getMyProfile() {
 
   const staff = findRow_(SHEET.STAFFS, 'staff_id', user.staff_id);
   const contact = findRow_(SHEET.CONTACTS, 'staff_id', user.staff_id);
-  const isStudent = String(user.role).trim() !== ROLE_STAFF;
+  const isStudent = !isStaffOnly_(user.role);   // 管理者も業務と空きコマを出す（D66）
 
   // 空きコマの選択肢（曜日 × 時限）。曜日は WORK_DAYS（Constants.gs）、時限は時限マスタが唯一の出所。
   // 業務ごとに選べる時限が違いうるので（介助だけの移動枠など・D32）、どの業務で出せるかも返す。
@@ -93,7 +93,7 @@ function updateMyProfile(payload) {
   // 本人の確認がまだの人（D64）は、確認の画面で「はい」を押してから
   if (user.confirmed === false) throw new Error('はじめに、本人の確認をしてください（画面を開き直すと出ます）。');
   const p = payload || {};
-  const isStudent = String(user.role).trim() !== ROLE_STAFF;
+  const isStudent = !isStaffOnly_(user.role);
   const warnings = [];
 
   // ── 1. 送られてきた項目を**全部確かめてから**書く（PR #59 のレビュー）。途中で弾かれたのに、
@@ -108,8 +108,8 @@ function updateMyProfile(payload) {
 
   // 通知先URL（webhook_url）は受け取らない。学生への通知は DM（D65）。送られてきても書かない
 
-  // 空きコマと対応できる業務は学生のみ。職員は代行候補にならない（findCandidates_ が
-  // role='学生' で絞る）ので、どちらも職員の行では意味を持たない。
+  // 空きコマと対応できる業務は学生スタッフ（学生・管理者）のみ。職員は代行候補にならない（findCandidates_ が
+  // worksAsStudent_ で絞る）ので、どちらも職員の行では意味を持たない。
   var savedSlots = {};
   var skillsCsv = '';
   var updatedAt = '';

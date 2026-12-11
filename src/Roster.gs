@@ -54,7 +54,7 @@ function getStaffRoster() {
   const rows = staffs.map(function (s) {
     const staffId = String(s.staff_id || '').trim();
     const role = String(s.role || '').trim();
-    const isStudent = role !== ROLE_STAFF;
+    const isStudent = !isStaffOnly_(role);   // 管理者も学生スタッフとして並べる（空きコマ・DM を見る・D66）
     const contact = contactBy[staffId] || null;
 
     const slotsByType = slotsByTypeOf_(s);
@@ -100,6 +100,7 @@ function getStaffRoster() {
       name: String(s.name || '').trim(),
       role: role,
       isStudent: isStudent,
+      isAdmin: role === ROLE_ADMIN,   // 名簿に「管理者」と出し、学籍番号（ログインの識別子）を直させない
       studentNo: sno.studentNo,
       entryYear: sno.entryYear,
       skills: String(s.skills || '').trim(),   // 空欄は「まだ選んでいない」（どの依頼も届かない・D65）
