@@ -391,6 +391,8 @@ h.check(/職員/.test(errOf(() => G.getRegisteredAccounts())), '★学生は名�
   h.check(/S009/.test(pg5.el('regResult').innerHTML) && /S009/.test(pg5.el('regMsg').innerHTML),
     '★失敗の案内を、窓の中と窓の外（上の帯の下）の両方に出す');
   h.check(cleared === 1 && loaded === before + 1, '★失敗しても一覧を読み直す（途中まで書けた行に気づける）');
+  h.check(/もう一度登録しないでください/.test(pg5.el('regResult').innerHTML) && !/一覧を読み直しました|登録済みの人は飛ばします/.test(pg5.el('regResult').innerHTML),
+    '★失敗したら、直すまで登録し直さないよう伝える（「飛ばします」「読み直しました」とは書かない）');
   pg5.ctx.closeRegDialog();
   h.check(pg5.el('regDialog').hidden === true && /S009/.test(pg5.el('regResult').innerHTML), '終わったら閉じられ、窓の外の案内は残る');
   pg5.ctx.openRegDialog();
