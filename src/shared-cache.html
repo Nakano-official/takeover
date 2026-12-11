@@ -63,6 +63,14 @@
     );
   }
 
+  /**
+   * 最新を取り直したときに、一時キャッシュにも入れる（更新ボタンなど・viewCacheLoad を通さないとき）。
+   * owner・key は viewCacheLoad に渡したものと同じにする。
+   */
+  function viewCacheStore(owner, key, data) {
+    if (owner) viewCacheWrite_(VIEW_CACHE_PREFIX + owner + ':' + key, data);
+  }
+
   /** このタブの一時キャッシュを全部捨てる（自分で書き込んだ後に呼ぶ） */
   function viewCacheClear() {
     try {
