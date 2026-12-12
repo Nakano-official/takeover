@@ -32,9 +32,11 @@ node tools/sim-cancel.js      # 個別の休講（その日だけ・削除とは
 node tools/sim-settle.js      # 決着の選択肢（介助に1人テイクを出さない）・判断に要る情報・欠勤連絡の確認（#52〜#54）
 node tools/sim-appurl.js      # Chat に入れるリンクは公開用の /exec（/dev から操作しても /dev を送らない）
 node tools/sim-staffreg.js    # 職員がスタッフを登録する（スタッフ管理の「＋ スタッフを登録」）・本人の確認まで通知を送らない・名簿から貼った内容の読み取り（D64）
+node tools/sim-demo-prs.js    # 公開デモに開いている PR のデモを並べる（/pr/<番号>/・作れない PR があっても止まらない・題名を HTML として埋めない・#120）
 node tools/help-shots/render.js # ヘルプ撮影用に、架空データで画面を書き出す（D51・検証ではない）
 node tools/help-shots/shoot.js  # ヘルプの画像を撮り直して埋め込む（初回は tools/help-shots で npm install）
 node tools/demo-site/build.js   # GitHub Pages のデモ（架空データで全画面を行き来できる・D62）を書き出す
+node tools/demo-site/build-all.js prs.json  # 公開デモ全体（main ＋ 開いている PR を /pr/<番号>/）を書き出す（#120・ふだんは Actions が回す）
 node tools/count-api.js         # 操作ごとの API の呼び出し回数の表（検証ではない・--detail で内訳）
 ```
 

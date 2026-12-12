@@ -2,6 +2,15 @@
 # 中身は tools/demo-site/build.js が本物の src/ を架空データで動かして書き出したもの。
 # 生成物はコミットしない（ここで毎回作る）。実データ・スクリプトプロパティは一切使わない。
 #
+# いちばん上は main。開いている PR のデモも /pr/<番号>/ に並べて出す（issue #120・D62 の追記）。
+# Pages はサイトをまるごと差し替えるので、どのきっかけでも main と開いている PR の全部を作り直す。
+#
+# PR のきっかけは pull_request ではなく pull_request_target にしている。
+#   - pull_request だと main 以外の参照で動くので、github-pages の環境（main からしか出せない）に弾かれる
+#   - pull_request_target は main のこのファイルで動く。PR の中身を動かすのは build-all.js の中の
+#     git worktree だけで、このリポジトリの中のブランチの PR に限る（フォークからの PR は動かさない）
+#   - そのため、このファイル自体の変更は main に入るまで PR では効かない
+#
 # 初回だけ：リポジトリの Settings → Pages → Build and deployment → Source を「GitHub Actions」にする。
 name: demo-site
 
@@ -15,12 +24,14 @@ on:
       - 'tools/help-shots/render.js'
       - 'tools/demo-site/**'
       - '.github/workflows/demo-site.yml'
+  # PR を開いた・更新した・閉じた（マージ含む）とき。閉じた PR のデモを消すためにも作り直す
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
   workflow_dispatch:
 
+# PR の中身（build.js）が動くジョブには、書き込みの権限を渡さない。Pages へ出すのは deploy だけ
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: demo-site
@@ -29,14 +40,32 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       # 部品はどれも Node.js 24 で動く版（2026-11-16 に更新）
+      # pull_request_target でも main を取り出す（ref を指定しない）。トークンは .git に残さない（PR の中身から読めないように）
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # Node の標準モジュールだけで動く（npm install は要らない）
-      - run: node tools/demo-site/build.js
+      # 開いている PR のうち、このリポジトリの中のブランチのものだけを取ってくる
+      - name: 開いている PR を読む
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq '[.[] | select(.head.repo.full_name == env.REPO) | {number, title, ref: ("refs/demo-pr/" + (.number | tostring))}]' \
+            > "$RUNNER_TEMP/prs.json"
+          for n in $(jq -r '.[].number' "$RUNNER_TEMP/prs.json"); do
+            git fetch --no-tags --depth=1 origin "+refs/pull/$n/head:refs/demo-pr/$n" || echo "PR #$n を取ってこられませんでした"
+          done
+      # Node の標準モジュールだけで動く（npm install は要らない）。1つの PR が作れなくても全体は止めない
+      - run: node tools/demo-site/build-all.js "$RUNNER_TEMP/prs.json"
         env:
           TZ: Asia/Tokyo
       # v4 から . で始まるファイル（.nojekyll）は載らないが、Actions から公開する方式では要らない
@@ -47,6 +76,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

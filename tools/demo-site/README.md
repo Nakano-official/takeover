@@ -14,8 +14,30 @@ node tools/demo-site/build.js
 
 ## 公開のしくみ
 
-`.github/workflows/demo-site.yml` が、main への push（`src/` やデモの道具が変わったとき）で
-`build.js` を回して GitHub Pages に載せる。手動でも Actions の画面から実行できる。
+`.github/workflows/demo-site.yml` が、main への push（`src/` やデモの道具が変わったとき）と、
+PR を開いた・更新した・閉じた（マージ含む）ときに `build-all.js` を回して GitHub Pages に載せる。手動でも Actions の画面から実行できる。
+
+### 開いている PR のデモ（`/pr/<番号>/`・issue #120）
+
+マージする前に、PR の画面をスマホでも確かめられるようにするためのもの。
+
+- いちばん上は今まで通り `main`。開いている PR のデモは `/pr/<番号>/`、その一覧は `/pr/index.html`（いちばん上の一覧からつながる）
+- Pages はサイトをまるごと差し替えるので、どのきっかけでも **main と開いている PR の全部**を作り直す。
+  マージ・クローズした PR は次の作り直しで消える
+- PR のデモは**その PR の** `build.js` で作る（git worktree で取り出して回す）。画面も架空データも PR の側のもの。
+  1つの PR が作れなくても全体は止めず、一覧に「作れませんでした」と出す。載せるのは新しい PR から 20 件まで
+- **このリポジトリの中のブランチの PR だけ**。フォークからの PR の中身は動かさない
+- PR の画面の上には「マージ前の PR #◯ のデモ」の帯が付く。アイコン（`favicon.png`）は main のものだけを使う
+- きっかけは `pull_request_target`（main のワークフローで動く）。`pull_request` だと `github-pages` の環境
+  （main からしか出せない設定）に弾かれるため。**ワークフローの変更は main に入るまで PR では効かない**
+- PR の中身が動く `build` のジョブには書き込みの権限を渡さない（読むだけ）。Pages に出すのは `deploy` のジョブだけ
+
+手元で試すときは、PR の代わりにブランチ名を書いた一覧を渡す：
+
+```
+echo '[{"number":1,"title":"試し","ref":"my-branch"}]' > /tmp/prs.json
+node tools/demo-site/build-all.js /tmp/prs.json   # → dist/ と dist/pr/1/
+```
 
 初回だけ、リポジトリの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。
 
@@ -24,6 +46,7 @@ node tools/demo-site/build.js
 | ファイル | 役割 |
 |---|---|
 | `build.js` | 見る人ごとに全画面を書き出す。一覧（`index.html`）・ヘルプ（`help/*.json`）も作る |
+| `build-all.js` | 公開するサイト全体を書き出す。`build.js`（main）に、開いている PR のデモ（`pr/<番号>/`）と PR の一覧を足す |
 | `index.html` | 画面の一覧のひな形 |
 | `demo-bar.html` | 各画面の下に出す帯。見る人の切り替え・画面一覧へ戻る・リンクのつなぎ替え・「保存されません」の知らせ |
 
