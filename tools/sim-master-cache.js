@@ -294,15 +294,54 @@ section('9) Setup.js で periods・terms を書き換える関数は、書いた
   check(checked > 0, 'Setup.js の中に確かめる関数がある');
 }
 
-// ── 10) 移行が途中で失敗したとき（学期表記の統一で courses の書き込みだけ失敗） ──
+// ── 10) 移行が途中で失敗したとき（2つのシートを書き換える移行で、あとの courses の書き込みだけ失敗） ──
+// 実際の移行は実行し終えて片付けた（PR #142）ので、Setup.js の書き方（先に権限 → guardDirectMasterWrite_ で包む）に
+// そろえた例の移行で確かめる。中身は片付ける前の学期表記の統一（migrateTermNotation）と同じ。
 section('10) 移行が途中で失敗しても、書き換えた terms を次の実行で古いまま返さない');
 {
-  const setupSrc = fs.readFileSync(path.join(SRC, 'Setup.js'), 'utf8');
-  const grab = function (name) {
-    const i = setupSrc.indexOf('\nfunction ' + name + '(');
-    return setupSrc.slice(i, setupSrc.indexOf('\n}\n', i) + 3);
+  const SAMPLE_MIGRATION = `
+function sampleTermMigration() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
+  return guardDirectMasterWrite_(['terms', 'courses'], sampleTermMigration_);   // 途中で失敗しても terms・courses のキャッシュを捨てる（MasterCache.gs）
+}
+function sampleTermMigration_() {
+  requireEditorRun_();
+  const ss = openMainDb_();
+
+  // 1つの term_id を新表記へ。旧ダミー固有ラベル → 現在/次クォーター、Q数字 → 数字Q。
+  const renameId_ = function (id) {
+    var s = String(id == null ? '' : id);
+    s = s.split('Q（実行期）').join('2Q'); // 旧ダミーの現在クォーター
+    s = s.split('Q（次期）').join('3Q');   // 旧ダミーの次クォーター
+    s = s.replace(/Q([1-4])/g, '$1Q');     // 2026-Q1 → 2026-1Q など（新表記は不変＝冪等）
+    return s;
   };
-  vm.runInContext('function requireEditorRun_() {}\n' + grab('migrateTermNotation') + grab('migrateTermNotation_'), ctx, { filename: 'Setup.js（抜き出し）' });
+
+  const fixColumn_ = function (sheetName, colName) {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return 0;
+    const values = sheet.getDataRange().getValues();
+    if (values.length < 2) return 0;
+    const headers = values[0].map(function (h) { return String(h).trim(); });
+    const ci = headers.indexOf(colName);
+    if (ci === -1) return 0;
+    var n = 0;
+    for (var r = 1; r < values.length; r++) {
+      const cur = String(values[r][ci]);
+      if (!cur) continue;
+      const nv = renameId_(cur);
+      if (nv !== cur) { sheet.getRange(r + 1, ci + 1).setValue(nv); n++; }
+    }
+    return n;
+  };
+
+  const a = fixColumn_('terms', 'term_id');
+  const b = fixColumn_('courses', 'quarter');
+  invalidateSheetCache_('terms');   // Sheets.gs を経由しない書き換えなので、キャッシュを捨てる
+  invalidateSheetCache_('courses'); // （terms はシート名を書かないと、実行をまたぐキャッシュ（MasterCache.gs）が残る）
+  if (a + b === 0) Logger.log('   変更対象はありませんでした（既に新表記です）。');
+}`;
+  vm.runInContext('function requireEditorRun_() {}\n' + SAMPLE_MIGRATION, ctx, { filename: '例の移行' });
   setup(true);
   data.terms.push(['2026-Q1', new Date(Date.UTC(2026, 3, 1)), new Date(Date.UTC(2026, 5, 30)), 'quarter']);
   data.courses = [['course_id', 'quarter'], ['C1', '2026-Q1']];
@@ -310,7 +349,7 @@ section('10) 移行が途中で失敗しても、書き換えた terms を次の
   newExecution();
   failWrite = 'courses';
   let err = null;
-  try { G.migrateTermNotation(); } catch (e) { err = e; }
+  try { G.sampleTermMigration(); } catch (e) { err = e; }
   failWrite = null;
   check(err && /courses write failed/.test(err.message), '元の例外（courses の書き込みの失敗）を返す');
   check(data.terms[2][0] === '2026-1Q', '（前提）terms はシートの上で書き換わっている');
@@ -326,7 +365,7 @@ section('10) 移行が途中で失敗しても、書き換えた terms を次の
   failWrite = 'courses';
   flushBroken = true;
   let err2 = null;
-  try { G.migrateTermNotation(); } catch (e) { err2 = e; }
+  try { G.sampleTermMigration(); } catch (e) { err2 = e; }
   failWrite = null;
   flushBroken = false;
   check(err2 && /courses write failed/.test(err2.message) && !cacheStore.has(GEN), '捨てるときの反映にも失敗したら、世代を消し、元の例外を返す');
@@ -338,7 +377,7 @@ section('10) 移行が途中で失敗しても、書き換えた terms を次の
   log = [];
   vm.runInContext("function requireEditorRun_() { throw new Error('この関数はスクリプトエディタから実行してください。'); }", ctx);
   let denied = null;
-  try { G.migrateTermNotation(); } catch (e) { denied = e; }
+  try { G.sampleTermMigration(); } catch (e) { denied = e; }
   vm.runInContext('function requireEditorRun_() {}', ctx);
   check(denied && /スクリプトエディタ/.test(denied.message) && cacheStore.get(GEN) === 'g1' && log.length === 0,
     'エディタの外からの呼び出しを断ったときは、ロックを取らず世代も進めない');
