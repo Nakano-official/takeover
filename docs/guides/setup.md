@@ -198,11 +198,21 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 ## 2.6 2026-11 より前に足した列・行（片付け済み・issue #114）
 
 空きコマの業務別分離と移動介助の枠（D32・D33）、単発コマ（D27）、スキル（D9）、学期の表記（D16）などの
-移行の関数は、2026-12 に `Setup.js` から外した（issue #114）。本番DBではすべて実行済みで、
-新しく作るDB（`setupSpreadsheetsEmpty()`）には最初から入っている。
+移行の関数は、2026-12 に `Setup.js` から外した（issue #114・PR #142）。本番DBでは実行済みのはずで
+（2026-12-12 時点の作者の認識）、新しく作るDB（`setupSpreadsheetsEmpty()`）には最初から入っている。
+外した関数の一覧と、本番で済んでいるかを確かめる手がかりは PR #142 の説明にある。
 
-これより古いDBを使うときは、外す直前の `Setup.js`（git の履歴）から関数を戻して、エディタで実行する。
-外した関数の一覧と、本番で済んでいるかを確かめる手がかりは、外した PR の説明にある。
+これより古いDBを使うときは、外す直前の
+[`Setup.js`](https://github.com/Nakano-official/takeover/blob/64edf217338e8062e00d20b8edd2677a44722b4c/src/Setup.js)
+から関数を戻して、エディタで実行する。
+
+- 戻すのは、使う関数と、それが呼ぶ関数ぜんぶ。`migrateSlotsAndMovePeriods()` は7つの関数
+  （`migrateAddPeriodSupportTypes`・`migrateAddPeriodLabel`・`migrateAddMovePeriods`・`migrateRemoveUnusedPeriods`・
+  `migrateFixMovePeriodTimes`・`migrateAddAssistSlots`・`migrateAddVacancyGroupId`）を順に呼ぶので、入口だけ戻しても動かない。
+  `migrateAddMovePeriods` は、昔の移動の枠を見分ける `isLegacyGapMoveKey_` も使う
+- `MOVE_PERIOD_ROWS_`・`moveKeyBefore_` などの枠の定義と `requireEditorRun_` は今も残っているので、戻さなくてよい
+- どの関数も、列がもうあれば何もせずに終わる。**途中で止まったDBを直すことはできない**
+  （たとえば `assist_slots` の列だけできて中身のコピーが済んでいない、など）。その場合はシートを見て手で直す
 
 > **実行する人**：スクリプトの編集権限があり、スプレッドシート2つを開けるアカウントなら誰でもよい。
 > エディタからの実行は「デプロイした人」ではなく**実行した人**として動くので、
