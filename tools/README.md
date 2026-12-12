@@ -23,6 +23,7 @@ node tools/sim-registration.js # 利用登録の申請と承認（D28）
 node tools/sim-roster.js      # スタッフ管理（職員が全員を確認する画面・D30）
 node tools/sim-terms.js       # 学期の解決（現在（開講中）の範囲・学期の境目・D16/D36）
 node tools/sim-identity.js    # 本人確認キャッシュ（古い権限が残らないこと・D48）
+node tools/sim-master-cache.js # 時限・学期の実行をまたぐキャッシュ（書いたら反映のあとに捨てる・ロックの中は使わない・#114）
 node tools/sim-selfclaim.js   # 自分から代行に入る（入れない人を弾く・先着・かたまり・D50）
 node tools/sim-timetable-pdf.js # 時間割PDFの読み取り（架空の座標データ・集中/通年/学期の振り分け・D52）
 node tools/sim-help.js        # 全画面で同じヘルプの一覧を開けるか・職員向けの話題が学生に出ないか（D51）
