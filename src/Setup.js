@@ -759,6 +759,10 @@ function migrateAddNoClassDaysSheet() {
 }
 
 function migrateAddTermsSheet() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
+  return guardDirectMasterWrite_(['terms'], migrateAddTermsSheet_);   // 途中で失敗しても terms のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateAddTermsSheet_() {
   requireEditorRun_();
   const ss = openMainDb_();
   if (ss.getSheetByName('terms')) {

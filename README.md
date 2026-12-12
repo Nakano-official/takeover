@@ -526,6 +526,7 @@ src/                  GAS スクリプト（.gs / .js）と画面（.html）※c
   DmStatus.gs         DM を承認したかの確認・一括の案内の DM
   Sheets.gs           Spreadsheet 操作の共通処理・CAS・実行内キャッシュ
   Identity.gs         本人確認の結果を実行をまたいでキャッシュ（シートが直されたら捨てる）
+  MasterCache.gs      時限・学期のシートを実行をまたいでキャッシュ（書いたら捨てる）
   Triggers.gs         トリガー（締切検知10分ごと・シートの変更検知・キャッシュの延長）
   Input.gs            シフト入力（courses の追加・編集・削除・候補絞り込み）
   Profile.gs          マイページ（本人が直せる項目をサーバー側で固定）

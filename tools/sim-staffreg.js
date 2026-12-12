@@ -953,7 +953,9 @@ h.section('17) ロック：入れ子にしても、一番外側でだけ取っ�
     LockService: { getScriptLock: () => ({ waitLock: () => ev.push('取る'), releaseLock: () => ev.push('外す') }) },
     console: console,
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'Sheets.gs'), 'utf8'), ctx, { filename: 'Sheets.gs' });
+  ['Sheets.gs', 'MasterCache.gs'].forEach(function (f) {   // withLock_ が MasterCache.gs の関数を呼ぶ（issue #114）
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), ctx, { filename: f });
+  });
   const out = vm.runInContext(
     'withLock_(function () { log.push("外の前"); withLock_(function () { log.push("中"); }); log.push("外の後"); return 1; })',
     Object.assign(ctx, { log: ev }));
