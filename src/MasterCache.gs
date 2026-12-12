@@ -67,13 +67,19 @@ function cachedMasterData_(sheetName, load) {
  * periods・terms を書いた印を付ける（Sheets.gs の invalidateSheetCache_(シート名) から）。
  * シート名なしの invalidateSheetCache_() は withLock_ がロックを跨ぐたびに呼ぶもので、書いた印ではないので来ない。
  * ロックの外で呼ばれたとき（Setup.js の migrate が SpreadsheetApp で直接書いたあとなど）は、
- * 一番外の withLock_ の最後を待てないので、その場で反映（flush）してから世代を進める。
+ * 空の withLock_ を通して、ロックの中と同じ「反映（flush）→ 世代があれば進める」をその場で行う。
  */
 function markMasterWritten_(sheetName) {
   if (!isMasterCachedSheet_(sheetName)) return;
-  if (LOCK_DEPTH_ > 0) { MASTER_CACHE_DIRTY_ = true; return; }
-  SpreadsheetApp.flush();
-  advanceIdentityGen_();   // Identity.gs：ロックを取って世代を進める。取れなければ世代を消す
+  MASTER_CACHE_DIRTY_ = true;
+  if (LOCK_DEPTH_ > 0) return;   // 一番外の withLock_ の最後で進める
+  try {
+    withLock_(function () {});
+  } catch (e) {
+    // ロックが取れなければ世代を消してキャッシュを止める（古い時限・学期を使い続けない）
+    MASTER_CACHE_DIRTY_ = false;
+    try { CacheService.getScriptCache().remove(IDENTITY_GEN_KEY); } catch (e2) { /* 次の延長まで最長1時間 */ }
+  }
 }
 
 /**

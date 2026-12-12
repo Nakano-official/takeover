@@ -62,6 +62,7 @@ function sheet(name) {
 }
 const cacheStore = new Map();
 let cacheBroken = false;
+let lockBroken = false;
 const ctx = {
   console, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error,
   Date,
@@ -71,7 +72,7 @@ const ctx = {
     openById: () => ({ getSheetByName: (n) => (data[n] ? sheet(n) : null) }),
     flush() { log.push('flush'); },
   },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() { log.push('release'); } }) },
+  LockService: { getScriptLock: () => ({ waitLock() { if (lockBroken) throw new Error('lock timeout'); }, releaseLock() { log.push('release'); } }) },
   CacheService: {
     getScriptCache: () => ({
       get(k) { if (cacheBroken) throw new Error('cache down'); return cacheStore.has(k) ? cacheStore.get(k) : null; },
@@ -234,6 +235,36 @@ G.readRows_('periods');
 G.invalidateSheetCache_();   // withLock_ がロックを跨ぐたびに呼ぶもの（書いた印ではない）
 G.invalidateSheetCache_('courses');
 check(cacheStore.get(GEN) === 'g1', 'シート名なし・periods と terms 以外では世代を進めない');
+setup(false);
+data.periods[1][1] = '09:05';
+G.invalidateSheetCache_('periods');
+check(!cacheStore.has(GEN), 'ロックの外でも、世代が無いときは作らない（作るのはトリガー側だけ）');
+setup(true);
+G.readRows_('periods');
+lockBroken = true;
+G.invalidateSheetCache_('periods');
+lockBroken = false;
+check(!cacheStore.has(GEN), 'ロックが取れなければ世代を消す（古い時限を使い続けない）');
+
+// ── 9) Setup.js で periods・terms を直接書く関数は、シート名つきで捨てる ──
+section('9) Setup.js で periods・terms を書き換える関数は、シート名つきで invalidateSheetCache_ を呼ぶ');
+{
+  const setupSrc = fs.readFileSync(path.join(SRC, 'Setup.js'), 'utf8');
+  const fns = setupSrc.split(/\nfunction /).slice(1);
+  let checked = 0;
+  fns.forEach(function (body) {
+    const name = body.slice(0, body.indexOf('('));
+    if (/^setup|^runSetup_|^writeTable_|^applyHeaderStyle_/.test(name)) return;   // 新しく作るDB（キャッシュはまだ無い）
+    if (!/\.(setValues?|deleteRows?|insertRows?\w*|appendRow|clear\w*)\(/.test(body)) return;
+    ['periods', 'terms'].forEach(function (sh) {
+      if (body.indexOf("'" + sh + "'") === -1) return;
+      checked++;
+      check(body.indexOf("invalidateSheetCache_('" + sh + "')") !== -1, name + ' は ' + sh + " を書いたら invalidateSheetCache_('" + sh + "') を呼ぶ");
+    });
+  });
+  check(checked > 0, 'Setup.js の中に確かめる関数がある');
+}
+
 
 // ── 結果 ──
 console.log('\n=====================================');

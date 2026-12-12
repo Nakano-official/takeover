@@ -1511,7 +1511,8 @@ function migrateTermNotation() {
 
   const a = fixColumn_('terms', 'term_id');
   const b = fixColumn_('courses', 'quarter');
-  invalidateSheetCache_(); // Sheets.gs を経由しない書き換えなので実行内キャッシュを捨てる
+  invalidateSheetCache_('terms');   // Sheets.gs を経由しない書き換えなので、キャッシュを捨てる
+  invalidateSheetCache_('courses'); // （terms はシート名を書かないと、実行をまたぐキャッシュ（MasterCache.gs）が残る）
   Logger.log('✅ 学期表記を統一しました：terms.term_id ' + a + ' 件 / courses.quarter ' + b + ' 件を変更。');
   Logger.log('   例：2026-Q（実行期）→ 2026-2Q ／ 2026-Q1 → 2026-1Q（前期/後期はそのまま）。');
   if (a + b === 0) Logger.log('   変更対象はありませんでした（既に新表記です）。');
