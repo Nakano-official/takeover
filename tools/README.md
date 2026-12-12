@@ -37,7 +37,8 @@ node tools/help-shots/render.js # ヘルプ撮影用に、架空データで画�
 node tools/help-shots/shoot.js  # ヘルプの画像を撮り直して埋め込む（初回は tools/help-shots で npm install）
 node tools/demo-site/build.js   # GitHub Pages のデモ（架空データで全画面を行き来できる・D62）を書き出す
 node tools/demo-site/build-all.js prs.json  # 公開デモ全体（main ＋ 開いている PR を /pr/<番号>/）を書き出す（#120・ふだんは Actions が回す）
-node tools/count-api.js         # 操作ごとの API の呼び出し回数の表（検証ではない・--detail で内訳）
+node tools/count-api.js         # 操作ごとの API の呼び出し回数の表（--detail で内訳・--check で上限を見る）
+node tools/sim-api-budget.js    # 主な操作のシートの回数が上限を超えていないか（count-api.js --check・issue #114）
 ```
 
 いずれも失敗時は終了コード 1 を返す。
@@ -215,7 +216,7 @@ GAS のコードではないので `Harness` は使わず、画面の `<script>`
 ここだけ Node ではなく Python（Pillow）。`src/help-webhook.html`（ヘルプの話題）の画像を作り直す。
 検証ではないので `run-all.js` からは呼ばない。使い方は `tools/help-images/README.md`。
 
-## count-api.js（API の呼び出し回数・検証ではない）
+## count-api.js（API の呼び出し回数）
 
 GAS の遅さはデータの量より呼び出しの回数で決まる（シートを開く・読む・書くが1回 0.2〜0.4 秒・2026-10-28 実測）。
 呼び出しを減らす手を入れたあとに、今どうなっているかを同じ物差しで見るための表を出す。
@@ -223,7 +224,10 @@ GAS の遅さはデータの量より呼び出しの回数で決まる（シー�
 - 本物の `src/*.gs` を、`Sheets.gs`（実行内キャッシュ・ロック）・`Identity.gs`（本人確認キャッシュ）・`Notify.gs` も含めてそのまま動かし、
   GAS のサービス（SpreadsheetApp・PropertiesService・CacheService・LockService・UrlFetchApp）だけを数える偽物にする。Chat API は `fakeChat()`
 - データは公開デモの架空データ（`help-shots/demo-data.js`）に架空の学生を足したもの（`N_EXTRA=100` のように人数を変えられる）
-- 回数だけで、時間は測らない。`sim-` で始まらないので `run-all.js` には入らない
+- 回数だけで、時間は測らない。表を出すだけなら `run-all.js` には入らない
+- **`--check` で、主な操作のシートの回数が上限（`BUDGET`）を超えたら失敗する**（issue #114）。`run-all.js` は
+  `sim-api-budget.js` からこれを呼ぶ。上限は 2026-12-12 の回数そのまま（人数は `N_EXTRA=50` に固定）。
+  回数を減らしたら `BUDGET` も下げる（下げないと、あとで元に戻っても気づけない）。増やすときは理由を PR に書いてから上げる
 - 操作を足すときは、末尾の `run(…)` の並びに足す。**成り立ったかを戻り値で確かめる**（`ok`）。
   例外や拒否（承諾が「受付終了」になった等）があると、その行に ⚠ を付けて終了コード 1（拒否された経路の回数を正しい値として出さないため）
 - 欠勤連絡のあとの回答・承諾は、欠勤連絡が返した欠員 ID と候補で数える。`N_EXTRA=0` でもデモの候補で動く。

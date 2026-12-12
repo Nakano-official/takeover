@@ -161,7 +161,7 @@ flowchart TB
 
   subgraph App["GAS Web App"]
     UI["HTML Service 画面<br/>home / vacancies / respond / input / manage<br/>mypage / roster / signup / confirm / staffreg / terms / closed"]
-    Logic["サーバーロジック<br/>code.js・Vacancy・Input・Notify・DmStatus・Profile・StaffAdmin・Registration<br/>Roster・Terms・ClassCalendar・Cancellation・Access<br/>Triggers・Identity・Calendar・Sheets・Device・Util"]
+    Logic["サーバーロジック<br/>code.js・Timetable・Vacancy・Input・Notify・DmStatus・Profile・StaffAdmin・Registration<br/>Roster・Terms・ClassCalendar・Cancellation・Access<br/>Triggers・Identity・Calendar・Sheets・Device・Util"]
     UI --> Logic
   end
 
@@ -519,6 +519,7 @@ Git は `main`（本番）/ `dev`（開発）の2本運用、機能追加は `fe
 ```
 src/                  GAS スクリプト（.gs / .js）と画面（.html）※clasp で push
   code.js             エントリポイント（doGet・ルーティング・ロール判定・ヘッダー/ナビ/ヘルプ生成）
+  Timetable.gs        シフト確認（home）の画面へ渡すデータ（getTimetable）
   Vacancy.gs          欠員起票・候補スクリーニング・先着自動確定・自分から代行に入る・募集の打ち切り・再オープン
   Notify.gs           Google Chat 通知（学生へは Chat API の DM・職員スペースへは Webhook。fetchAll で一括送信）
   DmStatus.gs         DM を承認したかの確認・一括の案内の DM
