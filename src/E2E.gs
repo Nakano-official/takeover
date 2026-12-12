@@ -197,7 +197,7 @@ function e2eDeadlineFlow(opts) {
     say('一時データを作成（periods ' + PERIOD + ' / staffs ZTEST1・ZTEST2 / courses ZC1・ZC2）');
 
     // ── 0) 時刻セルの型を確認（Date化していると締切判定も時刻表示も壊れる）──
-    // periods のテキスト書式が既定7行ぶんしか無かった問題（migratePeriodsTextFormat）の確認も兼ねる。
+    // periods のテキスト書式が既定7行ぶんしか無かった問題（D21 で判明・移行の関数は #114 で片付けた）の確認も兼ねる。
     say('--- periods の時刻セルの型 ---');
     readRows_(SHEET.PERIODS).forEach(function (p) {
       const t = p.start_time;

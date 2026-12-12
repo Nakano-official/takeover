@@ -66,7 +66,7 @@ h.stub({
   },
 });
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Roster.gs', 'StaffAdmin.gs',
-  'Setup.js', 'code.js', 'Identity.gs', 'AcademicCalendar.gs', 'SlotsCycle.gs']);
+  'Setup.js', 'code.js', 'Timetable.gs', 'Identity.gs', 'AcademicCalendar.gs', 'SlotsCycle.gs']);
 const G = h.G;
 
 // 学年暦の取り込み（issue #73）。大学のページの代わりに、テスト用の資料（tools/fixtures・2026年度の表の行）を読ませる
