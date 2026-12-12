@@ -211,8 +211,12 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
   `migrateFixMovePeriodTimes`・`migrateAddAssistSlots`・`migrateAddVacancyGroupId`）を順に呼ぶので、入口だけ戻しても動かない。
   `migrateAddMovePeriods` は、昔の移動の枠を見分ける `isLegacyGapMoveKey_` も使う
 - `MOVE_PERIOD_ROWS_`・`moveKeyBefore_` などの枠の定義と `requireEditorRun_` は今も残っているので、戻さなくてよい
-- どの関数も、列がもうあれば何もせずに終わる。**途中で止まったDBを直すことはできない**
-  （たとえば `assist_slots` の列だけできて中身のコピーが済んでいない、など）。その場合はシートを見て手で直す
+- 列を足す関数（`migrateAdd〜`・`migrateCoursesColumns`・`migrateStaffsColumns` など）は、列がもうあれば何もせずに終わる。
+  たとえば `migrateAddAssistSlots` が列を作ったところで止まり、`available_slots` のコピーが済んでいなければ、
+  再実行では直らないので、シートを見て手で直す
+- 書式や値を直す関数（`migratePeriodsTextFormat`・`migrateCoursesTextFormat`・`migrateTermNotation`・
+  `migrateFixMovePeriodTimes` など）は、既にある列を毎回見直すので、何度実行してもよい。
+  ただし、もう日付・時刻の値になってしまったセルは書式を変えても直らない（関数のログが知らせるので、入れ直す）
 
 > **実行する人**：スクリプトの編集権限があり、スプレッドシート2つを開けるアカウントなら誰でもよい。
 > エディタからの実行は「デプロイした人」ではなく**実行した人**として動くので、
