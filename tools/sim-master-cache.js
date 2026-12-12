@@ -63,6 +63,7 @@ function sheet(name) {
 const cacheStore = new Map();
 let cacheBroken = false;
 let lockBroken = false;
+let flushBroken = false;
 const ctx = {
   console, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error,
   Date,
@@ -70,7 +71,7 @@ const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ SPREADSHEET_ID: 'main', CONTACTS_SPREADSHEET_ID: 'contacts' })[k] || null }) },
   SpreadsheetApp: {
     openById: () => ({ getSheetByName: (n) => (data[n] ? sheet(n) : null) }),
-    flush() { log.push('flush'); },
+    flush() { if (flushBroken) throw new Error('flush failed'); log.push('flush'); },
   },
   LockService: { getScriptLock: () => ({ waitLock() { if (lockBroken) throw new Error('lock timeout'); }, releaseLock() { log.push('release'); } }) },
   CacheService: {
@@ -245,6 +246,29 @@ lockBroken = true;
 G.invalidateSheetCache_('periods');
 lockBroken = false;
 check(!cacheStore.has(GEN), 'ロックが取れなければ世代を消す（古い時限を使い続けない）');
+setup(true);
+G.readRows_('periods');
+newExecution();
+flushBroken = true;
+let flushErr = null;
+try { G.invalidateSheetCache_('periods'); } catch (e) { flushErr = e; }
+flushBroken = false;
+check(flushErr && /flush failed/.test(flushErr.message), 'ロックの外で反映（flush）に失敗したら、呼び出し元に例外を返す');
+check(log.indexOf('release') !== -1, '反映に失敗してもロックは外す');
+check(!cacheStore.has(GEN), '反映に失敗したら世代を消す（反映できたか分からない）');
+setup(true);
+G.readRows_('periods');
+newExecution();
+flushBroken = true;
+let flushErr2 = null;
+try { G.withLock_(function () { G.invalidateSheetCache_('periods'); }); } catch (e) { flushErr2 = e; }
+flushBroken = false;
+check(flushErr2 && log.indexOf('release') !== -1 && !cacheStore.has(GEN), 'ロックの中で書いて反映に失敗しても、例外を返し・ロックを外し・世代を消す');
+setup(true);
+flushBroken = true;
+try { G.withLock_(function () { G.invalidateSheetCache_('courses'); }); } catch (e) { /* 例外は返る */ }
+flushBroken = false;
+check(cacheStore.get(GEN) === 'g1', 'periods・terms を書いていなければ、反映に失敗しても世代は消さない');
 
 // ── 9) Setup.js で periods・terms を直接書く関数は、シート名つきで捨てる ──
 section('9) Setup.js で periods・terms を書き換える関数は、シート名つきで invalidateSheetCache_ を呼ぶ');

@@ -520,8 +520,14 @@ function withLock_(fn) {
     invalidateSheetCache_();
     LOCK_DEPTH_ = 0;
     // 書き込みをシートに反映してからロックを外す（外したあとに読む実行が、古い値を見ないように・PR #59 のレビュー）
-    if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
-    flushMasterCacheMark_();   // periods・terms を書いていたら、反映したあとに世代を進める（MasterCache.gs）
-    lock.releaseLock();
+    try {
+      if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
+      flushMasterCacheMark_();   // periods・terms を書いていたら、反映したあとに世代を進める（MasterCache.gs）
+    } catch (e) {
+      dropMasterCacheMark_();    // 反映できたか分からないので、periods・terms を書いていたらキャッシュを止める
+      throw e;                   // 反映の失敗は呼び出し元へ返す
+    } finally {
+      lock.releaseLock();        // 反映に失敗してもロックは外す
+    }
   }
 }

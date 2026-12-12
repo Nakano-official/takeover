@@ -73,13 +73,20 @@ function markMasterWritten_(sheetName) {
   if (!isMasterCachedSheet_(sheetName)) return;
   MASTER_CACHE_DIRTY_ = true;
   if (LOCK_DEPTH_ > 0) return;   // 一番外の withLock_ の最後で進める
+  var locked = false;
   try {
-    withLock_(function () {});
+    withLock_(function () { locked = true; });
   } catch (e) {
-    // ロックが取れなければ世代を消してキャッシュを止める（古い時限・学期を使い続けない）
-    MASTER_CACHE_DIRTY_ = false;
-    try { CacheService.getScriptCache().remove(IDENTITY_GEN_KEY); } catch (e2) { /* 次の延長まで最長1時間 */ }
+    if (locked) throw e;   // ロックは取れたが反映（flush）に失敗した。世代は withLock_ が止めている。呼び出し元へ返す
+    dropMasterCacheMark_();   // ロックが取れなければキャッシュを止める（古い時限・学期を使い続けない）
   }
+}
+
+/** 書いた印があれば、世代を消してキャッシュを止める（反映できたか分からないとき・ロックが取れないとき） */
+function dropMasterCacheMark_() {
+  if (!MASTER_CACHE_DIRTY_) return;
+  MASTER_CACHE_DIRTY_ = false;
+  try { CacheService.getScriptCache().remove(IDENTITY_GEN_KEY); } catch (e) { /* 次の延長まで最長1時間 */ }
 }
 
 /**
