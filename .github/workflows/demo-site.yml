@@ -178,7 +178,8 @@ jobs:
           path: ${{ runner.temp }}/demo-prs
           merge-multiple: true
       # PR ごとに、選んだ番号・コミットの名前の成果物（demo-pr-<番号>-<コミット>）だけを、番号ごとの別のフォルダに受け取る。
-      # 同じフォルダに重ねて広げないので、出所（source.json）とデモ（site/）は必ず同じ成果物のもの
+      # 同じフォルダに重ねて広げないので、出所（source.json）とデモ（site/）は必ず同じ成果物のもの。
+      # 受け取りは作業用のフォルダに行い、最後まで成功したものだけを組み立て側へ移す（途中で失敗した不完全なデモは公開しない）
       - name: PR のデモを PR ごとに受け取る
         if: needs.build-main.outputs.matrix != '[]'
         env:
@@ -187,8 +188,15 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           jq -r '.[] | "\(.number) \(.sha)"' "$RUNNER_TEMP/demo-prs/prs.json" | while read -r n sha; do
-            gh run download "$RUN_ID" -R "$REPO" -n "demo-pr-$n-$sha" -D "$RUNNER_TEMP/demo-pr/$n" \
-              || echo "PR #$n のデモを受け取れませんでした（作れなかった）"
+            work="$RUNNER_TEMP/demo-pr-download/$n"
+            rm -rf "$work"
+            if gh run download "$RUN_ID" -R "$REPO" -n "demo-pr-$n-$sha" -D "$work"; then
+              mkdir -p "$RUNNER_TEMP/demo-pr"
+              mv "$work" "$RUNNER_TEMP/demo-pr/$n"
+            else
+              rm -rf "$work"
+              echo "PR #$n のデモを受け取れませんでした（作れなかった）"
+            fi
           done
       # PR のデモは、出所（source.json）が選んだ番号・コミットと合うものだけを、ふつうのファイルに限って決まった大きさまで写す。
       # 合わないもの・作れなかった PR は一覧にそう出し、コメントでもリンクを出さない
