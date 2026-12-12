@@ -11,7 +11,7 @@
  * ■ しくみ
  *   PR ごとに git worktree でそのコミットを取り出し、**その PR の** build.js を回して dist/ を写す。
  *   画面も架空データも PR の側のものになるので、マージした後の見え方がそのまま出る。
- *   1つの PR が作れなくても（古いブランチで build.js が無い・落ちる）全体は止めず、一覧に「作れませんでした」と出す。
+ *   1つの PR が作れなくても（古いブランチで build.js が無い・落ちる・3分で終わらない）全体は止めず、一覧に「作れませんでした」と出す。
  *
  * ■ 気をつけること
  *   - PR のデモも誰でも見られる（マージ前の画面も公開される）。載るのは架空データ（demo-data.js）だけ
@@ -25,6 +25,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..', '..');
 const DIST = path.join(__dirname, 'dist');
 const MAX_PRS = 20;   // 一度に載せる PR の数の上限（作り直しが長くなりすぎないように）
+const PR_BUILD_TIMEOUT_MS = 3 * 60 * 1000;   // 1つの PR の build.js の時間の上限。超えたら作れなかった扱いにして次へ（ふだんは数秒）
 
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -47,8 +48,11 @@ function readPrs(file) {
     .map(function (p) { return { number: Number(p.number), title: String(p.title || ''), ref: p.ref }; });
 }
 
-function run(cmd, args, cwd) {
-  return execFileSync(cmd, args, { cwd: cwd, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TZ: 'Asia/Tokyo' }) });
+function run(cmd, args, cwd, timeoutMs) {
+  return execFileSync(cmd, args, {
+    cwd: cwd, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TZ: 'Asia/Tokyo' }),
+    timeout: timeoutMs || 0, killSignal: 'SIGKILL',   // 0 は上限なし（main の build.js と git）
+  });
 }
 
 /** 1つの PR のデモを dist/pr/<番号>/ に書き出す。作れたら true */
@@ -58,7 +62,12 @@ function buildPr(pr, workRoot) {
     run('git', ['worktree', 'add', '--detach', '--force', wt, pr.ref], ROOT);
     const builder = path.join(wt, 'tools', 'demo-site', 'build.js');
     if (!fs.existsSync(builder)) throw new Error('この PR のブランチには tools/demo-site/build.js がありません（古いブランチ）');
-    run(process.execPath, [builder], wt);
+    try {
+      run(process.execPath, [builder], wt, PR_BUILD_TIMEOUT_MS);
+    } catch (e) {
+      if (e.code === 'ETIMEDOUT' || e.signal === 'SIGKILL') throw new Error('build.js が ' + (PR_BUILD_TIMEOUT_MS / 60000) + ' 分で終わりませんでした');
+      throw e;
+    }
     const out = path.join(DIST, 'pr', String(pr.number));
     fs.rmSync(out, { recursive: true, force: true });
     fs.cpSync(path.join(wt, 'tools', 'demo-site', 'dist'), out, { recursive: true });
@@ -77,7 +86,8 @@ function buildPr(pr, workRoot) {
 
 /** PR のデモの各画面に「PR #◯ のデモ」と分かる印を付け、アイコンを main のものにする */
 function markPrDemo(dir, pr) {
-  const banner = '<div style="position:sticky;top:0;z-index:9999;padding:6px 12px;background:#fff4e5;' +
+  // 画面のヘッダーが position:sticky; top:0 なので、帯は固定せず文書の流れに置く（重なってメニューを隠さない）
+  const banner = '<div style="padding:6px 12px;background:#fff4e5;' +
     'border-bottom:1px solid #f0c890;color:#5c3b00;font:13px/1.5 sans-serif">' +
     'マージ前の <strong>PR #' + pr.number + '</strong> のデモです（' + escapeHtml(pr.title) + '）。' +
     '<a href="' + '{{TOP}}' + 'pr/index.html" style="color:inherit">開いている PR の一覧</a>・' +

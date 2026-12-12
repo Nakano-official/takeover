@@ -40,6 +40,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # 1つの PR は build-all.js が3分で打ち切る（最大20件）。ここは全体の最後の歯止め
+    timeout-minutes: 75
     permissions:
       contents: read
       pull-requests: read
