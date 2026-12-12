@@ -27,6 +27,15 @@ function check(label, ok, detail) {
   console.log((ok ? '  ✓ ' : '  ✗ ') + label + (ok || !detail ? '' : ' — ' + detail));
   if (!ok) fails++;
 }
+// Windows では、開発者モードでないとシンボリックリンクを作れない（EPERM）。作れないときは、その確かめだけ飛ばす
+// （手元の run-all.js が Windows で止まらないように。GitHub Actions の Linux では必ず作れる）
+let symlinkSkipped = false;
+function trySymlink(target, link) {
+  try { fs.symlinkSync(target, link); return true; } catch (e) {
+    if (e.code === 'EPERM' && process.platform === 'win32') { symlinkSkipped = true; return false; }
+    throw e;
+  }
+}
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(__dirname, 'demo-site', 'dist');
@@ -112,8 +121,8 @@ const d911 = prArtifact(sites, 911, SHA, {
   'favicon.png': 'PR が置き換えようとしたアイコン',
 });
 fs.writeFileSync(path.join(tmp, 'secret.txt'), 'このフォルダの外のファイル');
-fs.symlinkSync(path.join(tmp, 'secret.txt'), path.join(d911, 'site', 'leak.txt'));
-fs.symlinkSync(tmp, path.join(d911, 'site', 'leakdir'));
+const linked = [trySymlink(path.join(tmp, 'secret.txt'), path.join(d911, 'site', 'leak.txt')),
+  trySymlink(tmp, path.join(d911, 'site', 'leakdir'))].every(Boolean);
 prArtifact(sites, 999, 'c'.repeat(40), { 'index.html': 'x' });   // 選んでいない番号
 const resultsFile = path.join(tmp, 'results.json');
 const asm = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites, resultsFile], { cwd: ROOT, encoding: 'utf8' });
@@ -123,7 +132,7 @@ check('PR #911 のデモが載る', read('pr/911/staff/home.html').indexOf('<str
 check('成果物の無い PR #912 は一覧に「作れませんでした」と出る', /PR #912[^<]*（デモを作れませんでした）/.test(prIndex2) && !fs.existsSync(path.join(DIST, 'pr', '912')));
 check('選んでいない番号（#999）は載せない', !fs.existsSync(path.join(DIST, 'pr', '999')));
 check('前の組み立ての PR（#901）は残らない', !fs.existsSync(path.join(DIST, 'pr', '901')));
-check('シンボリックリンクは写さない', !fs.existsSync(path.join(DIST, 'pr', '911', 'leak.txt')) && !fs.existsSync(path.join(DIST, 'pr', '911', 'leakdir')));
+if (linked) check('シンボリックリンクは写さない', !fs.existsSync(path.join(DIST, 'pr', '911', 'leak.txt')) && !fs.existsSync(path.join(DIST, 'pr', '911', 'leakdir')));
 check('出所（source.json）は公開するサイトに載せない', !fs.existsSync(path.join(DIST, 'pr', '911', 'source.json')));
 check('PR の側のアイコンは載せない', !fs.existsSync(path.join(DIST, 'pr', '911', 'favicon.png')) && read('pr/911/staff/home.html').indexOf('href="../../../favicon.png"') !== -1);
 check('PR の題名は HTML として埋めない（組み立て）', prIndex2.indexOf('<b>題名</b>') === -1 && prIndex2.indexOf('&lt;b&gt;題名') !== -1);
@@ -151,7 +160,7 @@ assembleWith('出所がシンボリックリンクなら載せない', function 
   const dir = prArtifact(root, 911, null, { 'index.html': 'x' });
   const real = path.join(root, 'real.json');
   fs.writeFileSync(real, JSON.stringify({ number: 911, sha: SHA }));
-  fs.symlinkSync(real, path.join(dir, 'source.json'));
+  trySymlink(real, path.join(dir, 'source.json'));   // 作れないときは「出所の無いデモ」と同じになる（載せないことは変わらない）
 });
 assembleWith('出所が読めないデモは載せない', function (root) {
   const dir = prArtifact(root, 911, null, { 'index.html': 'x' });
@@ -169,6 +178,7 @@ check('大きすぎるデモは載せない（途中まで写したものも残�
 const again = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites], { cwd: ROOT, encoding: 'utf8' });
 check('同じ dist/ を組み立て直しても、いちばん上の PR へのリンクは1つ', again.status === 0 && read('index.html').split('href="pr/index.html"').length === 2, again.stderr);
 
+if (symlinkSkipped) console.log('  （この Windows ではシンボリックリンクを作れないので、シンボリックリンクの確かめは飛ばした。Linux・macOS・開発者モードの Windows では確かめる）');
 console.log('\n[5] PR へのコメント（comment-prs.js）');
 const BASE = 'https://example.github.io/takeover';
 const okBody = comment.commentBody({ number: 911, sha: SHA, ok: true }, BASE);
