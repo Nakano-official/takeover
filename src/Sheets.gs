@@ -65,8 +65,10 @@ var SHEET_DATA_CACHE_ = {};  // シート名 → {headers, values}
  * @param {string} [sheetName] 省略時は全シート分を捨てる
  */
 function invalidateSheetCache_(sheetName) {
-  if (sheetName) delete SHEET_DATA_CACHE_[sheetName];
-  else SHEET_DATA_CACHE_ = {};
+  if (sheetName) {
+    delete SHEET_DATA_CACHE_[sheetName];
+    markMasterWritten_(sheetName);   // periods・terms を書いたら、実行をまたぐキャッシュも捨てる（MasterCache.gs）
+  } else SHEET_DATA_CACHE_ = {};
 }
 
 // ─── スプレッドシートを開く ──────────────────────────────────
@@ -108,8 +110,13 @@ function getSheet_(sheetName) {
 function readSheetData_(sheetName) {
   const cached = SHEET_DATA_CACHE_[sheetName];
   if (cached) return cached;
-  const values = getSheet_(sheetName).getDataRange().getValues();
-  const data = { headers: values.length ? values[0] : [], values: values };
+  const load = function () {
+    const values = getSheet_(sheetName).getDataRange().getValues();
+    return { headers: values.length ? values[0] : [], values: values };
+  };
+  // periods・terms は、ロックの外なら実行をまたぐキャッシュから読む（MasterCache.gs・issue #114）。
+  // ロックの中（書き込みの判断）は必ずシートを読む
+  const data = (LOCK_DEPTH_ === 0 && isMasterCachedSheet_(sheetName)) ? cachedMasterData_(sheetName, load) : load();
   SHEET_DATA_CACHE_[sheetName] = data;
   return data;
 }
@@ -514,6 +521,7 @@ function withLock_(fn) {
     LOCK_DEPTH_ = 0;
     // 書き込みをシートに反映してからロックを外す（外したあとに読む実行が、古い値を見ないように・PR #59 のレビュー）
     if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
+    flushMasterCacheMark_();   // periods・terms を書いていたら、反映したあとに世代を進める（MasterCache.gs）
     lock.releaseLock();
   }
 }

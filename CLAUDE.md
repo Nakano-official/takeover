@@ -343,6 +343,9 @@ GASエディタの「スクリプトのプロパティ」から設定し、コ�
    「ロックを跨いだら捨てる」（`withLock_`）で担保している。この前提を壊さないため：
    - 直接 `SpreadsheetApp` で書き換えたら、その後に `invalidateSheetCache_()` を呼ぶ（`Setup.js` の各 migrate が例）
    - `withLock_` の中で「書き込み対象と**別**のシート」を読んで書き込みを判断しない
+   - periods・terms だけは `MasterCache.gs` が**実行をまたいで**持つ（issue #114）。使うのはロックの外の読み取りだけで、
+     ロックの中は必ずシートを読む。`invalidateSheetCache_('periods')` などで印が付き、反映（flush）のあとに
+     本人確認と同じ世代（D48）を進めて捨てる。直接書き換えたときもシート名つきで `invalidateSheetCache_` を呼ぶこと
 10. **サーバー関数の名前の決まり**。名前が `_` で終わらない関数は画面から呼べる入口になる。
    - 画面から呼ぶ関数は、先頭で呼び出した人を確かめる（`requireStaff_()` / `getCurrentUser_()`）。
      **学生が使う画面の関数は `getOpenUser_()`**（準備中の学生を止める・D56）。学生向けの関数を足すときはこちらを使う
