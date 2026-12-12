@@ -13,7 +13,7 @@
 # PR の中身（build.js）は信用しないので、ジョブを分けている（PR #140 のレビュー）：
 #   build-main … main を取り出して main のデモを作り、載せる PR を選ぶ。PR の中身は動かさない
 #   build-pr   … PR ごとに、その PR のブランチで build.js を回す。権限は何も渡さない。落ちても全体は止めない
-#   publish    … main を取り出し直し、main のデモ（成果物の ID で受け取る）に PR のデモを足す
+#   publish    … main を取り出し直し、main のデモ（成果物の ID で受け取る）に PR のデモ（PR ごとに名前を指して受け取る）を足す
 #   deploy     … Pages に出す。Pages の権限を持つのはここだけ
 #   comment    … 出したあと、各 PR にその PR のデモのリンクをコメントで知らせる（PR ごとに1つ、push のたびに書き換え）。
 #                PR へ書く権限を持つのはここだけで、main の comment-prs.js だけを動かす
@@ -136,11 +136,11 @@ jobs:
           # 取り出したコミットが選んだものかを確かめ、出所を添える（publish が番号・コミットと照らし合わせる）
           head="$(git rev-parse HEAD)"
           if [ "$head" != "$PR_SHA" ]; then echo "取り出したコミット $head が選んだ $PR_SHA と違います"; exit 1; fi
-          out="$RUNNER_TEMP/demo-pr/$PR_NUMBER"
+          out="$RUNNER_TEMP/demo-pr"
           mkdir -p "$out"
           mv tools/demo-site/dist "$out/site"
           printf '{"number":%d,"sha":"%s"}\n' "$PR_NUMBER" "$head" > "$out/source.json"
-      # 成果物の中は <番号>/site/… と <番号>/source.json にする（publish で番号ごとのフォルダに並ぶように）
+      # 成果物の中は site/…（デモ）と source.json（出所）。publish は PR ごとに名前を指して別々のフォルダに受け取る
       - uses: actions/upload-artifact@v7
         with:
           name: demo-pr-${{ matrix.pr }}-${{ matrix.sha }}
@@ -156,6 +156,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read   # この実行の成果物を名前を指して受け取る（gh run download）
     outputs:
       results-id: ${{ steps.results-upload.outputs.artifact-id }}
     steps:
@@ -176,12 +177,19 @@ jobs:
           artifact-ids: ${{ needs.build-main.outputs.prs-id }}
           path: ${{ runner.temp }}/demo-prs
           merge-multiple: true
-      - if: needs.build-main.outputs.matrix != '[]'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: demo-pr-*
-          path: ${{ runner.temp }}/demo-pr
-          merge-multiple: true
+      # PR ごとに、選んだ番号・コミットの名前の成果物（demo-pr-<番号>-<コミット>）だけを、番号ごとの別のフォルダに受け取る。
+      # 同じフォルダに重ねて広げないので、出所（source.json）とデモ（site/）は必ず同じ成果物のもの
+      - name: PR のデモを PR ごとに受け取る
+        if: needs.build-main.outputs.matrix != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          jq -r '.[] | "\(.number) \(.sha)"' "$RUNNER_TEMP/demo-prs/prs.json" | while read -r n sha; do
+            gh run download "$RUN_ID" -R "$REPO" -n "demo-pr-$n-$sha" -D "$RUNNER_TEMP/demo-pr/$n" \
+              || echo "PR #$n のデモを受け取れませんでした（作れなかった）"
+          done
       # PR のデモは、出所（source.json）が選んだ番号・コミットと合うものだけを、ふつうのファイルに限って決まった大きさまで写す。
       # 合わないもの・作れなかった PR は一覧にそう出し、コメントでもリンクを出さない
       - run: |
