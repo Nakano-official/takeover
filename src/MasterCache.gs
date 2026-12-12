@@ -85,6 +85,7 @@ function markMasterWritten_(sheetName) {
 /**
  * Sheets.gs を通さずに periods・terms を書き換える処理（Setup.js の移行など）を包む（PR #144 のレビュー）。
  * 途中で例外になっても、書いたかもしれないシートのキャッシュを捨ててから、元の例外を返す。
+ * 権限の確認（requireEditorRun_）は包む前に行う。断った呼び出しでロックを取ったり世代を進めたりしないため。
  * うまく終わったときは、中の処理が書いたあとで自分で invalidateSheetCache_ を呼ぶ（書いたあとにまた読むものがあるため）。
  * 捨てるのに失敗したときも、世代はもう消しにいっている（markMasterWritten_ → dropMasterCacheMark_）ので、元の例外のほうを返す。
  */

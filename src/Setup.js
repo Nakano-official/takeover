@@ -600,6 +600,7 @@ function shiftHhmm_(hhmm, deltaMin) {
  * 空＝従来どおり「3限」と表示する。移動介助のように「n限」と呼べない枠のために使う。冪等。
  */
 function migrateAddPeriodLabel() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migrateAddPeriodLabel_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateAddPeriodLabel_() {
@@ -634,6 +635,7 @@ function migrateAddPeriodLabel_() {
  * 先に migrateAddPeriodSupportTypes() と migrateAddPeriodLabel() を実行しておくこと。
  */
 function migrateAddMovePeriods() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migrateAddMovePeriods_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateAddMovePeriods_() {
@@ -781,6 +783,7 @@ function migrateAddMovePeriods_() {
  * 消さずにログへ出すので、付け替えてから実行し直すこと。冪等。
  */
 function migrateRemoveUnusedPeriods() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migrateRemoveUnusedPeriods_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateRemoveUnusedPeriods_() {
@@ -863,6 +866,7 @@ function migrateRemoveUnusedPeriods_() {
  * 重なっている行だけを、1つ上の枠の終わりまで遅らせる。それ以外は触らない。冪等。
  */
 function migrateFixMovePeriodTimes() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migrateFixMovePeriodTimes_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateFixMovePeriodTimes_() {
@@ -1000,6 +1004,7 @@ function migrateAddAssistSlots() {
  * テイクの空きコマ表には出てこない。冪等。
  */
 function migrateAddPeriodSupportTypes() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migrateAddPeriodSupportTypes_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateAddPeriodSupportTypes_() {
@@ -1199,6 +1204,7 @@ function migrateStaffsPersonalCode() {
  * GASエディタから1回実行する。
  */
 function migratePeriodsTextFormat() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['periods'], migratePeriodsTextFormat_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
 }
 function migratePeriodsTextFormat_() {
@@ -1470,6 +1476,7 @@ function migrateAddNoClassDaysSheet() {
 }
 
 function migrateAddTermsSheet() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['terms'], migrateAddTermsSheet_);   // 途中で失敗しても terms のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateAddTermsSheet_() {
@@ -1500,6 +1507,7 @@ function migrateAddTermsSheet_() {
  * 冪等（新表記は再変換されない）。GASエディタから1回実行する。
  */
 function migrateTermNotation() {
+  requireEditorRun_();   // 権限は先に確かめる（拒否したときはキャッシュに触れない）
   return guardDirectMasterWrite_(['terms', 'courses'], migrateTermNotation_);   // 途中で失敗しても terms・courses のキャッシュを捨てる（MasterCache.gs）
 }
 function migrateTermNotation_() {

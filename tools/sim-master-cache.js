@@ -287,8 +287,8 @@ section('9) Setup.js で periods・terms を書き換える関数は、書いた
       check(body.indexOf("invalidateSheetCache_('" + sh + "')") !== -1, name + ' は ' + sh + " を書いたら invalidateSheetCache_('" + sh + "') を呼ぶ");
       // 途中で失敗したとき：公開する関数が guardDirectMasterWrite_ で包む（PR #144 のレビュー）
       const pub = name.replace(/_$/, '');
-      const guard = new RegExp('function ' + pub + '\\(\\) \\{\\s*return guardDirectMasterWrite_\\(\\[[^\\]]*\'' + sh + '\'[^\\]]*\\], ' + name + '\\);');
-      check(/_$/.test(name) && guard.test(setupSrc), pub + ' は途中で失敗しても ' + sh + ' を捨てる（guardDirectMasterWrite_ で包む）');
+      const guard = new RegExp('function ' + pub + '\\(\\) \\{\\s*requireEditorRun_\\(\\);[^\\n]*\\s*return guardDirectMasterWrite_\\(\\[[^\\]]*\'' + sh + '\'[^\\]]*\\], ' + name + '\\);');
+      check(/_$/.test(name) && guard.test(setupSrc), pub + ' は先に権限を確かめ、途中で失敗しても ' + sh + ' を捨てる（guardDirectMasterWrite_ で包む）');
     });
   });
   check(checked > 0, 'Setup.js の中に確かめる関数がある');
@@ -330,6 +330,18 @@ section('10) 移行が途中で失敗しても、書き換えた terms を次の
   failWrite = null;
   flushBroken = false;
   check(err2 && /courses write failed/.test(err2.message) && !cacheStore.has(GEN), '捨てるときの反映にも失敗したら、世代を消し、元の例外を返す');
+
+  // エディタの外から呼ばれて断ったときは、ロックもキャッシュも触らない（PR #144 のレビュー）
+  setup(true);
+  G.readRows_('terms');
+  newExecution();
+  log = [];
+  vm.runInContext("function requireEditorRun_() { throw new Error('この関数はスクリプトエディタから実行してください。'); }", ctx);
+  let denied = null;
+  try { G.migrateTermNotation(); } catch (e) { denied = e; }
+  vm.runInContext('function requireEditorRun_() {}', ctx);
+  check(denied && /スクリプトエディタ/.test(denied.message) && cacheStore.get(GEN) === 'g1' && log.length === 0,
+    'エディタの外からの呼び出しを断ったときは、ロックを取らず世代も進めない');
 
   setup(true);
   G.readRows_('periods');
