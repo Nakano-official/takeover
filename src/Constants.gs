@@ -21,10 +21,13 @@
 //   学生   … 学生スタッフとして勤務する（代行の候補・依頼の DM・自分から代行に入る・マイページの業務と空きコマ）
 //   管理者 … 職員の権限すべて＋学生スタッフとして勤務する（D66・issue #78）。勤務する本人の大学アカウントに付ける。
 //            名簿の画面からは選べず、スプレッドシートを直接書き換えたときだけ付く
-// 値をじかに比べず、下の canActAsStaff_ / worksAsStudent_ / isStaffOnly_ を使う（管理者を両方に数えるため）。
+//   卒業   … 卒業・退職した学生スタッフ（issue #135・#116）。スタッフ管理で職員が「学生」から付け替える。
+//            ログインできず、代行の候補・依頼の DM・担当の選択肢・名簿の数から外れる。過去の記録の氏名を出すために行は残す
+// 値をじかに比べず、下の canActAsStaff_ / worksAsStudent_ / isStaffOnly_ / isGraduated_ を使う（管理者を両方に数えるため）。
 const ROLE_STAFF = '職員';
 const ROLE_STUDENT = '学生';
 const ROLE_ADMIN = '管理者';
+const ROLE_GRADUATED = '卒業';
 
 /** 職員の画面・関数を使えるか（職員・管理者） */
 function canActAsStaff_(role) {
@@ -44,6 +47,14 @@ function worksAsStudent_(role) {
  */
 function isStaffOnly_(role) {
   return String(role == null ? '' : role).trim() === ROLE_STAFF;
+}
+
+/**
+ * 卒業・退職した人か（issue #135）。canActAsStaff_ / worksAsStudent_ はどちらも false を返すので、
+ * 職員の画面・代行の候補・DM からは何もしなくても外れる。ログインを止めるのは lookupIdentity_（code.js）
+ */
+function isGraduated_(role) {
+  return String(role == null ? '' : role).trim() === ROLE_GRADUATED;
 }
 
 // 対応できる業務（staffs.skills / courses.support_type に入る値・D9）。

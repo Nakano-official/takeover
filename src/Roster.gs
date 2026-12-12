@@ -54,7 +54,9 @@ function getStaffRoster() {
   const rows = staffs.map(function (s) {
     const staffId = String(s.staff_id || '').trim();
     const role = String(s.role || '').trim();
-    const isStudent = !isStaffOnly_(role);   // 管理者も学生スタッフとして並べる（空きコマ・DM を見る・D66）
+    // 卒業した人（issue #135）は学生にも職員にも数えない。区分「卒業した人」でだけ見る
+    const graduated = isGraduated_(role);
+    const isStudent = !isStaffOnly_(role) && !graduated;   // 管理者も学生スタッフとして並べる（空きコマ・DM を見る・D66）
     const contact = contactBy[staffId] || null;
 
     const slotsByType = slotsByTypeOf_(s);
@@ -74,10 +76,11 @@ function getStaffRoster() {
 
     // 「欠けていること」をコードで返す。文言は画面側に置く（ここはデータだけ返す）。
     const issues = [];
-    if (!contact) issues.push('contact');
+    // 卒業した人には依頼も通知も届かない（届かせない）ので、欠けていることを並べない
+    if (!contact && !graduated) issues.push('contact');
     // 職員が登録して、本人がまだ確かめていない（D64）。確かめるまで通知は送らない
     const unconfirmed = isUnconfirmedContact_(contact);
-    if (unconfirmed) issues.push('unconfirmed');
+    if (unconfirmed && !graduated) issues.push('unconfirmed');
     if (isStudent) {
       // 業務を選んでいない人には、どの依頼も届かない（D65）。空きコマより先に直すことなので、空きコマの問題は重ねない
       if (!mySkills.length) issues.push('skills');
@@ -100,6 +103,8 @@ function getStaffRoster() {
       name: String(s.name || '').trim(),
       role: role,
       isStudent: isStudent,
+      isGraduated: graduated,
+      canGraduate: role === ROLE_STUDENT,   // 卒業にできるのは区分「学生」だけ（Graduation.gs）
       isAdmin: role === ROLE_ADMIN,   // 名簿に「管理者」と出し、学籍番号（ログインの識別子）を直させない
       studentNo: sno.studentNo,
       entryYear: sno.entryYear,
@@ -125,6 +130,7 @@ function getStaffRoster() {
   // 学生を先に、次に氏名順。要対応を先頭へ寄せる並べ替えにはしない
   // （見るたびに行が動くと「さっき見た人」を見失うため。強調は画面側の色で足りる）。
   rows.sort(function (a, b) {
+    if (a.isGraduated !== b.isGraduated) return a.isGraduated ? 1 : -1;   // 卒業した人は最後
     if (a.isStudent !== b.isStudent) return a.isStudent ? -1 : 1;
     const byName = String(a.name).localeCompare(String(b.name), 'ja');
     if (byName) return byName;
@@ -199,13 +205,15 @@ function rosterOrphanContacts_(staffs, contacts) {
 /** 学生スタッフの状態を数え上げる（画面上部のサマリー用） */
 function rosterSummary_(rows) {
   const students = rows.filter(function (r) { return r.isStudent; });
+  const graduated = rows.filter(function (r) { return r.isGraduated; }).length;
   const count = function (code) {
     return students.filter(function (r) { return r.issues.indexOf(code) !== -1; }).length;
   };
   return {
-    total: rows.length,
+    total: rows.length - graduated,   // 卒業した人は数えない（issue #135）
     students: students.length,
-    staffMembers: rows.length - students.length,
+    staffMembers: rows.length - students.length - graduated,
+    graduated: graduated,
     needsAction: students.filter(function (r) { return r.issues.length > 0; }).length,
     noContact: count('contact'),
     noSkills: count('skills'),

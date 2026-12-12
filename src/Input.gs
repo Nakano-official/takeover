@@ -286,8 +286,14 @@ function validateCoursePayload_(p, excludeCourseId) {
   readRows_(SHEET.STAFFS).forEach(function (s) {
     roleById[String(s.staff_id).trim()] = String(s.role).trim();
   });
+  // 卒業・退職した人は新しく担当にしない（選択肢にも出していない・issue #135）。
+  // 過ぎた学期のコマを直すときに、もとから担当だった卒業生で止めないよう、直す前の担当はそのまま通す
+  const keptIds = {};
+  const before = excludeCourseId ? findRow_(SHEET.COURSES, 'course_id', String(excludeCourseId).trim()) : null;
+  if (before) [before.staff_a_id, before.staff_b_id].forEach(function (x) { if (String(x || '').trim()) keptIds[String(x).trim()] = true; });
   [a, b].forEach(function (id) {
     if (id && roleById[id] === undefined) throw new Error('存在しないスタッフIDです：' + id);
+    if (id && isGraduated_(roleById[id]) && !keptIds[id]) throw new Error('卒業した人は担当にできません：' + nameOf_(id));
   });
 
   // 二重起用チェック：期間の重なる学期・同じ曜日・時限で、**開催回が実際に重なる**別コマに入っていないか。

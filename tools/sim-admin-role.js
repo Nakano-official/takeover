@@ -23,7 +23,8 @@ const logs = [];
 h.context.Logger = { log: (m) => logs.push(String(m)) };
 const errOf = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 
-var DAY = 1;
+// 平日の授業がある日（土日に実行すると曜日の検査で止まるので、1〜3日後のうち平日を使う）
+var DAY = [1, 2, 3].filter(function (n) { return '月火水木金'.indexOf(T.dayJp(n)) !== -1; })[0];
 function setup() {
   h.reset();
   const D = T.dayJp(DAY);

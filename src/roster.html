@@ -73,6 +73,15 @@
             font-size: .74rem; font-weight: 700; white-space: nowrap;
             background: var(--surface-alt); color: var(--text-muted); }
     .role.staff { background: var(--info-bg); color: var(--info); }
+    .role.grad { background: var(--surface-alt); color: var(--text-muted); }
+    .ghead .gbtn { margin-left: auto; }
+    .glist { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto;
+             border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    .glist li { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+    .glist li:last-child { border-bottom: 0; }
+    .glist label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+    .glist .sid { font-size: .74rem; color: var(--text-faint); }
+    .glist .why { display: block; font-size: .74rem; color: var(--warn); margin-left: 24px; }
 
     .yes { color: var(--ok); font-weight: 700; }
     .no  { color: var(--danger); font-weight: 700; }
@@ -184,6 +193,7 @@
               <option value="student">学生スタッフ</option>
               <option value="staff">職員</option>
               <option value="all">全員</option>
+              <option value="graduated">卒業した人</option>
             </select>
           </div>
           <div class="field">
@@ -274,6 +284,21 @@
     </div>
   </div>
 
+  <!-- 卒業にする窓（issue #135）。入学年度のまとまりの「この年度を卒業にする…」と、詳細の「卒業にする…」から開く -->
+  <div id="gradDialog" class="help-modal" hidden onclick="if (event.target === this) closeGradDialog()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="gradDialogTitle">
+      <div class="help-head">
+        <h2 id="gradDialogTitle">卒業にする</h2>
+        <button type="button" class="help-x" onclick="closeGradDialog()" aria-label="閉じる">×</button>
+      </div>
+      <div class="help-body" id="gradDialogBody"></div>
+      <div class="help-foot" style="justify-content:flex-end">
+        <button type="button" class="btn" onclick="closeGradDialog()">やめる</button>
+        <button type="button" class="btn danger" id="gradDialogGo" onclick="gradDialogGo()">卒業にする</button>
+      </div>
+    </div>
+  </div>
+
   <?!= include('shared-cache') ?>
   <?!= include('shared-contact') ?>
   <script>
@@ -352,6 +377,8 @@
       var q = document.getElementById('q').value.trim().toLowerCase();
 
       var rows = DATA.rows.filter(function (r) {
+        // 卒業した人（issue #135）は「卒業した人」でだけ出す。学生・職員・全員には混ぜない
+        if ((kind === 'graduated') !== !!r.isGraduated) return false;
         if (kind === 'student' && !r.isStudent) return false;
         if (kind === 'staff' && r.isStudent) return false;
         if (ISSUE_FILTER === '*' && r.issues.length === 0) return false;
@@ -384,14 +411,19 @@
 
       document.getElementById('count').textContent =
         rows.length + ' 人を表示中（登録済み 全 ' + DATA.summary.total + ' 人：学生 ' +
-        DATA.summary.students + ' 人・職員 ' + DATA.summary.staffMembers + ' 人）';
+        DATA.summary.students + ' 人・職員 ' + DATA.summary.staffMembers + ' 人' +
+        (DATA.summary.graduated ? '。ほかに卒業した人 ' + DATA.summary.graduated + ' 人' : '') + '）';
 
       if (rows.length === 0) {
         host.innerHTML = '<p class="state">該当する人がいません。</p>';
       } else {
         host.innerHTML = groupsOf(rows).map(function (g) {
           var open = g.rows.filter(function (r) { return r.staff_id === OPEN_ID; })[0];
-          return '<div class="ghead"><h3>' + escapeHtml(g.title) + '</h3><span class="n">' + g.rows.length + ' 人</span></div>' +
+          // 学生の年度のまとまりには「この年度を卒業にする…」（issue #135）。卒業にできる人（区分が学生）がいるときだけ
+          var gradable = g.key !== '~staff' && g.rows.some(function (r) { return r.canGraduate; });
+          return '<div class="ghead"><h3>' + escapeHtml(g.title) + '</h3><span class="n">' + g.rows.length + ' 人</span>' +
+            (gradable ? '<button type="button" class="btn sm gbtn" data-grad-group="' + escapeAttr(g.key) + '">この年度を卒業にする…</button>' : '') +
+            '</div>' +
             '<div class="pgrid">' + g.rows.map(personCard).join('') + '</div>' + (open ? detailHtml(open) : '');
         }).join('');
       }
@@ -404,7 +436,7 @@
       var byKey = {};
       var keys = [];
       rows.forEach(function (r) {
-        var key = !r.isStudent ? '~staff' : (r.entryYear ? r.entryYear : '~unknown');
+        var key = (!r.isStudent && !r.isGraduated) ? '~staff' : (r.entryYear ? r.entryYear : '~unknown');
         if (!byKey[key]) { byKey[key] = []; keys.push(key); }
         byKey[key].push(r);
       });
@@ -413,7 +445,7 @@
         var title = k === '~staff' ? '職員'
           : k === '~unknown' ? '学籍番号が読めない学生'
           : k + '（20' + k + '年度入学）';
-        return { title: title, rows: byKey[k] };
+        return { key: k, title: title, rows: byKey[k] };
       });
     }
 
@@ -437,6 +469,7 @@
         '<div class="top"><span class="nm">' + escapeHtml(r.name || '（氏名なし）') + '</span>' +
           '<span class="sid">' + escapeHtml(r.studentNo || r.staff_id) + '</span>' +
           (r.isAdmin ? '<span class="role staff">管理者</span>'
+            : r.isGraduated ? '<span class="role grad">卒業</span>'
             : r.isStudent ? '' : '<span class="role staff">' + escapeHtml(r.role || '職員') + '</span>') + '</div>' +
         body + '</div>';
     }
@@ -515,9 +548,15 @@
           slots +
           kv('空きコマ更新', r.slots_updated_at) +
         '</dl>' + todo +
-        '<p><button type="button" class="btn sm" data-edit="' + escapeAttr(r.staff_id) + '">氏名・電話・学籍番号を直す</button></p>' +
-        '<p class="hint">氏名・電話・学籍番号は<b>職員がここで</b>直します。電話番号・空きコマ・対応業務は<b>本人がマイページから</b>直します。' +
-        '区分は名簿（staffs）で直します。</p>' +
+        '<p><button type="button" class="btn sm" data-edit="' + escapeAttr(r.staff_id) + '">氏名・電話・学籍番号を直す</button>' +
+          (r.canGraduate ? ' <button type="button" class="btn sm" data-grad-one="' + escapeAttr(r.staff_id) + '">卒業にする…</button>' : '') +
+          (r.isGraduated ? ' <button type="button" class="btn sm" data-ungrad="' + escapeAttr(r.staff_id) + '">卒業を取り消す</button>' : '') +
+        '</p>' +
+        (r.isGraduated
+          ? '<p class="hint">卒業した人はログインできず、代行の候補・依頼の DM・担当の選択肢にも出ません。' +
+            '過去の記録に名前を出すため、名簿の行と連絡先は残しています。</p>'
+          : '<p class="hint">氏名・電話・学籍番号は<b>職員がここで</b>直します。電話番号・空きコマ・対応業務は<b>本人がマイページから</b>直します。' +
+            '区分は名簿（staffs）で直します。</p>') +
         '</div>';
     }
 
@@ -541,6 +580,12 @@
       if (ev.target.closest('[data-close]')) { OPEN_ID = ''; render(); return; }
       var edit = ev.target.closest('[data-edit]');
       if (edit) { openStaffDialog('edit', edit.getAttribute('data-edit')); return; }
+      var gg = ev.target.closest('[data-grad-group]');
+      if (gg) { openGradDialogForGroup(gg.getAttribute('data-grad-group')); return; }
+      var g1 = ev.target.closest('[data-grad-one]');
+      if (g1) { openGradDialog([rowById(g1.getAttribute('data-grad-one'))], true); return; }
+      var ug = ev.target.closest('[data-ungrad]');
+      if (ug) { unmarkGrad(ug.getAttribute('data-ungrad')); return; }
       var box = ev.target.closest('.pc');
       if (!box) return;
       var id = box.getAttribute('data-id');
@@ -680,7 +725,128 @@
       if (e.isComposing || e.keyCode === 229) return;   // 日本語の変換を取り消す Escape では閉じない（PR #125 のレビュー）
       closeStaffDialog();
       closeRegDialog();
+      closeGradDialog();
     });
+
+    // ===== 卒業にする・取り消す（issue #135）=====
+    // 卒業にすると、ログインできなくなり、代行の候補・依頼の DM・担当の選択肢から外れる。
+    // 名簿の行と連絡先は残す（過去の記録に名前を出すため。消す時期は決めていない）。
+    // 年度のまとめて操作でも、最初は誰にもチェックを入れない（留年・院進の人を巻き込まないように）
+    var GRAD = { ids: [], sending: false };
+
+    function openGradDialogForGroup(key) {
+      var rows = visibleRows().filter(function (r) {
+        return r.canGraduate && (r.entryYear ? r.entryYear : '~unknown') === key;
+      });
+      openGradDialog(rows, false);
+    }
+
+    function openGradDialog(rows, checkAll) {
+      if (viewCacheLocked()) return;
+      rows = (rows || []).filter(function (r) { return r && r.canGraduate; });
+      if (!rows.length) return;
+      GRAD = { ids: rows.map(function (r) { return r.staff_id; }), sending: false };
+      var list = rows.map(function (r) {
+        var warn = r.courseCount ? '<span class="why">今学期の担当が ' + r.courseCount + ' コマあります。先に担当を外さないと卒業にできません。</span>' : '';
+        return '<li><label><input type="checkbox" data-gid="' + escapeAttr(r.staff_id) + '"' + (checkAll ? ' checked' : '') + '>' +
+          '<span>' + escapeHtml(r.name || '（氏名なし）') + ' <span class="sid">' + escapeHtml(r.studentNo || r.staff_id) + '</span></span></label>' +
+          warn + '</li>';
+      }).join('');
+      document.getElementById('gradDialogBody').innerHTML =
+        '<p class="hint">卒業にした人は、<b>ログインできなくなり</b>、代行の候補・依頼の DM・担当の選択肢から外れます。' +
+        '名簿の行と連絡先は消しません（過去の記録に名前を出すため）。あとから「卒業を取り消す」で戻せます。</p>' +
+        (rows.length > 1 ? '<p><button type="button" class="btn sm" onclick="gradCheckAll(true)">すべて選ぶ</button> ' +
+          '<button type="button" class="btn sm" onclick="gradCheckAll(false)">選択を外す</button></p>' : '') +
+        '<ul class="glist">' + list + '</ul><div id="gradDialogMsg" class="smsg"></div>';
+      var go = document.getElementById('gradDialogGo');
+      go.disabled = false;
+      go.textContent = '卒業にする';
+      var modal = document.getElementById('gradDialog');
+      modal.hidden = false;
+      document.body.classList.add('help-open');
+      dialogOpen(modal, modal.querySelector('input[type=checkbox]'));
+    }
+
+    function gradCheckAll(on) {
+      Array.prototype.forEach.call(document.querySelectorAll('#gradDialogBody input[data-gid]'), function (el) { el.checked = on; });
+    }
+
+    function closeGradDialog() {
+      var modal = document.getElementById('gradDialog');
+      if (modal.hidden || GRAD.sending) return;
+      modal.hidden = true;
+      document.body.classList.remove('help-open');
+      dialogClose(modal);
+    }
+
+    function gradDialogGo() {
+      if (viewCacheLocked() || GRAD.sending) return;
+      var ids = Array.prototype.filter.call(document.querySelectorAll('#gradDialogBody input[data-gid]'), function (el) {
+        return el.checked;
+      }).map(function (el) { return el.getAttribute('data-gid'); });
+      var msg = document.getElementById('gradDialogMsg');
+      if (!ids.length) { msg.innerHTML = '<div class="notice err">卒業にする人にチェックを入れてください。</div>'; return; }
+      askConfirm({
+        title: '卒業にする',
+        message: ids.length + ' 人を卒業にします。この人たちはログインできなくなり、代行の依頼も届かなくなります。',
+        ok: ids.length + ' 人を卒業にする',
+        danger: true
+      }, function (yes) {
+        if (!yes) return;
+        var go = document.getElementById('gradDialogGo');
+        GRAD.sending = true;
+        go.disabled = true;
+        go.textContent = '卒業にしています…';
+        google.script.run
+          .withSuccessHandler(function (res) {
+            GRAD.sending = false;
+            closeGradDialog();
+            showGradResult(res || { marked: [], skipped: [] });
+            viewCacheClear();
+            load();
+          })
+          .withFailureHandler(function (e) {
+            GRAD.sending = false;
+            go.disabled = false;
+            go.textContent = '卒業にする';
+            msg.innerHTML = '<div class="notice err">' + escapeHtml(e.message) + '</div>';
+          })
+          .markGraduated(ids);
+      });
+    }
+
+    // 結果は窓を閉じたあとも上の帯に残す。卒業にできなかった人は、理由ごとに並べる
+    function showGradResult(res) {
+      var html = '';
+      if (res.marked.length) html += escapeHtml(res.marked.length + ' 人を卒業にしました：' +
+        res.marked.map(function (m) { return m.name || m.staff_id; }).join('、'));
+      if (res.skipped.length) {
+        html += (html ? '<br>' : '') + '<b>卒業にできなかった人が ' + res.skipped.length + ' 人います。</b><br>' +
+          res.skipped.map(function (s) { return '・' + escapeHtml((s.name || s.staff_id) + '：' + s.why); }).join('<br>');
+      }
+      document.getElementById('rosterMsg').innerHTML =
+        '<div class="notice ' + (res.skipped.length ? 'warn' : 'ok') + '">' + (html || '変更はありませんでした。') + '</div>';
+    }
+
+    function unmarkGrad(staffId) {
+      if (viewCacheLocked()) return;
+      var r = rowById(staffId);
+      askConfirm({
+        title: '卒業を取り消す',
+        message: (r ? r.name : staffId) + ' さんを学生スタッフに戻します。またログインでき、代行の候補にも出るようになります。',
+        ok: '学生スタッフに戻す'
+      }, function (yes) {
+        if (!yes) return;
+        google.script.run
+          .withSuccessHandler(function (res) {
+            setRosterMsg('ok', (res && res.name ? res.name : '') + ' さんを学生スタッフに戻しました。');
+            viewCacheClear();
+            load();
+          })
+          .withFailureHandler(function (e) { setRosterMsg('err', '卒業を取り消せませんでした：' + e.message); })
+          .unmarkGraduated(staffId);
+      });
+    }
 
     // ===== スタッフを登録する（D64・D65・以前の「スタッフの登録」の画面）=====
     var KNOWN = {};     // 登録済みの学籍番号 → 氏名（貼った名簿の「登録済み」の印に使う。最後はサーバーが見分ける）

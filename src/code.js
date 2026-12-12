@@ -175,6 +175,8 @@ function lookupIdentity_(email) {
   if (!contact) return null;
 
   const staff = findRow_(SHEET.STAFFS, 'staff_id', contact.staff_id);
+  // 卒業・退職した人（issue #135）はログインさせない。学籍番号が残っていても「登録がありません」になる
+  if (staff && isGraduated_(staff.role)) return null;
   return {
     // staff_id は正規化して返す（Vacancy.gs 等が String().trim() 済みIDと === で比較するため、
     // contacts のセルが数値や前後空白付きだと自己除外・重複欠勤チェック・相方表示が不成立になる）。

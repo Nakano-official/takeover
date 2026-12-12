@@ -304,7 +304,7 @@ erDiagram
 |---|---|
 | `staff_id` | **PK** |
 | `name` | 氏名 |
-| `role` | `職員` / `学生` / `管理者`（職員の権限すべて＋学生スタッフとして勤務・D66）。判定は `Constants.gs` の `canActAsStaff_` / `worksAsStudent_` / `isStaffOnly_` を使い、値をじかに比べない |
+| `role` | `職員` / `学生` / `管理者`（職員の権限すべて＋学生スタッフとして勤務・D66）/ `卒業`（卒業・退職した学生。ログインできず、候補・DM・担当の選択肢・名簿の数から外れる・D72）。判定は `Constants.gs` の `canActAsStaff_` / `worksAsStudent_` / `isStaffOnly_` / `isGraduated_` を使い、値をじかに比べない |
 | `skills` | `テイク` / `介助` / 両方。**空＝全対応**（D9） |
 | `available_slots` | **テイクの**空きコマ。`月1,火3` 形式（列名は互換で据え置き・D32） |
 | `assist_slots` | **介助の**空きコマ。`月移動前3` のように移動枠も入る（D32） |
@@ -513,7 +513,7 @@ Chat の権限を書く必要がある（backlog 16）。
 1. `Session.getActiveUser().getEmail()` でログイン中のメールを取る
 2. メールが `@mail.ryukoku.ac.jp` なら「@より前」を大文字にして、**連絡先DBの `contacts.account` で引いて `staff_id` を得る**（D65）。
    ほかのドメインは名簿に同じ値があっても `null`。`account` 列が無ければ誰も特定しない（`email` 列で引く道は issue #113 で外した）
-3. メインDBの `staffs` を `staff_id` で引いて `role`（職員 / 学生 / 管理者）を得る
+3. メインDBの `staffs` を `staff_id` で引いて `role`（職員 / 学生 / 管理者）を得る。`卒業`（D72）なら `null`（連絡先が残っていても入れない）
 4. `contacts` に無ければ `null` ＝ 未登録。`doGet` が「登録がありません」の画面（支援室へ連絡する案内）を出す
 
 - **職員限定のサーバー関数は先頭で `requireStaff_()` を呼ぶ**、という規約にしてある。
