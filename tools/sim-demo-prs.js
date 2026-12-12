@@ -11,7 +11,8 @@
  *   5. アイコン（本番の Web アプリも使う favicon.png）は main のものだけ。PR のデモは ../../favicon.png を指す
  *   6. 作業用の git worktree を残さない
  *   7. CI の組み立て（--list・--assemble）：載せる PR はコミットのあるものだけ。PR のジョブが作ったデモは
- *      選んだ番号のフォルダのふつうのファイルだけを写す（シンボリックリンクは写さない・無ければ「作れませんでした」）
+ *      出所（source.json）が選んだ番号・コミットと合うものだけを、ふつうのファイルに限って写す
+ *      （シンボリックリンクは写さない・合わない・無ければ「作れませんでした」）
  *   8. PR へのコメント（comment-prs.js）：PR ごとに1つ。自分のコメントだけを書き換え、同じ中身なら何もしない。PR の題名は入れない
  */
 const fs = require('fs');
@@ -94,17 +95,26 @@ const picked = lst.status === 0 ? JSON.parse(fs.readFileSync(pickFile, 'utf8')) 
 check('--list はコミットのある PR だけを選ぶ', picked.map(function (p) { return p.number; }).join(',') === '912,911', (lst.stderr || '') + JSON.stringify(picked));
 check('--list はコミットをそのまま渡す', picked.length === 2 && picked[1].sha === SHA);
 
-// main のデモは [2] で dist/ にできている。PR のジョブの成果物の代わりに置き場を作る
+// main のデモは [2] で dist/ にできている。PR のジョブの成果物の代わりに置き場を作る（<番号>/site/ と <番号>/source.json）
 const sites = path.join(tmp, 'sites');
-fs.mkdirSync(path.join(sites, '911', 'staff'), { recursive: true });
-fs.writeFileSync(path.join(sites, '911', 'index.html'), '<html><body><a href="favicon.png">x</a></body></html>');
-fs.writeFileSync(path.join(sites, '911', 'staff', 'home.html'), '<html><head><link rel="icon" href="../favicon.png"></head><body>home</body></html>');
-fs.writeFileSync(path.join(sites, '911', 'favicon.png'), 'PR が置き換えようとしたアイコン');
+function prArtifact(root, number, sha, files) {
+  const dir = path.join(root, String(number));
+  Object.keys(files).forEach(function (f) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'site', f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'site', f), files[f]);
+  });
+  if (sha !== null) fs.writeFileSync(path.join(dir, 'source.json'), JSON.stringify({ number: number, sha: sha }));
+  return dir;
+}
+const d911 = prArtifact(sites, 911, SHA, {
+  'index.html': '<html><body><a href="favicon.png">x</a></body></html>',
+  'staff/home.html': '<html><head><link rel="icon" href="../favicon.png"></head><body>home</body></html>',
+  'favicon.png': 'PR が置き換えようとしたアイコン',
+});
 fs.writeFileSync(path.join(tmp, 'secret.txt'), 'このフォルダの外のファイル');
-fs.symlinkSync(path.join(tmp, 'secret.txt'), path.join(sites, '911', 'leak.txt'));
-fs.symlinkSync(tmp, path.join(sites, '911', 'leakdir'));
-fs.mkdirSync(path.join(sites, '999'), { recursive: true });   // 選んでいない番号
-fs.writeFileSync(path.join(sites, '999', 'index.html'), 'x');
+fs.symlinkSync(path.join(tmp, 'secret.txt'), path.join(d911, 'site', 'leak.txt'));
+fs.symlinkSync(tmp, path.join(d911, 'site', 'leakdir'));
+prArtifact(sites, 999, 'c'.repeat(40), { 'index.html': 'x' });   // 選んでいない番号
 const resultsFile = path.join(tmp, 'results.json');
 const asm = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites, resultsFile], { cwd: ROOT, encoding: 'utf8' });
 check('--assemble は成功する（作れなかった PR があっても止まらない）', asm.status === 0, (asm.stderr || '') + (asm.stdout || ''));
@@ -114,22 +124,50 @@ check('成果物の無い PR #912 は一覧に「作れませんでした」と�
 check('選んでいない番号（#999）は載せない', !fs.existsSync(path.join(DIST, 'pr', '999')));
 check('前の組み立ての PR（#901）は残らない', !fs.existsSync(path.join(DIST, 'pr', '901')));
 check('シンボリックリンクは写さない', !fs.existsSync(path.join(DIST, 'pr', '911', 'leak.txt')) && !fs.existsSync(path.join(DIST, 'pr', '911', 'leakdir')));
+check('出所（source.json）は公開するサイトに載せない', !fs.existsSync(path.join(DIST, 'pr', '911', 'source.json')));
 check('PR の側のアイコンは載せない', !fs.existsSync(path.join(DIST, 'pr', '911', 'favicon.png')) && read('pr/911/staff/home.html').indexOf('href="../../../favicon.png"') !== -1);
 check('PR の題名は HTML として埋めない（組み立て）', prIndex2.indexOf('<b>題名</b>') === -1 && prIndex2.indexOf('&lt;b&gt;題名') !== -1);
 const results = fs.existsSync(resultsFile) ? JSON.parse(fs.readFileSync(resultsFile, 'utf8')) : [];
 check('結果をコメント用に書き出す', JSON.stringify(results) === JSON.stringify([{ number: 912, sha: 'b'.repeat(40), ok: false }, { number: 911, sha: SHA, ok: true }]), JSON.stringify(results));
 
+// 出所が合わないもの（PR #140 のレビュー）：取り違えたデモを、そのコミットのデモとして載せない
+function assembleWith(label, setupFn) {
+  const root = fs.mkdtempSync(path.join(tmp, 'src-'));
+  setupFn(root);
+  const out = path.join(root, 'results.json');
+  const r = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, root, out], { cwd: ROOT, encoding: 'utf8' });
+  const res = r.status === 0 ? JSON.parse(fs.readFileSync(out, 'utf8')) : [];
+  const ok911 = res.filter(function (x) { return x.number === 911; })[0];
+  check(label, r.status === 0 && ok911 && ok911.ok === false && !fs.existsSync(path.join(DIST, 'pr', '911')) &&
+    /PR #911[^<]*（デモを作れませんでした）/.test(read('pr/index.html')), r.stderr + JSON.stringify(res));
+}
+assembleWith('別のコミットで作ったデモは載せない', function (root) { prArtifact(root, 911, 'd'.repeat(40), { 'index.html': 'x' }); });
+assembleWith('別の番号の出所が付いたデモは載せない', function (root) {
+  const dir = prArtifact(root, 911, SHA, { 'index.html': 'x' });
+  fs.writeFileSync(path.join(dir, 'source.json'), JSON.stringify({ number: 912, sha: SHA }));
+});
+assembleWith('出所の無いデモは載せない', function (root) { prArtifact(root, 911, null, { 'index.html': 'x' }); });
+assembleWith('出所がシンボリックリンクなら載せない', function (root) {
+  const dir = prArtifact(root, 911, null, { 'index.html': 'x' });
+  const real = path.join(root, 'real.json');
+  fs.writeFileSync(real, JSON.stringify({ number: 911, sha: SHA }));
+  fs.symlinkSync(real, path.join(dir, 'source.json'));
+});
+assembleWith('出所が読めないデモは載せない', function (root) {
+  const dir = prArtifact(root, 911, null, { 'index.html': 'x' });
+  fs.writeFileSync(path.join(dir, 'source.json'), '{');
+});
+
 const big = path.join(tmp, 'big');
-fs.mkdirSync(path.join(big, '911'), { recursive: true });
-fs.writeFileSync(path.join(big, '911', 'index.html'), 'x');
-const fd = fs.openSync(path.join(big, '911', 'huge.bin'), 'w');
+const dBig = prArtifact(big, 911, SHA, { 'index.html': 'x' });
+const fd = fs.openSync(path.join(dBig, 'site', 'huge.bin'), 'w');
 fs.ftruncateSync(fd, 51 * 1024 * 1024);
 fs.closeSync(fd);
 const asmBig = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, big], { cwd: ROOT, encoding: 'utf8' });
 check('大きすぎるデモは載せない（途中まで写したものも残さない）', asmBig.status === 0 && !fs.existsSync(path.join(DIST, 'pr', '911')) &&
   /PR #911[^<]*（デモを作れませんでした）/.test(read('pr/index.html')), asmBig.stderr);
-const noMain = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env) });
-check('同じ dist/ を組み立て直しても、いちばん上の PR へのリンクは1つ', noMain.status === 0 && read('index.html').split('href="pr/index.html"').length === 2, noMain.stderr);
+const again = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites], { cwd: ROOT, encoding: 'utf8' });
+check('同じ dist/ を組み立て直しても、いちばん上の PR へのリンクは1つ', again.status === 0 && read('index.html').split('href="pr/index.html"').length === 2, again.stderr);
 
 console.log('\n[5] PR へのコメント（comment-prs.js）');
 const BASE = 'https://example.github.io/takeover';

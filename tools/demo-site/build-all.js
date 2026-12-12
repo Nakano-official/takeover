@@ -5,8 +5,9 @@
  *     node tools/demo-site/build-all.js --list 全PR.json 載せるPR.json
  *       → 載せる PR を選んで書き出す（番号の正しいもの・新しい順に 20 件まで）。ジョブの matrix はこの番号で作る
  *     （PR ごとのジョブが、その PR のブランチで build.js を回して dist/ を成果物にする。ここは通らない）
- *     node tools/demo-site/build-all.js --assemble 載せるPR.json PRのサイトの置き場
- *       → dist/（main の build.js の結果）に、置き場/<番号>/ の PR のデモを pr/<番号>/ として足し、一覧を書く
+ *     node tools/demo-site/build-all.js --assemble 載せるPR.json PRのサイトの置き場 [結果.json]
+ *       → dist/（main の build.js の結果）に、置き場/<番号>/site/ の PR のデモを pr/<番号>/ として足し、一覧を書く。
+ *         置き場/<番号>/source.json（PR のジョブが添える出所）が選んだ番号・コミットと合わないものは載せない
  *     （公開のあと、comment-prs.js が各 PR にデモのリンクのコメントを付ける・書き換える）
  *
  * ■ 手元で試すとき（1回で全部）
@@ -197,7 +198,9 @@ function assembleMain(listFile, sitesDir, resultsFile) {
   fs.rmSync(path.join(DIST, 'pr'), { recursive: true, force: true });
   const results = prs.map(function (pr) {
     try {
-      placePrSite(pr, path.join(sitesDir || '', String(pr.number)));
+      const dir = path.join(sitesDir || '', String(pr.number));
+      checkSource(pr, dir);   // 選んだ PR の番号・コミットで作ったものか（取り違えを載せない）
+      placePrSite(pr, path.join(dir, 'site'));
       return { pr: pr, ok: true };
     } catch (e) {
       console.warn('⚠️ PR #' + pr.number + ' のデモは載せられませんでした：' + e.message);
@@ -208,6 +211,20 @@ function assembleMain(listFile, sitesDir, resultsFile) {
   report(results);
   if (resultsFile) {   // PR へのコメント（comment-prs.js）に渡す
     fs.writeFileSync(resultsFile, JSON.stringify(results.map(function (r) { return { number: r.pr.number, sha: r.pr.sha, ok: r.ok }; })));
+  }
+}
+
+/**
+ * PR のジョブが成果物に添えた出所（<番号>/source.json）が、選んだときの番号・コミットと合うか確かめる。合わなければ例外。
+ * 置き場は PR ごとのフォルダ <番号>/{site/, source.json}。別の PR の成果物と取り違えたら、ここで止まる（PR #140 のレビュー）
+ */
+function checkSource(pr, dir) {
+  const file = path.join(dir, 'source.json');
+  if (!isRealFile(file) || fs.lstatSync(file).size > 1024) throw new Error('出所（source.json）がありません');
+  let src;
+  try { src = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error('出所（source.json）が読めません'); }
+  if (!pr.sha || !src || src.number !== pr.number || src.sha !== pr.sha) {
+    throw new Error('出所が選んだ PR と合いません（' + JSON.stringify(src && { number: src.number, sha: src.sha }) + '）');
   }
 }
 

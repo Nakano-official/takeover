@@ -37,7 +37,7 @@ PR を開いた・更新した・閉じた（マージ含む）ときに作り�
   |---|---|---|
   | `build-main` | main のデモを作り、載せる PR を選ぶ（`build-all.js --list`）。PR の中身は動かさない | 読むだけ |
   | `build-pr` | PR ごとに、その PR のコミットで `build.js` を回す | **何も無し** |
-  | `publish` | main のデモに PR のデモを足す（`build-all.js --assemble`）。ふつうのファイルだけを、決まった大きさまで写す | 読むだけ |
+  | `publish` | main のデモに PR のデモを足す（`build-all.js --assemble`）。PR のジョブが添えた出所（番号・コミット）が選んだものと合うデモだけを、ふつうのファイルに限って決まった大きさまで写す | 読むだけ |
   | `deploy` | Pages に出す | Pages |
   | `comment` | 各 PR にデモのリンクのコメントを付ける・書き換える（`comment-prs.js`） | PR に書く |
 
