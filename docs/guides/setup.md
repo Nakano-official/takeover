@@ -195,32 +195,14 @@ Web App は `executeAs: USER_DEPLOYING`＝**最後にデプロイした人とし
 
 ---
 
-## 2.6 空きコマの業務別分離と移動介助の枠を入れる（D32・D33）
+## 2.6 2026-11 より前に足した列・行（片付け済み・issue #114）
 
-既存DBを使っている場合だけ必要（新規 `setupSpreadsheetsEmpty()` なら最初から入っている）。
+空きコマの業務別分離と移動介助の枠（D32・D33）、単発コマ（D27）、スキル（D9）、学期の表記（D16）などの
+移行の関数は、2026-12 に `Setup.js` から外した（issue #114）。本番DBではすべて実行済みで、
+新しく作るDB（`setupSpreadsheetsEmpty()`）には最初から入っている。
 
-1. **`clasp push` を先に済ませる**（エディタから実行できるのは push 済みのコードだけ）。
-2. GASエディタで **`migrateSlotsAndMovePeriods()`** を1回実行する。
-   内部で4つを正しい順番で呼ぶ（列を足してから行を挿入する必要があるため）。
-
-   | 順 | 関数 | 何をするか |
-   |---|---|---|
-   | 1 | `migrateAddPeriodSupportTypes()` | `periods.support_types`（空＝全業務） |
-   | 2 | `migrateAddPeriodLabel()` | `periods.label`（空＝「n限」） |
-   | 3 | `migrateAddMovePeriods()` | 移動介助の行を**1限の前と授業のあいだへ挿入** |
-   | 4 | `migrateAddAssistSlots()` | `staffs.assist_slots`（介助の空きコマ） |
-
-3. 実行ログの確認事項を見る。あわせてシートも目で確かめる。
-   - `periods` の並びが **「移動介助 → 1限 → 移動介助 → 2限 → …」** になっているか。
-     **行の順番がそのまま時間割の並び順**になる。先頭は1限の前（登校の付き添い）の枠
-     - ⚠️ この並びは**構築時にここで確定**させる。運用では誰も触らない（D40）。
-       枠の構成を変えるときは `Setup.js` の `CLASS_PERIOD_ROWS_` / `MOVE_AFTER_PERIODS` を
-       直してから `migrateAddMovePeriods()` を実行する
-   - `staffs.assist_slots` に `available_slots` の内容が**コピーされている**か
-
-> ⚠️ **`assist_slots` を空のまま運用しない。** 空の人は**介助の代行候補に一度も出てこない**。
-> エラーは出ず「なぜか誰にも通知が飛ばない」としてしか現れないので、移行直後に必ず確認する。
-> 移行後は各自がマイページの介助タブで実態に合わせて直す。
+これより古いDBを使うときは、外す直前の `Setup.js`（git の履歴）から関数を戻して、エディタで実行する。
+外した関数の一覧と、本番で済んでいるかを確かめる手がかりは、外した PR の説明にある。
 
 > **実行する人**：スクリプトの編集権限があり、スプレッドシート2つを開けるアカウントなら誰でもよい。
 > エディタからの実行は「デプロイした人」ではなく**実行した人**として動くので、
@@ -445,11 +427,9 @@ node tools/run-all.js    # 構文チェック＋全ロジック検証（数秒�
 3. 連絡先DB `contacts` の `S001` の `email` を自分のアドレスに変更 → 職員としてログイン。
 
 > デモと本番は**別のスプレッドシート**で運用すること。
-> 既存DBへの列追加マイグレーションは `migrateCoursesColumns()` / `migrateStaffsColumns()` /
-> `migrateStaffsPersonalCode()` / `migrateAddTermsSheet()` / `migratePeriodsTextFormat()` /
-> `migrateAddVacancyCloseNotifiedAt()`（D22）/ `migrateAddCourseDate()`（D27・単発コマ）/
-> **`migrateSlotsAndMovePeriods()`（D32・D33。上記2.6）**、
-> 2026-11 以降のもの（上記2.7）。
+> 既存DBへの列追加マイグレーションは `migrateAddTermsSheet()` /
+> `migrateAddVacancyCloseNotifiedAt()`（D22）と、2026-11 以降のもの（上記2.7）。
+> それより前のものは片付けた（上記2.6）。
 > いずれも冪等で、何度実行しても安全。
 >
 > 画面を見るだけなら、架空データの**公開デモ**（<https://nakano-official.github.io/takeover/>・D62）でも足りる。
