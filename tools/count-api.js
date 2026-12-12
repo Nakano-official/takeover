@@ -131,8 +131,9 @@ h.stub({
     getProjectTriggers() { return []; },
   },
   HtmlService: {
-    createTemplateFromFile() {
-      return { evaluate() { const o = { setTitle() { return o; }, setFaviconUrl() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
+    // 返した画面のファイル名を持たせる。doGet が「登録がありません」などへ分岐していないかを確かめるため（PR #139 のレビュー）
+    createTemplateFromFile(file) {
+      return { evaluate() { const o = { templateFile: file, setTitle() { return o; }, setFaviconUrl() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
     },
     createHtmlOutputFromFile(name) {
       const text = fs.readFileSync(path.join(SRC_DIR, name + '.html'), 'utf8');
@@ -254,8 +255,11 @@ const STU = 'S02';
 const STAFF = 'T01';
 const DM_MAX = h.value('DM_STATES_MAX');   // 名簿の「DM の承認を確かめる」が1回に聞ける人数
 
-run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }));
-run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true });
+// 本人確認が壊れて別の画面（登録がありません・はじめに・準備中など）へ分岐すると、少ない回数で終わって上限を通ってしまう。
+// シフト確認（home）が返ったことを確かめてから数える
+const openedHome = (r) => (r && r.templateFile === 'home' ? '' : 'シフト確認の画面が返りませんでした：' + (r && r.templateFile));
+run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }), { ok: openedHome });
+run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true, ok: openedHome });
 run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null));
 run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus(),
   { ok: (r) => (r && r.state === 'joined' ? '' : 'DM の状態が承認済みになりません：' + JSON.stringify(r)) });
