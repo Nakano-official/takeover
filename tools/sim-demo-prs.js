@@ -10,12 +10,16 @@
  *   4. PR の題名は画面にそのまま埋めない（HTML として読まれない）
  *   5. アイコン（本番の Web アプリも使う favicon.png）は main のものだけ。PR のデモは ../../favicon.png を指す
  *   6. 作業用の git worktree を残さない
+ *   7. CI の組み立て（--list・--assemble）：載せる PR はコミットのあるものだけ。PR のジョブが作ったデモは
+ *      選んだ番号のフォルダのふつうのファイルだけを写す（シンボリックリンクは写さない・無ければ「作れませんでした」）
+ *   8. PR へのコメント（comment-prs.js）：PR ごとに1つ。自分のコメントだけを書き換え、同じ中身なら何もしない。PR の題名は入れない
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { readPrs } = require('./demo-site/build-all');
+const comment = require('./demo-site/comment-prs');
 
 let fails = 0;
 function check(label, ok, detail) {
@@ -58,7 +62,7 @@ const read = function (p) { try { return fs.readFileSync(path.join(DIST, p), 'ut
 const top = read('index.html');
 const prIndex = read('pr/index.html');
 check('いちばん上（main）の一覧ができる', /<h1>支援室シフト管理 デモ<\/h1>/.test(top));
-check('いちばん上の一覧から PR の一覧へつながる', top.indexOf('href="pr/index.html"') !== -1 && top.indexOf('<!--PR_DEMOS-->') === -1);
+check('いちばん上の一覧から PR の一覧へつながる', top.split('href="pr/index.html"').length === 2);
 check('PR #901 のデモができる', fs.existsSync(path.join(DIST, 'pr', '901', 'staff', 'home.html')) && read('pr/901/index.html').length > 0);
 check('PR の一覧から PR #901 を開ける', prIndex.indexOf('href="901/index.html"') !== -1);
 check('作れなかった PR #902 は一覧に「作れませんでした」と出る', /PR #902[^<]*（デモを作れませんでした）/.test(prIndex) && !fs.existsSync(path.join(DIST, 'pr', '902')));
@@ -74,6 +78,93 @@ check('PR のデモの画面は main のアイコンを指す', prHome.indexOf('
 const wts = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT, encoding: 'utf8' });
 check('作業用の git worktree が残っていない', wts.split('\n').filter(function (l) { return /^worktree /.test(l); }).length === 1, wts);
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log('\n' + (fails ? '❌ ' + fails + ' 件失敗' : '✅ すべて成功'));
-process.exitCode = fails ? 1 : 0;
+console.log('\n[4] CI の組み立て（--list・--assemble）');
+const SHA = 'a'.repeat(40);
+const allFile = path.join(tmp, 'all.json');
+const pickFile = path.join(tmp, 'pick.json');
+fs.writeFileSync(allFile, JSON.stringify([
+  { number: 911, title: '<b>題名</b>', ref: 'refs/pull/911/head', sha: SHA },
+  { number: 912, title: '作れなかった', ref: 'refs/pull/912/head', sha: 'b'.repeat(40) },
+  { number: 913, title: 'コミットが無い', ref: 'refs/pull/913/head' },
+  { number: 914, title: 'コミットがおかしい', ref: 'refs/pull/914/head', sha: 'HEAD; rm -rf /' },
+]));
+const buildAll = path.join(__dirname, 'demo-site', 'build-all.js');
+const lst = spawnSync(process.execPath, [buildAll, '--list', allFile, pickFile], { cwd: ROOT, encoding: 'utf8' });
+const picked = lst.status === 0 ? JSON.parse(fs.readFileSync(pickFile, 'utf8')) : [];
+check('--list はコミットのある PR だけを選ぶ', picked.map(function (p) { return p.number; }).join(',') === '912,911', (lst.stderr || '') + JSON.stringify(picked));
+check('--list はコミットをそのまま渡す', picked.length === 2 && picked[1].sha === SHA);
+
+// main のデモは [2] で dist/ にできている。PR のジョブの成果物の代わりに置き場を作る
+const sites = path.join(tmp, 'sites');
+fs.mkdirSync(path.join(sites, '911', 'staff'), { recursive: true });
+fs.writeFileSync(path.join(sites, '911', 'index.html'), '<html><body><a href="favicon.png">x</a></body></html>');
+fs.writeFileSync(path.join(sites, '911', 'staff', 'home.html'), '<html><head><link rel="icon" href="../favicon.png"></head><body>home</body></html>');
+fs.writeFileSync(path.join(sites, '911', 'favicon.png'), 'PR が置き換えようとしたアイコン');
+fs.writeFileSync(path.join(tmp, 'secret.txt'), 'このフォルダの外のファイル');
+fs.symlinkSync(path.join(tmp, 'secret.txt'), path.join(sites, '911', 'leak.txt'));
+fs.symlinkSync(tmp, path.join(sites, '911', 'leakdir'));
+fs.mkdirSync(path.join(sites, '999'), { recursive: true });   // 選んでいない番号
+fs.writeFileSync(path.join(sites, '999', 'index.html'), 'x');
+const resultsFile = path.join(tmp, 'results.json');
+const asm = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites, resultsFile], { cwd: ROOT, encoding: 'utf8' });
+check('--assemble は成功する（作れなかった PR があっても止まらない）', asm.status === 0, (asm.stderr || '') + (asm.stdout || ''));
+const prIndex2 = read('pr/index.html');
+check('PR #911 のデモが載る', read('pr/911/staff/home.html').indexOf('<strong>PR #911</strong>') !== -1);
+check('成果物の無い PR #912 は一覧に「作れませんでした」と出る', /PR #912[^<]*（デモを作れませんでした）/.test(prIndex2) && !fs.existsSync(path.join(DIST, 'pr', '912')));
+check('選んでいない番号（#999）は載せない', !fs.existsSync(path.join(DIST, 'pr', '999')));
+check('前の組み立ての PR（#901）は残らない', !fs.existsSync(path.join(DIST, 'pr', '901')));
+check('シンボリックリンクは写さない', !fs.existsSync(path.join(DIST, 'pr', '911', 'leak.txt')) && !fs.existsSync(path.join(DIST, 'pr', '911', 'leakdir')));
+check('PR の側のアイコンは載せない', !fs.existsSync(path.join(DIST, 'pr', '911', 'favicon.png')) && read('pr/911/staff/home.html').indexOf('href="../../../favicon.png"') !== -1);
+check('PR の題名は HTML として埋めない（組み立て）', prIndex2.indexOf('<b>題名</b>') === -1 && prIndex2.indexOf('&lt;b&gt;題名') !== -1);
+const results = fs.existsSync(resultsFile) ? JSON.parse(fs.readFileSync(resultsFile, 'utf8')) : [];
+check('結果をコメント用に書き出す', JSON.stringify(results) === JSON.stringify([{ number: 912, sha: 'b'.repeat(40), ok: false }, { number: 911, sha: SHA, ok: true }]), JSON.stringify(results));
+
+const big = path.join(tmp, 'big');
+fs.mkdirSync(path.join(big, '911'), { recursive: true });
+fs.writeFileSync(path.join(big, '911', 'index.html'), 'x');
+const fd = fs.openSync(path.join(big, '911', 'huge.bin'), 'w');
+fs.ftruncateSync(fd, 51 * 1024 * 1024);
+fs.closeSync(fd);
+const asmBig = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, big], { cwd: ROOT, encoding: 'utf8' });
+check('大きすぎるデモは載せない（途中まで写したものも残さない）', asmBig.status === 0 && !fs.existsSync(path.join(DIST, 'pr', '911')) &&
+  /PR #911[^<]*（デモを作れませんでした）/.test(read('pr/index.html')), asmBig.stderr);
+const noMain = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sites], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env) });
+check('同じ dist/ を組み立て直しても、いちばん上の PR へのリンクは1つ', noMain.status === 0 && read('index.html').split('href="pr/index.html"').length === 2, noMain.stderr);
+
+console.log('\n[5] PR へのコメント（comment-prs.js）');
+const BASE = 'https://example.github.io/takeover';
+const okBody = comment.commentBody({ number: 911, sha: SHA, ok: true }, BASE);
+check('コメントに PR のデモのリンクとコミットが入る', okBody.indexOf(BASE + '/pr/911/') !== -1 && okBody.indexOf('`aaaaaaa`') !== -1 && okBody.indexOf(comment.MARKER) === 0);
+const ngBody = comment.commentBody({ number: 912, sha: 'b'.repeat(40), ok: false }, BASE + '/');
+check('作れなかった PR にはそう書く（リンクは出さない）', ngBody.indexOf('作れませんでした') !== -1 && ngBody.indexOf('/pr/912/') === -1);
+check('自分（github-actions）の印つきコメントだけを見つける', comment.findOwn([
+  { id: 1, user: { login: 'someone' }, body: comment.MARKER + ' まね' },
+  { id: 2, user: { login: comment.BOT_LOGIN }, body: 'ほかのボットのコメント' },
+  { id: 3, user: { login: comment.BOT_LOGIN }, body: comment.MARKER + '\n前の中身' },
+]).id === 3);
+check('無ければ付ける・同じなら何もしない・違えば書き換える',
+  comment.plan(null, 'a').action === 'create' && comment.plan({ id: 3, body: 'a' }, 'a').action === 'skip' && comment.plan({ id: 3, body: 'b' }, 'a').action === 'update');
+
+const calls = [];
+const store = { 911: [{ id: 50, user: { login: comment.BOT_LOGIN }, body: comment.MARKER + '\n古い中身' }], 912: [], 913: [{ id: 70, user: { login: comment.BOT_LOGIN }, body: comment.commentBody({ number: 913, sha: SHA, ok: true }, BASE) }] };
+function fakeFetch(url, opt) {
+  calls.push(opt.method + ' ' + url.replace('https://api.github.com', ''));
+  const m = url.match(/issues\/(\d+)\/comments/);
+  if (opt.method === 'GET') {
+    if (m && m[1] === '914') return Promise.resolve({ ok: false, status: 404 });
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(store[m[1]] || []); } });
+  }
+  return Promise.resolve({ ok: true, status: 201, json: function () { return Promise.resolve({}); } });
+}
+comment.commentAll({ fetch: fakeFetch, token: 't', repo: 'o/r', baseUrl: BASE, results: [
+  { number: 911, sha: SHA, ok: true }, { number: 912, sha: SHA, ok: false }, { number: 913, sha: SHA, ok: true }, { number: 914, sha: SHA, ok: true },
+] }).then(function (failed) {
+  check('前のコメントは書き換える（#911）', calls.indexOf('PATCH /repos/o/r/issues/comments/50') !== -1);
+  check('無ければ付ける（#912）', calls.indexOf('POST /repos/o/r/issues/912/comments') !== -1);
+  check('同じ中身なら書かない（#913）', calls.filter(function (c) { return /913|\/70$/.test(c) && c.indexOf('GET') !== 0; }).length === 0);
+  check('1つの PR で失敗してもほかは続け、失敗を数える（#914）', failed === 1, failed);
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log('\n' + (fails ? '❌ ' + fails + ' 件失敗' : '✅ すべて成功'));
+  process.exitCode = fails ? 1 : 0;
+});

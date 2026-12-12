@@ -7,9 +7,19 @@
 #
 # PR のきっかけは pull_request ではなく pull_request_target にしている。
 #   - pull_request だと main 以外の参照で動くので、github-pages の環境（main からしか出せない）に弾かれる
-#   - pull_request_target は main のこのファイルで動く。PR の中身を動かすのは build-all.js の中の
-#     git worktree だけで、このリポジトリの中のブランチの PR に限る（フォークからの PR は動かさない）
-#   - そのため、このファイル自体の変更は main に入るまで PR では効かない
+#   - pull_request_target は main のこのファイルで動く。そのため、このファイル自体の変更は main に入るまで PR では効かない
+#   - 動かす PR はこのリポジトリの中のブランチのものに限る（フォークからの PR は動かさない）
+#
+# PR の中身（build.js）は信用しないので、ジョブを分けている（PR #140 のレビュー）：
+#   build-main … main を取り出して main のデモを作り、載せる PR を選ぶ。PR の中身は動かさない
+#   build-pr   … PR ごとに、その PR のブランチで build.js を回す。権限は何も渡さない。落ちても全体は止めない
+#   publish    … main を取り出し直し、main のデモ（成果物の ID で受け取る）に PR のデモを足す
+#   deploy     … Pages に出す。Pages の権限を持つのはここだけ
+#   comment    … 出したあと、各 PR にその PR のデモのリンクをコメントで知らせる（PR ごとに1つ、push のたびに書き換え）。
+#                PR へ書く権限を持つのはここだけで、main の comment-prs.js だけを動かす
+# PR のジョブは同じ実行の成果物を書き換えられるかもしれないので、main のデモと PR の一覧は名前ではなく ID で受け取る
+# （書き換えられたら ID が変わって publish が止まる。main のデモがすり替わって出ることはない）。
+# PR のデモどうしは分けきれない（ある PR のジョブが別の PR のデモを書き換えうる）。どれも架空データのマージ前の画面。
 #
 # 初回だけ：リポジトリの Settings → Pages → Build and deployment → Source を「GitHub Actions」にする。
 name: demo-site
@@ -29,55 +39,164 @@ on:
     types: [opened, reopened, synchronize, closed]
   workflow_dispatch:
 
-# PR の中身（build.js）が動くジョブには、書き込みの権限を渡さない。Pages へ出すのは deploy だけ
-permissions:
-  contents: read
+# ジョブごとに権限を絞る。いちばん上は何も渡さない
+permissions: {}
 
 concurrency:
   group: demo-site
   cancel-in-progress: true
 
 jobs:
-  build:
+  build-main:
     runs-on: ubuntu-latest
-    # 1つの PR は build-all.js が3分で打ち切る（最大20件）。ここは全体の最後の歯止め
-    timeout-minutes: 75
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      matrix: ${{ steps.prs.outputs.matrix }}
+      prs-id: ${{ steps.prs-upload.outputs.artifact-id }}
+      main-id: ${{ steps.main-upload.outputs.artifact-id }}
     steps:
-      # 部品はどれも Node.js 24 で動く版（2026-11-16 に更新）
-      # pull_request_target でも main を取り出す（ref を指定しない）。トークンは .git に残さない（PR の中身から読めないように）
+      # 部品はどれも Node.js 24 で動く版（2026-11-16 に更新。成果物の受け渡しは 2026-12-12 に追加）
+      # pull_request_target でも main を取り出す（ref を指定しない）。トークンは .git に残さない
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # 開いている PR のうち、このリポジトリの中のブランチのものだけを取ってくる
-      - name: 開いている PR を読む
+      # 開いている PR のうち、このリポジトリの中のブランチのものだけ。新しい順に 20 件まで（build-all.js --list）
+      - name: 載せる PR を選ぶ
+        id: prs
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          mkdir -p "$RUNNER_TEMP/demo-prs"
           gh api "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '[.[] | select(.head.repo.full_name == env.REPO) | {number, title, ref: ("refs/demo-pr/" + (.number | tostring))}]' \
-            > "$RUNNER_TEMP/prs.json"
-          for n in $(jq -r '.[].number' "$RUNNER_TEMP/prs.json"); do
-            git fetch --no-tags --depth=1 origin "+refs/pull/$n/head:refs/demo-pr/$n" || echo "PR #$n を取ってこられませんでした"
-          done
-      # Node の標準モジュールだけで動く（npm install は要らない）。1つの PR が作れなくても全体は止めない
-      - run: node tools/demo-site/build-all.js "$RUNNER_TEMP/prs.json"
+            --jq '[.[] | select(.head.repo.full_name == env.REPO) | {number, title, sha: .head.sha, ref: ("refs/pull/" + (.number | tostring) + "/head")}]' \
+            > "$RUNNER_TEMP/all-prs.json"
+          node tools/demo-site/build-all.js --list "$RUNNER_TEMP/all-prs.json" "$RUNNER_TEMP/demo-prs/prs.json"
+          echo "matrix=$(jq -c '[.[] | {pr: .number, sha}]' "$RUNNER_TEMP/demo-prs/prs.json")" >> "$GITHUB_OUTPUT"
+      - id: prs-upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-prs
+          path: ${{ runner.temp }}/demo-prs
+          retention-days: 1
+          if-no-files-found: error
+      # Node の標準モジュールだけで動く（npm install は要らない）
+      - run: node tools/demo-site/build.js
         env:
           TZ: Asia/Tokyo
+      - id: main-upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-main
+          path: tools/demo-site/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  build-pr:
+    needs: build-main
+    if: needs.build-main.outputs.matrix != '[]'
+    name: build-pr (#${{ matrix.pr }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    # PR の中身が動くので、権限は何も渡さない。1つの PR が作れなくても全体は止めない
+    permissions: {}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include: ${{ fromJSON(needs.build-main.outputs.matrix) }}
+    steps:
+      # 選んだときの PR の先頭のコミットを取り出す（コメントに書くコミットと同じにする）
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # 古いブランチには build.js が無い。ふだんは数秒で終わるので3分で打ち切る
+      - name: この PR の build.js で書き出す
+        env:
+          TZ: Asia/Tokyo
+          PR_NUMBER: ${{ matrix.pr }}
+        run: |
+          if [ ! -f tools/demo-site/build.js ]; then
+            echo "この PR のブランチには tools/demo-site/build.js がありません（古いブランチ）"
+            exit 1
+          fi
+          timeout --signal=KILL 180 node tools/demo-site/build.js
+          mkdir -p "$RUNNER_TEMP/demo-pr"
+          mv tools/demo-site/dist "$RUNNER_TEMP/demo-pr/$PR_NUMBER"
+      # 成果物の中は <番号>/… にする（publish で番号ごとのフォルダに並ぶように）
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-pr-${{ matrix.pr }}
+          path: ${{ runner.temp }}/demo-pr
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [build-main, build-pr]
+    # PR のジョブが落ちても・無くても、main のデモができていれば出す
+    if: ${{ !cancelled() && needs.build-main.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      results-id: ${{ steps.results-upload.outputs.artifact-id }}
+    steps:
+      # 組み立てに使う build-all.js は main のもの
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-main.outputs.main-id }}
+          path: tools/demo-site/dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-main.outputs.prs-id }}
+          path: ${{ runner.temp }}/demo-prs
+          merge-multiple: true
+      - if: needs.build-main.outputs.matrix != '[]'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: demo-pr-*
+          path: ${{ runner.temp }}/demo-pr
+          merge-multiple: true
+      # PR のデモは、選んだ番号のフォルダのふつうのファイルだけを決まった大きさまで写す。作れなかった PR は一覧にそう出す
+      - run: |
+          mkdir -p "$RUNNER_TEMP/demo-results"
+          node tools/demo-site/build-all.js --assemble "$RUNNER_TEMP/demo-prs/prs.json" "$RUNNER_TEMP/demo-pr" "$RUNNER_TEMP/demo-results/results.json"
+      - id: results-upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-results
+          path: ${{ runner.temp }}/demo-results
+          retention-days: 1
+          if-no-files-found: error
       # v4 から . で始まるファイル（.nojekyll）は載らないが、Actions から公開する方式では要らない
       - uses: actions/upload-pages-artifact@v5
         with:
           path: tools/demo-site/dist
 
   deploy:
-    needs: build
+    needs: publish
     runs-on: ubuntu-latest
+    outputs:
+      page-url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       pages: write
       id-token: write
@@ -87,3 +206,29 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  comment:
+    needs: [build-main, publish, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.build-main.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # main の comment-prs.js だけを動かす（PR の中身は取り出さない）
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.publish.outputs.results-id }}
+          path: ${{ runner.temp }}/demo-results
+          merge-multiple: true
+      - run: node tools/demo-site/comment-prs.js "$RUNNER_TEMP/demo-results/results.json" "$PAGE_URL"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ needs.deploy.outputs.page-url }}

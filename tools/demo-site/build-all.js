@@ -1,19 +1,25 @@
 /**
- * 公開デモをまとめて書き出す：いちばん上は今のチェックアウト（main）、開いている PR は /pr/<番号>/（issue #120）
+ * 公開デモをまとめて書き出す：いちばん上は main、開いている PR は /pr/<番号>/（issue #120）
  *
+ * ■ CI（.github/workflows/demo-site.yml）では3つのジョブに分けて使う
+ *     node tools/demo-site/build-all.js --list 全PR.json 載せるPR.json
+ *       → 載せる PR を選んで書き出す（番号の正しいもの・新しい順に 20 件まで）。ジョブの matrix はこの番号で作る
+ *     （PR ごとのジョブが、その PR のブランチで build.js を回して dist/ を成果物にする。ここは通らない）
+ *     node tools/demo-site/build-all.js --assemble 載せるPR.json PRのサイトの置き場
+ *       → dist/（main の build.js の結果）に、置き場/<番号>/ の PR のデモを pr/<番号>/ として足し、一覧を書く
+ *     （公開のあと、comment-prs.js が各 PR にデモのリンクのコメントを付ける・書き換える）
+ *
+ * ■ 手元で試すとき（1回で全部）
  *     node tools/demo-site/build-all.js prs.json
- *     → tools/demo-site/dist/（いちばん上 = main）・dist/pr/<番号>/（PR ごと）・dist/pr/index.html（PR の一覧）
+ *     → main（今のチェックアウト）の build.js を回し、PR ごとに git worktree で取り出してその PR の build.js を回す
  *
- * prs.json は [{ "number": 123, "title": "…", "ref": "refs/demo-pr/123" }, …]。
- * .github/workflows/demo-site.yml が GitHub から開いている PR を読んで作る（このリポジトリの中のブランチの PR だけ）。
- * ref は手元にある git の参照（ブランチ・コミット）なら何でもよい。手元で試すときはブランチ名を書けばよい。
- *
- * ■ しくみ
- *   PR ごとに git worktree でそのコミットを取り出し、**その PR の** build.js を回して dist/ を写す。
- *   画面も架空データも PR の側のものになるので、マージした後の見え方がそのまま出る。
- *   1つの PR が作れなくても（古いブランチで build.js が無い・落ちる・3分で終わらない）全体は止めず、一覧に「作れませんでした」と出す。
+ * prs.json は [{ "number": 123, "title": "…", "ref": "refs/pull/123/head", "sha": "（PR の先頭のコミット）" }, …]。
+ * sha は CI で使う（PR のジョブはこのコミットを取り出す）。ref は手元で試すときだけ使う（手元にある git の参照なら何でもよい。ブランチ名を書けばよい）。
  *
  * ■ 気をつけること
+ *   - PR の中身（build.js）は信用しない。CI では書き込み権限の無い別のジョブで回し、出てきたファイルも
+ *     ふつうのファイルだけを、決まった大きさまで写す（シンボリックリンクは写さない）
+ *   - 1つの PR が作れなくても（古いブランチで build.js が無い・落ちる・3分で終わらない）全体は止めず、一覧に「作れませんでした」と出す
  *   - PR のデモも誰でも見られる（マージ前の画面も公開される）。載るのは架空データ（demo-data.js）だけ
  *   - favicon.png（本番の Web アプリも使う）はいちばん上（main）のものだけ。PR の側では置き換わらない
  */
@@ -26,6 +32,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const DIST = path.join(__dirname, 'dist');
 const MAX_PRS = 20;   // 一度に載せる PR の数の上限（作り直しが長くなりすぎないように）
 const PR_BUILD_TIMEOUT_MS = 3 * 60 * 1000;   // 1つの PR の build.js の時間の上限。超えたら作れなかった扱いにして次へ（ふだんは数秒）
+const PR_SITE_MAX_FILES = 5000;   // 1つの PR のデモに写すファイルの数の上限（main はおよそ 200）
+const PR_SITE_MAX_BYTES = 50 * 1024 * 1024;   // 同じく大きさの上限（main はおよそ 8MB）
 
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -45,7 +53,10 @@ function readPrs(file) {
     return true;
   }).sort(function (a, b) { return b.number - a.number; })   // 新しい PR から
     .slice(0, MAX_PRS)
-    .map(function (p) { return { number: Number(p.number), title: String(p.title || ''), ref: p.ref }; });
+    .map(function (p) {
+      const sha = /^[0-9a-f]{40}$/.test(p.sha || '') ? p.sha : '';   // CI では PR の先頭のコミット。手元では無くてよい
+      return { number: Number(p.number), title: String(p.title || ''), ref: p.ref, sha: sha };
+    });
 }
 
 function run(cmd, args, cwd, timeoutMs) {
@@ -55,7 +66,7 @@ function run(cmd, args, cwd, timeoutMs) {
   });
 }
 
-/** 1つの PR のデモを dist/pr/<番号>/ に書き出す。作れたら true */
+/** 手元：1つの PR を git worktree で取り出してその PR の build.js を回し、dist/pr/<番号>/ に載せる。作れたら true */
 function buildPr(pr, workRoot) {
   const wt = path.join(workRoot, 'pr-' + pr.number);
   try {
@@ -68,12 +79,7 @@ function buildPr(pr, workRoot) {
       if (e.code === 'ETIMEDOUT' || e.signal === 'SIGKILL') throw new Error('build.js が ' + (PR_BUILD_TIMEOUT_MS / 60000) + ' 分で終わりませんでした');
       throw e;
     }
-    const out = path.join(DIST, 'pr', String(pr.number));
-    fs.rmSync(out, { recursive: true, force: true });
-    fs.cpSync(path.join(wt, 'tools', 'demo-site', 'dist'), out, { recursive: true });
-    fs.rmSync(path.join(out, 'favicon.png'), { force: true });   // アイコンは main のもの（../../favicon.png）を使う
-    markPrDemo(out, pr);
-    console.log('✅ PR #' + pr.number + ' のデモ → pr/' + pr.number + '/');
+    placePrSite(pr, path.join(wt, 'tools', 'demo-site', 'dist'));
     return true;
   } catch (e) {
     const msg = (e.stderr && String(e.stderr).trim()) || e.message;
@@ -82,6 +88,43 @@ function buildPr(pr, workRoot) {
   } finally {
     try { run('git', ['worktree', 'remove', '--force', wt], ROOT); } catch (e) { /* 作る前に落ちたときは無い */ }
   }
+}
+
+/** 書き出された PR のデモ（src）を dist/pr/<番号>/ に写し、印を付ける。だめなら例外 */
+function placePrSite(pr, src) {
+  if (!isRealDir(src) || !isRealFile(path.join(src, 'index.html'))) throw new Error('書き出したデモ（index.html）が見つかりません');
+  const out = path.join(DIST, 'pr', String(pr.number));
+  fs.rmSync(out, { recursive: true, force: true });
+  try {
+    copyPlainFiles(src, out, { files: 0, bytes: 0 });
+    fs.rmSync(path.join(out, 'favicon.png'), { force: true });   // アイコンは main のもの（../../favicon.png）を使う
+    markPrDemo(out, pr);
+  } catch (e) {
+    fs.rmSync(out, { recursive: true, force: true });   // 途中まで写したものは載せない
+    throw e;
+  }
+  console.log('✅ PR #' + pr.number + ' のデモ → pr/' + pr.number + '/');
+}
+
+function isRealDir(p) { try { return fs.lstatSync(p).isDirectory(); } catch (e) { return false; } }
+function isRealFile(p) { try { return fs.lstatSync(p).isFile(); } catch (e) { return false; } }
+
+/** ふつうのファイルとフォルダだけを写す（シンボリックリンクなどは飛ばす）。数と大きさの上限を超えたら例外 */
+function copyPlainFiles(src, dest, count) {
+  fs.mkdirSync(dest, { recursive: true });
+  fs.readdirSync(src, { withFileTypes: true }).forEach(function (ent) {
+    const from = path.join(src, ent.name);
+    const to = path.join(dest, ent.name);
+    const st = fs.lstatSync(from);
+    if (st.isDirectory()) { copyPlainFiles(from, to, count); return; }
+    if (!st.isFile()) return;   // シンボリックリンク・特殊なファイルは載せない
+    count.files += 1;
+    count.bytes += st.size;
+    if (count.files > PR_SITE_MAX_FILES || count.bytes > PR_SITE_MAX_BYTES) {
+      throw new Error('デモが大きすぎます（' + PR_SITE_MAX_FILES + ' ファイル・' + (PR_SITE_MAX_BYTES / 1024 / 1024) + 'MB まで）');
+    }
+    fs.copyFileSync(from, to);
+  });
 }
 
 /** PR のデモの各画面に「PR #◯ のデモ」と分かる印を付け、アイコンを main のものにする */
@@ -134,22 +177,68 @@ function writePrIndex(results) {
   const link = '<p class="lead"><a href="pr/index.html">開いている PR のデモ（マージ前の画面）</a>' +
     (results.length ? '：' + results.filter(function (r) { return r.ok; }).length + ' 件' : '') + '</p>';
   const before = fs.readFileSync(top, 'utf8');
-  const after = before.replace('<!--PR_DEMOS-->', function () { return link; });
-  if (after === before) throw new Error('index.html に <!--PR_DEMOS--> がありません（tools/demo-site/index.html を確かめてください）');
-  fs.writeFileSync(top, after);
+  // 印ごと書き換える（同じ dist/ を組み立て直しても前のリンクが重ならない）
+  const slot = /<!--PR_DEMOS-->(?:[\s\S]*?<!--\/PR_DEMOS-->)?/;
+  if (!slot.test(before)) throw new Error('index.html に <!--PR_DEMOS--> がありません（tools/demo-site/index.html を確かめてください）');
+  fs.writeFileSync(top, before.replace(slot, function () { return '<!--PR_DEMOS-->' + link + '<!--/PR_DEMOS-->'; }));
 }
 
-function main() {
-  const prs = readPrs(process.argv[2]);
+/** CI：載せる PR を選んで書き出す（matrix の番号と、一覧に出す題名の元） */
+function listMain(inFile, outFile) {
+  const prs = readPrs(inFile).filter(function (p) { return p.sha; });   // CI ではコミットで取り出すので、無いものは載せない
+  fs.writeFileSync(outFile, JSON.stringify(prs));
+  console.log('載せる PR：' + (prs.map(function (p) { return '#' + p.number; }).join(' ') || 'なし'));
+}
+
+/** CI：dist/（main）に、PR ごとのジョブが作ったデモ（sitesDir/<番号>/）を足す */
+function assembleMain(listFile, sitesDir, resultsFile) {
+  if (!isRealFile(path.join(DIST, 'index.html'))) throw new Error('dist/index.html がありません（main のデモを先に置いてください）');
+  const prs = readPrs(listFile);
+  fs.rmSync(path.join(DIST, 'pr'), { recursive: true, force: true });
+  const results = prs.map(function (pr) {
+    try {
+      placePrSite(pr, path.join(sitesDir || '', String(pr.number)));
+      return { pr: pr, ok: true };
+    } catch (e) {
+      console.warn('⚠️ PR #' + pr.number + ' のデモは載せられませんでした：' + e.message);
+      return { pr: pr, ok: false };
+    }
+  });
+  writePrIndex(results);
+  report(results);
+  if (resultsFile) {   // PR へのコメント（comment-prs.js）に渡す
+    fs.writeFileSync(resultsFile, JSON.stringify(results.map(function (r) { return { number: r.pr.number, sha: r.pr.sha, ok: r.ok }; })));
+  }
+}
+
+/** 手元：1回で全部作る */
+function localMain(listFile) {
+  const prs = readPrs(listFile);
   run(process.execPath, [path.join(__dirname, 'build.js')], ROOT);   // いちばん上（main）。dist/ を作り直す
   console.log('✅ main のデモ → dist/');
   const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-pr-'));
   const results = prs.map(function (pr) { return { pr: pr, ok: buildPr(pr, workRoot) }; });
   fs.rmSync(workRoot, { recursive: true, force: true });
   writePrIndex(results);
+  report(results);
+}
+
+function report(results) {
   console.log('✅ 開いている PR のデモ ' + results.filter(function (r) { return r.ok; }).length + ' / ' + results.length + ' 件 → dist/pr/index.html');
 }
 
-if (require.main === module) main();
+function main(argv) {
+  if (argv[0] === '--list') {
+    if (!argv[1] || !argv[2]) throw new Error('使い方：build-all.js --list 全PR.json 載せるPR.json');
+    return listMain(argv[1], argv[2]);
+  }
+  if (argv[0] === '--assemble') {
+    if (!argv[1] || !argv[2]) throw new Error('使い方：build-all.js --assemble 載せるPR.json PRのサイトの置き場 [結果.json]');
+    return assembleMain(argv[1], argv[2], argv[3]);
+  }
+  return localMain(argv[0]);
+}
+
+if (require.main === module) main(process.argv.slice(2));
 
 module.exports = { readPrs, escapeHtml };
