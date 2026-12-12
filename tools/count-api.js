@@ -4,6 +4,8 @@
  *     node tools/count-api.js             # 操作ごとの合計の表
  *     node tools/count-api.js --detail    # 呼び出しの内訳と、読んだシートの順番も出す
  *     N_EXTRA=100 node tools/count-api.js # 足す架空の学生の数（候補の人数・既定 50）
+ *     node tools/count-api.js --check     # 主な操作のシートの回数が上限（下の BUDGET）を超えたら失敗する
+ *                                         # （tools/sim-api-budget.js が run-all からこれを呼ぶ・issue #114 の項目1）
  *
  * ■ なぜ数えるのか
  *   GAS の遅さは、データの量よりも呼び出しの回数で決まる（シートを開く・読む・書くが1回 0.2〜0.4 秒・2026-10-28 実測）。
@@ -47,7 +49,30 @@ global.Date = fixedDate(Date, NOW_MS);
 const { Harness, SRC_DIR } = require('./gas-harness');
 
 const DETAIL = process.argv.indexOf('--detail') !== -1;
-const N_EXTRA = Number(process.env.N_EXTRA || 50);
+const CHECK = process.argv.indexOf('--check') !== -1;
+// 上限を見るときは人数を固定する（人数を変えると、比べる物差しが変わる）
+const N_EXTRA = CHECK ? 50 : Number(process.env.N_EXTRA || 50);
+
+/**
+ * 主な操作の、シートの呼び出し回数の上限（--check・issue #114）。
+ * 2026-12-12 の main の回数そのまま。**増えたら失敗**して、遅くなる変更に PR の時点で気づけるようにする。
+ *   - 減らす変更を入れたら、ここも新しい回数に下げる（下げないと、あとで元に戻っても気づけない）
+ *   - どうしても増やすときは、増やす理由を PR に書いてから上げる
+ * 操作の名前（表の右の列）の頭で引く。名前を変えたらここも直す（見つからない上限も失敗にする）
+ */
+const BUDGET = [
+  ['画面を開く（doGet・本人確認キャッシュあり）', 0],
+  ['画面を開く（doGet・本人確認キャッシュなし）', 6],
+  ['シフト確認の中身（getTimetable）', 15],
+  ['欠勤連絡を出す（submitAbsence', 23],
+  ['回答の画面の中身（getVacancyForRespond）', 11],
+  ['承諾する（respondToVacancy', 25],
+  ['欠員一覧（getOpenVacancies）', 9],
+  ['欠員補充管理の中身（getVacanciesForManage）', 16],
+  ['締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', 7],   // 1日 144 回まわるので、1回増えると 144 回増える
+  ['マイページの中身（getMyProfile）', 8],
+  ['スタッフ名簿の中身（getStaffRoster）', 10],
+];
 
 // ── 数える ──
 let C = {};
@@ -106,8 +131,9 @@ h.stub({
     getProjectTriggers() { return []; },
   },
   HtmlService: {
-    createTemplateFromFile() {
-      return { evaluate() { const o = { setTitle() { return o; }, setFaviconUrl() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
+    // 返した画面のファイル名を持たせる。doGet が「登録がありません」などへ分岐していないかを確かめるため（PR #139 のレビュー）
+    createTemplateFromFile(file) {
+      return { evaluate() { const o = { templateFile: file, setTitle() { return o; }, setFaviconUrl() { return o; }, addMetaTag() { return o; }, setXFrameOptionsMode() { return o; } }; return o; } };
     },
     createHtmlOutputFromFile(name) {
       const text = fs.readFileSync(path.join(SRC_DIR, name + '.html'), 'utf8');
@@ -229,8 +255,11 @@ const STU = 'S02';
 const STAFF = 'T01';
 const DM_MAX = h.value('DM_STATES_MAX');   // 名簿の「DM の承認を確かめる」が1回に聞ける人数
 
-run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }));
-run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true });
+// 本人確認が壊れて別の画面（登録がありません・はじめに・準備中など）へ分岐すると、少ない回数で終わって上限を通ってしまう。
+// シフト確認（home）が返ったことを確かめてから数える
+const openedHome = (r) => (r && r.templateFile === 'home' ? '' : 'シフト確認の画面が返りませんでした：' + (r && r.templateFile));
+run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }), { ok: openedHome });
+run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true, ok: openedHome });
 run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null));
 run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus(),
   { ok: (r) => (r && r.state === 'joined' ? '' : 'DM の状態が承認済みになりません：' + JSON.stringify(r)) });
@@ -298,4 +327,18 @@ console.log('\nトリガー（1日あたり）：締切の確認 ' + perDay(CHEC
 if (failed) {
   console.log('\n⚠ 動かなかった操作があります（' + failed + ' 件）。数え方かデータを直してください。');
   process.exitCode = 1;
+}
+if (CHECK) {
+  console.log('\nシートの回数の上限（--check）');
+  let over = 0;
+  BUDGET.forEach((b) => {
+    const r = results.filter((x) => x.label.indexOf(b[0]) === 0)[0];
+    if (!r) { console.log('  ❌ 見つからない操作：' + b[0] + '（名前を変えたら BUDGET も直す）'); over++; return; }
+    if (r.err) { console.log('  ❌ ' + b[0] + '：動かなかった（' + r.err + '）'); over++; return; }
+    const n = sum(r.counts, 'シート');
+    if (n > b[1]) { console.log('  ❌ ' + r.label + '：' + n + ' 回（上限 ' + b[1] + '）。--detail で読んだシートを見る'); over++; }
+    else if (n < b[1]) console.log('  ✅ ' + r.label + '：' + n + ' 回（上限 ' + b[1] + '。減ったので BUDGET を ' + n + ' に下げてよい）');
+    else console.log('  ✅ ' + r.label + '：' + n + ' 回');
+  });
+  if (over) process.exitCode = 1;
 }
