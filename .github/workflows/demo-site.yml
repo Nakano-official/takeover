@@ -217,6 +217,9 @@ jobs:
 
   deploy:
     needs: publish
+    # publish の前の build-pr は、PR が無いと飛ばされる。if を書かないとそれにつられて deploy まで飛ばされ、
+    # main のデモが出なくなる（2026-12-12・#140 のマージ後に起きた）ので、publish が成功したかだけを見る
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       page-url: ${{ steps.deployment.outputs.page_url }}

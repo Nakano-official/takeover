@@ -179,6 +179,40 @@ const again = spawnSync(process.execPath, [buildAll, '--assemble', pickFile, sit
 check('同じ dist/ を組み立て直しても、いちばん上の PR へのリンクは1つ', again.status === 0 && read('index.html').split('href="pr/index.html"').length === 2, again.stderr);
 
 if (symlinkSkipped) console.log('  （この Windows ではシンボリックリンクを作れないので、シンボリックリンクの確かめは飛ばした。Linux・macOS・開発者モードの Windows では確かめる）');
+console.log('\n[4b] ワークフローのジョブのつながり（.github/workflows/demo-site.yml）');
+// 前のジョブが飛ばされる（if で動かない）と、if の無い後ろのジョブは成功していても一緒に飛ばされる。
+// PR が無いとき build-pr が飛ばされ、deploy まで飛ばされて main のデモが出なかった（2026-12-12・#140 のマージ後）。
+// 飛ばされうるジョブの後ろ（間接も）のジョブは、自分の if で !cancelled() と前の結果を見ること
+{
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'demo-site.yml'), 'utf8');
+  const body = wf.slice(wf.indexOf('\njobs:\n') + 7);
+  const jobs = {};
+  body.split(/\n(?=  [a-z][\w-]*:\n)/).forEach(function (block) {
+    const m = block.match(/^\s*([a-z][\w-]*):\n/);
+    if (!m) return;
+    const needsM = block.match(/\n    needs: (?:\[([^\]]*)\]|([\w-]+))/);
+    const needs = needsM ? (needsM[1] || needsM[2]).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
+    const ifM = block.match(/\n    if: ([^\n]*)/);
+    jobs[m[1]] = { needs: needs, cond: ifM ? ifM[1] : '' };
+  });
+  const skippable = function (name, seen) {
+    seen = seen || {};
+    if (seen[name]) return false;
+    seen[name] = true;
+    const j = jobs[name];
+    if (!j) return false;
+    if (j.cond) return true;
+    return j.needs.some(function (n) { return skippable(n, seen); });
+  };
+  check('ワークフローのジョブを読めた', ['build-main', 'build-pr', 'publish', 'deploy', 'comment'].every(function (n) { return jobs[n]; }), Object.keys(jobs));
+  Object.keys(jobs).forEach(function (name) {
+    const j = jobs[name];
+    if (!j.needs.some(function (n) { return skippable(n); })) return;
+    check(name + ' は前のジョブが飛ばされても動くよう、自分の if で !cancelled() を見る',
+      /!cancelled\(\)/.test(j.cond), j.cond || '(if が無い)');
+  });
+}
+
 console.log('\n[5] PR へのコメント（comment-prs.js）');
 const BASE = 'https://example.github.io/takeover';
 const okBody = comment.commentBody({ number: 911, sha: SHA, ok: true }, BASE);
