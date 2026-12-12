@@ -600,6 +600,9 @@ function shiftHhmm_(hhmm, deltaMin) {
  * 空＝従来どおり「3限」と表示する。移動介助のように「n限」と呼べない枠のために使う。冪等。
  */
 function migrateAddPeriodLabel() {
+  return guardDirectMasterWrite_(['periods'], migrateAddPeriodLabel_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateAddPeriodLabel_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -631,6 +634,9 @@ function migrateAddPeriodLabel() {
  * 先に migrateAddPeriodSupportTypes() と migrateAddPeriodLabel() を実行しておくこと。
  */
 function migrateAddMovePeriods() {
+  return guardDirectMasterWrite_(['periods'], migrateAddMovePeriods_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateAddMovePeriods_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -775,6 +781,9 @@ function migrateAddMovePeriods() {
  * 消さずにログへ出すので、付け替えてから実行し直すこと。冪等。
  */
 function migrateRemoveUnusedPeriods() {
+  return guardDirectMasterWrite_(['periods'], migrateRemoveUnusedPeriods_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateRemoveUnusedPeriods_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -854,6 +863,9 @@ function migrateRemoveUnusedPeriods() {
  * 重なっている行だけを、1つ上の枠の終わりまで遅らせる。それ以外は触らない。冪等。
  */
 function migrateFixMovePeriodTimes() {
+  return guardDirectMasterWrite_(['periods'], migrateFixMovePeriodTimes_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateFixMovePeriodTimes_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -988,6 +1000,9 @@ function migrateAddAssistSlots() {
  * テイクの空きコマ表には出てこない。冪等。
  */
 function migrateAddPeriodSupportTypes() {
+  return guardDirectMasterWrite_(['periods'], migrateAddPeriodSupportTypes_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateAddPeriodSupportTypes_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -1184,6 +1199,9 @@ function migrateStaffsPersonalCode() {
  * GASエディタから1回実行する。
  */
 function migratePeriodsTextFormat() {
+  return guardDirectMasterWrite_(['periods'], migratePeriodsTextFormat_);   // 途中で失敗しても periods のキャッシュを捨てる（MasterCache.gs）
+}
+function migratePeriodsTextFormat_() {
   requireEditorRun_();
   const ss = openMainDb_();
   const sheet = ss.getSheetByName('periods');
@@ -1452,6 +1470,9 @@ function migrateAddNoClassDaysSheet() {
 }
 
 function migrateAddTermsSheet() {
+  return guardDirectMasterWrite_(['terms'], migrateAddTermsSheet_);   // 途中で失敗しても terms のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateAddTermsSheet_() {
   requireEditorRun_();
   const ss = openMainDb_();
   if (ss.getSheetByName('terms')) {
@@ -1479,6 +1500,9 @@ function migrateAddTermsSheet() {
  * 冪等（新表記は再変換されない）。GASエディタから1回実行する。
  */
 function migrateTermNotation() {
+  return guardDirectMasterWrite_(['terms', 'courses'], migrateTermNotation_);   // 途中で失敗しても terms・courses のキャッシュを捨てる（MasterCache.gs）
+}
+function migrateTermNotation_() {
   requireEditorRun_();
   const ss = openMainDb_();
 

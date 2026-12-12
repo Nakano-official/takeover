@@ -82,6 +82,23 @@ function markMasterWritten_(sheetName) {
   }
 }
 
+/**
+ * Sheets.gs を通さずに periods・terms を書き換える処理（Setup.js の移行など）を包む（PR #144 のレビュー）。
+ * 途中で例外になっても、書いたかもしれないシートのキャッシュを捨ててから、元の例外を返す。
+ * うまく終わったときは、中の処理が書いたあとで自分で invalidateSheetCache_ を呼ぶ（書いたあとにまた読むものがあるため）。
+ * 捨てるのに失敗したときも、世代はもう消しにいっている（markMasterWritten_ → dropMasterCacheMark_）ので、元の例外のほうを返す。
+ */
+function guardDirectMasterWrite_(sheetNames, fn) {
+  try {
+    return fn();
+  } catch (e) {
+    sheetNames.forEach(function (name) {
+      try { invalidateSheetCache_(name); } catch (e2) { /* 世代は消えている */ }
+    });
+    throw e;
+  }
+}
+
 /** 書いた印があれば、世代を消してキャッシュを止める（反映できたか分からないとき・ロックが取れないとき） */
 function dropMasterCacheMark_() {
   if (!MASTER_CACHE_DIRTY_) return;

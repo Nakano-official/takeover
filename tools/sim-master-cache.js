@@ -51,7 +51,7 @@ function sheet(name) {
       return {
         getValues() { reads[name] = (reads[name] || 0) + 1; return data[name].slice(r - 1, r - 1 + nr).map((x) => x.slice(c - 1, c - 1 + nc)); },
         setValues(v) { v.forEach((row, i) => { const rr = r - 1 + i; data[name][rr] = data[name][rr] || []; row.forEach((x, j) => { data[name][rr][c - 1 + j] = x; }); }); return this; },
-        setValue(x) { data[name][r - 1][c - 1] = x; return this; },
+        setValue(x) { if (failWrite === name) throw new Error(name + ' write failed'); data[name][r - 1][c - 1] = x; return this; },
         setNumberFormat() { return this; },
       };
     },
@@ -64,6 +64,7 @@ const cacheStore = new Map();
 let cacheBroken = false;
 let lockBroken = false;
 let flushBroken = false;
+let failWrite = null;   // このシートへの書き込みだけを失敗させる
 const ctx = {
   console, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error,
   Date,
@@ -271,7 +272,7 @@ flushBroken = false;
 check(cacheStore.get(GEN) === 'g1', 'periods・terms を書いていなければ、反映に失敗しても世代は消さない');
 
 // ── 9) Setup.js で periods・terms を直接書く関数は、シート名つきで捨てる ──
-section('9) Setup.js で periods・terms を書き換える関数は、シート名つきで invalidateSheetCache_ を呼ぶ');
+section('9) Setup.js で periods・terms を書き換える関数は、書いたあとと途中で失敗したときに捨てる');
 {
   const setupSrc = fs.readFileSync(path.join(SRC, 'Setup.js'), 'utf8');
   const fns = setupSrc.split(/\nfunction /).slice(1);
@@ -284,9 +285,58 @@ section('9) Setup.js で periods・terms を書き換える関数は、シート
       if (body.indexOf("'" + sh + "'") === -1) return;
       checked++;
       check(body.indexOf("invalidateSheetCache_('" + sh + "')") !== -1, name + ' は ' + sh + " を書いたら invalidateSheetCache_('" + sh + "') を呼ぶ");
+      // 途中で失敗したとき：公開する関数が guardDirectMasterWrite_ で包む（PR #144 のレビュー）
+      const pub = name.replace(/_$/, '');
+      const guard = new RegExp('function ' + pub + '\\(\\) \\{\\s*return guardDirectMasterWrite_\\(\\[[^\\]]*\'' + sh + '\'[^\\]]*\\], ' + name + '\\);');
+      check(/_$/.test(name) && guard.test(setupSrc), pub + ' は途中で失敗しても ' + sh + ' を捨てる（guardDirectMasterWrite_ で包む）');
     });
   });
   check(checked > 0, 'Setup.js の中に確かめる関数がある');
+}
+
+// ── 10) 移行が途中で失敗したとき（学期表記の統一で courses の書き込みだけ失敗） ──
+section('10) 移行が途中で失敗しても、書き換えた terms を次の実行で古いまま返さない');
+{
+  const setupSrc = fs.readFileSync(path.join(SRC, 'Setup.js'), 'utf8');
+  const grab = function (name) {
+    const i = setupSrc.indexOf('\nfunction ' + name + '(');
+    return setupSrc.slice(i, setupSrc.indexOf('\n}\n', i) + 3);
+  };
+  vm.runInContext('function requireEditorRun_() {}\n' + grab('migrateTermNotation') + grab('migrateTermNotation_'), ctx, { filename: 'Setup.js（抜き出し）' });
+  setup(true);
+  data.terms.push(['2026-Q1', new Date(Date.UTC(2026, 3, 1)), new Date(Date.UTC(2026, 5, 30)), 'quarter']);
+  data.courses = [['course_id', 'quarter'], ['C1', '2026-Q1']];
+  check(G.readRows_('terms').some(function (t) { return t.term_id === '2026-Q1'; }), '（前提）移行の前は 2026-Q1 をキャッシュに持つ');
+  newExecution();
+  failWrite = 'courses';
+  let err = null;
+  try { G.migrateTermNotation(); } catch (e) { err = e; }
+  failWrite = null;
+  check(err && /courses write failed/.test(err.message), '元の例外（courses の書き込みの失敗）を返す');
+  check(data.terms[2][0] === '2026-1Q', '（前提）terms はシートの上で書き換わっている');
+  newExecution();
+  const ids = G.readRows_('terms').map(function (t) { return t.term_id; });
+  check(ids.indexOf('2026-1Q') !== -1 && ids.indexOf('2026-Q1') === -1, '次の実行は書き換わった 2026-1Q を見る');
+
+  setup(true);
+  data.terms.push(['2026-Q1', new Date(Date.UTC(2026, 3, 1)), new Date(Date.UTC(2026, 5, 30)), 'quarter']);
+  data.courses = [['course_id', 'quarter'], ['C1', '2026-Q1']];
+  G.readRows_('terms');
+  newExecution();
+  failWrite = 'courses';
+  flushBroken = true;
+  let err2 = null;
+  try { G.migrateTermNotation(); } catch (e) { err2 = e; }
+  failWrite = null;
+  flushBroken = false;
+  check(err2 && /courses write failed/.test(err2.message) && !cacheStore.has(GEN), '捨てるときの反映にも失敗したら、世代を消し、元の例外を返す');
+
+  setup(true);
+  G.readRows_('periods');
+  newExecution();
+  let ran = false;
+  G.guardDirectMasterWrite_(['periods'], function () { ran = true; });
+  check(ran && cacheStore.get(GEN) === 'g1', 'うまく終わったときは包むほうでは捨てない（中の処理が書いたあとに自分で捨てる）');
 }
 
 
