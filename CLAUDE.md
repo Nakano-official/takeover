@@ -202,7 +202,8 @@ GAS は src/ 一式（.gs と .html を同居）を clasp で push する。html
 **公開デモ**（D62・<https://nakano-official.github.io/takeover/>）は、`main` への push で
 `.github/workflows/demo-site.yml` が `tools/demo-site/build.js` を回して GitHub Pages に載せる。
 本物の `src/` を架空データ（`tools/help-shots/demo-data.js`）で動かして書き出すので、画面の変更は自動で追従する。
-- **誰でも見られる**。`demo-data.js` には架空の名前・番号しか書かない
+開いている PR のデモも `/pr/<番号>/` に並ぶ（issue #120。PR を開く・更新する・閉じるたびに作り直す・`tools/demo-site/build-all.js`）。
+- **誰でも見られる**。マージ前の PR の画面も公開される。`demo-data.js` には架空の名前・番号しか書かない
 - 回答の画面の `var VACANCY_ID = '<?= params.vacancy || "" ?>'` のように、テンプレートで埋めた値を URL から読むよう
   差し替えている箇所がある（`respond`）。この行の書き方を変えると `build.js` が止まるので、あわせて直す
 

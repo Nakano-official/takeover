@@ -563,7 +563,7 @@ src/                  GAS スクリプト（.gs / .js）と画面（.html）※c
 tools/                push 前に手元で回す検証スクリプト（Node）※clasp push の対象外
   help-shots/         架空データで画面を組み立て、ヘルプの画像を自動で撮る
   demo-site/          同じ仕組みで公開デモを書き出す（GitHub Pages）
-.github/workflows/    公開デモを main の更新ごとに作り直して載せる
+.github/workflows/    公開デモを main と開いている PR の更新ごとに作り直して載せる（PR は /pr/<番号>/）
 future/               作らないと決めたものの退避先・着手前の構想メモ ※同上
 device/               物理アラート端末（M5Stack）のスケッチと手順 ※別メンバー担当
 docs/                 spec=仕様・設計 / guides=手順書 / history=変更履歴・レビュー
