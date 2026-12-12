@@ -102,7 +102,7 @@ h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'Class
   'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'DmStatus.gs', 'DmSender.gs']);
 // code.js（requireStaff_ など）は最後に読み、ハーネスの本人（setUser）と公開用の URL を使い続ける
 const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, getAppUrl_: h.context.getAppUrl_, getPublicAppUrl_: h.context.getPublicAppUrl_ };
-h.load(['code.js']);
+h.load(['code.js', 'Timetable.gs']);
 Object.assign(h.context, keepUser_);
 const G = h.G;
 

@@ -16,7 +16,7 @@ const { Harness } = require('./gas-harness');
 
 const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs',
-  'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'code.js', 'Identity.gs', 'AdminMerge.gs']);
+  'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'code.js', 'Timetable.gs', 'Identity.gs', 'AdminMerge.gs']);
 const G = h.G;
 const T = h.time;
 const logs = [];
