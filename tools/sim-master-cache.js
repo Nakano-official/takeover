@@ -294,7 +294,10 @@ section('9) Setup.js で periods・terms を書き換える関数は、書いた
   check(checked > 0, 'Setup.js の中に確かめる関数がある');
 }
 
-// ── 10) 移行が途中で失敗したとき（学期表記の統一で courses の書き込みだけ失敗） ──
+// ── 10) 移行が途中で失敗したとき（terms を書いたあと、courses の書き込みだけ失敗） ──
+// もとは学期表記の統一（migrateTermNotation）で試していたが、#142 で実行し終えた移行として消したので、
+// Setup.js の移行と同じ形（権限を確かめ → guardDirectMasterWrite_ で包み → SpreadsheetApp でじかに書き → シート名つきで捨てる）の
+// 代わりの関数で試す
 section('10) 移行が途中で失敗しても、書き換えた terms を次の実行で古いまま返さない');
 {
   const setupSrc = fs.readFileSync(path.join(SRC, 'Setup.js'), 'utf8');
@@ -302,7 +305,20 @@ section('10) 移行が途中で失敗しても、書き換えた terms を次の
     const i = setupSrc.indexOf('\nfunction ' + name + '(');
     return setupSrc.slice(i, setupSrc.indexOf('\n}\n', i) + 3);
   };
-  vm.runInContext('function requireEditorRun_() {}\n' + grab('migrateTermNotation') + grab('migrateTermNotation_'), ctx, { filename: 'Setup.js（抜き出し）' });
+  vm.runInContext([
+    'function requireEditorRun_() {}',
+    'function migrateTermNotation() {',
+    '  requireEditorRun_();',
+    "  return guardDirectMasterWrite_(['terms', 'courses'], migrateTermNotation_);",
+    '}',
+    'function migrateTermNotation_() {',
+    "  const ss = SpreadsheetApp.openById('main');",
+    "  ss.getSheetByName('terms').getRange(3, 1).setValue('2026-1Q');",
+    "  ss.getSheetByName('courses').getRange(2, 2).setValue('2026-1Q');",
+    "  invalidateSheetCache_('terms');",
+    "  invalidateSheetCache_('courses');",
+    '}',
+  ].join('\n'), ctx, { filename: '移行の代わり' });
   setup(true);
   data.terms.push(['2026-Q1', new Date(Date.UTC(2026, 3, 1)), new Date(Date.UTC(2026, 5, 30)), 'quarter']);
   data.courses = [['course_id', 'quarter'], ['C1', '2026-Q1']];

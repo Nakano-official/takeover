@@ -13,7 +13,7 @@ const { loadPage } = require('./page-vm');
 
 const h = new Harness();
 h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
-  'Input.gs', 'code.js', 'Identity.gs']);
+  'Input.gs', 'code.js', 'Timetable.gs', 'Identity.gs']);
 const G = h.G;
 const T = h.time;
 
