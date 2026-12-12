@@ -217,6 +217,9 @@ jobs:
 
   deploy:
     needs: publish
+    # if を書かないと「前のジョブがどれか飛ばされたら飛ばす」になる。開いている PR が無いと build-pr が飛ばされるので、
+    # main のデモまで出なくなっていた（2026-12-12・#140 をマージした直後）。publish ができていれば出す
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       page-url: ${{ steps.deployment.outputs.page_url }}
