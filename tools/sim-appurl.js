@@ -25,7 +25,7 @@ var CUR = EXEC;   // いま開いている URL（getUrl() が返す値）
 
 const h = new Harness();
 h.stub({ ScriptApp: { getService: function () { return { getUrl: function () { return CUR; } }; } } });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Profile.gs', 'Notify.gs', 'code.js', 'Timetable.gs', 'Identity.gs']);
 const G = h.G;
 const T = h.time;
