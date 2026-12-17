@@ -21,7 +21,7 @@ const path = require('path');
 const { Harness } = require('./gas-harness');
 
 const h = new Harness();
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Input.gs', 'Setup.js', 'AcademicCalendar.gs']);   // code.js は読まない（職員かどうかはハーネスの requireStaff_ で見る）
 const G = h.G;
 

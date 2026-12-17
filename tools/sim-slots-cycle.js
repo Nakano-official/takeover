@@ -13,7 +13,7 @@ const { Harness } = require('./gas-harness');
 const { loadPage } = require('./page-vm');
 
 const h = new Harness();
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Profile.gs', 'Notify.gs', 'SlotsCycle.gs']);
 const G = h.G;
 
@@ -219,7 +219,7 @@ h.check(posts.length === 1 && /送る途中で止まりました/.test(posts[0])
 dms = [];
 G.runSlotsCycle_('2027-04-06');
 h.check(dms.length === 0, '★次の日に全員へもう一度送らない');
-h.check(/runSlotsCycleIfDue_\(verbose\)/.test(require('fs').readFileSync(require('path').join(__dirname, '../src/Vacancy.gs'), 'utf8')),
+h.check(/runSlotsCycleIfDue_\(verbose\)/.test(require('fs').readFileSync(require('path').join(__dirname, '../src/Deadline.gs'), 'utf8')),
   '締切の確認は、受け取ったイベントをそのまま渡す');
 
 h.section('6) 空きコマの登録の画面（slots.html）');
