@@ -20,7 +20,7 @@ h.stub({
   },
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://script.google.com/macros/s/X/exec'; } }; } },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Notify.gs']);
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Notify.gs']);
 const G = h.G;
 const T = h.time;
 h.fakeChat();

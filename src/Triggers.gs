@@ -2,7 +2,7 @@
  * トリガーの管理（D22・D48）
  *
  * このシステムで「時間が来たから動く」「シートが変わったから動く」処理を1箇所に集める。
- *   - 代行募集の締切検知（closeExpiredRecruits・Vacancy.gs）… 10分ごと
+ *   - 代行募集の締切検知（closeExpiredRecruits・Deadline.gs）… 10分ごと
  *   - 本人確認キャッシュの無効化（onDbSheetChange・Identity.gs）… メインDB・連絡先DBの変更時
  *   - 本人確認キャッシュの延長（keepIdentityCacheAlive・Identity.gs）… 15分ごと
  * 締切前リマインドや月末の勤怠リマインド（B-3）もここに足していく想定。

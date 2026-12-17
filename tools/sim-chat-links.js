@@ -21,7 +21,7 @@ h.stub({
   // 画面の中のリンク（getAppUrl_）は /dev を返す。Chat には入れてはいけない（APP_URL を使う）
   ScriptApp: { getService: function () { return { getUrl: function () { return DEV; } }; } },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'code.js', 'Timetable.gs', 'Identity.gs', 'DmStatus.gs']);
 const G = h.G;
 const T = h.time;
