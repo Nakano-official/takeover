@@ -20,7 +20,7 @@ const { homeAbsence } = require('./page-vm');
 const absenceOn = (courseId, date) => homeAbsence(G.getTimetable(''), '学生 一郎', date)(courseId).action;
 
 const h = new Harness();
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Input.gs', 'Notify.gs']);
 // シフト確認の中身（getTimetable・Timetable.gs）を使うので code.js も読み込む。本人確認はハーネスの差し替えのまま使う
 const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, requireStaff_: h.context.requireStaff_,

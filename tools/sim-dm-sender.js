@@ -98,7 +98,7 @@ Object.assign(h.context.Utilities, {
   newBlob: (bytes) => ({ getDataAsString: () => Buffer.from(bytes).toString('utf8') }),
 });
 
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs',
   'Profile.gs', 'Roster.gs', 'StaffAdmin.gs', 'Notify.gs', 'DmStatus.gs', 'DmSender.gs']);
 // code.js（requireStaff_ など）は最後に読み、ハーネスの本人（setUser）と公開用の URL を使い続ける
 const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, getAppUrl_: h.context.getAppUrl_, getPublicAppUrl_: h.context.getPublicAppUrl_ };

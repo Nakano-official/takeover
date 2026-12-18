@@ -23,7 +23,7 @@
  * ■ 使い方
  *     const { Harness } = require('./gas-harness');
  *     const h = new Harness();
- *     h.load(['Constants.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs']);
+ *     h.load(['Constants.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs']);
  *     h.add('staffs', { staff_id: 'S1', name: '…', role: '学生' });
  *     h.setUser({ staff_id: 'S1', name: '…', role: '学生' });
  *     h.G.submitAbsence('C001', h.time.today());
