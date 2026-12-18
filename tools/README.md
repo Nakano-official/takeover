@@ -116,7 +116,7 @@ HTML 内の JS に至っては、画面を開いて操作するまで気づけ�
 
 ## sim-vacancy.js（機能A）
 
-`Constants.gs` / `Vacancy.gs` / `Candidates.gs` / `Deadline.gs` などを読み込み、欠員補充の中核を検証する。
+`Constants.gs` / `Vacancy.gs` / `Candidates.gs` / `Deadline.gs` / `Manage.gs` などを読み込み、欠員補充の中核を検証する。
 D1（先着確定）・D21（締切）・D22（募集クローズ／決着は職員）・D25（辞退の扱い）・D26（再オープンは職員のみ）。
 
 業務ごとの空きコマ（D32）もここで見る。**テイクは available_slots・介助は assist_slots** で
