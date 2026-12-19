@@ -1,7 +1,7 @@
 /**
  * 代行募集の締切（授業＝勤務の終わり・D67）と、締切に達した募集を閉じる時間トリガー（D22）
  *
- * 欠勤連絡・回答・自分から代行に入る・欠員一覧・欠員補充管理（Vacancy.gs・Manage.gs）から呼ばれる。Vacancy.gs から分けた（issue #114）。
+ * 欠勤連絡・回答・自分から代行に入る・欠員一覧・欠員補充管理（Absence.gs・Vacancy.gs・Manage.gs）から呼ばれる。Vacancy.gs から分けた（issue #114）。
  *  - isPastRecruitDeadline_ / isVacancyPastDeadline_ / isRecruitClosed_ : 締切を過ぎたか（保存せず毎回計算する）
  *  - isPastStaffAlert_ / wasStaffAlerted_ / markStaffAlerted_         : 職員へ「まだ決まっていません」を知らせる時刻と印
  *  - workStartMinutes_ / workEndMinutes_                               : 勤務の始まりと終わり（前後の移動を含む・D58）

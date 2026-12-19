@@ -2,7 +2,7 @@
  * 代行の候補を選ぶ（候補スクリーニング）
  *
  * 欠員のコマの曜日・時限に空きがあり、その業務に対応できて、同じ時間にほかの仕事が無い学生スタッフを選ぶ。
- * 欠勤連絡・回答・自分から代行に入る・欠員補充管理（Vacancy.gs・Manage.gs）から呼ばれる。Vacancy.gs から分けた（issue #114）。
+ * 欠勤連絡・回答・自分から代行に入る・欠員補充管理（Absence.gs・Vacancy.gs・Manage.gs）から呼ばれる。Vacancy.gs から分けた（issue #114）。
  *  - findCandidates_          : 1つのコマの候補
  *  - findCandidatesForBlock_  : かたまり（授業＋前後の移動・D45）全体の候補
  *  - isCandidate_             : その人が候補か

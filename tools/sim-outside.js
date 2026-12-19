@@ -20,7 +20,7 @@ h.stub({
   },
   ScriptApp: { getService: function () { return { getUrl: function () { return 'https://example.invalid/app'; } }; } },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Notify.gs']);
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Absence.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Notify.gs']);
 const G = h.G;
 const T = h.time;
 h.fakeChat();
