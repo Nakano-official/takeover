@@ -13,7 +13,7 @@
 const { Harness } = require('./gas-harness');
 
 const h = new Harness();
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Absence.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Setup.js']);
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Absence.gs', 'Outside.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Setup.js']);
 // シフト確認の中身（getTimetable・Timetable.gs）を使うので code.js も読み込む。本人確認はハーネスの差し替えのまま使う
 const keepUser_ = { getCurrentUser_: h.context.getCurrentUser_, requireStaff_: h.context.requireStaff_,
   getAppUrl_: h.context.getAppUrl_, getPublicAppUrl_: h.context.getPublicAppUrl_ };

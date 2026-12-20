@@ -7,7 +7,8 @@
  *  - reopenVacancy                               : 確定済みの欠員を未確定に戻す（締切前なら再募集する）
  *  - closeNotHeldVacancies_                      : その日に授業が無くなった欠員を「休講」で決着させる
  *  - suggestSettleResult_ / settleOptionsFor_    : 決着の提案と選べる結果（欠勤連絡・締切の処理からも使う）
- * 状態遷移（tryTransitionVacancy_ / transitionVacancyOrThrow_）は Vacancy.gs、締切の判定は Deadline.gs。
+ * 状態遷移（tryTransitionVacancy_ / transitionVacancyOrThrow_）は Vacancy.gs、締切の判定は Deadline.gs、
+ * 候補以外の人を確定するときの確かめ（assertOutsidePersonOk_）は Outside.gs。
  */
 
 // ─── 欠員補充管理（manage画面用・職員限定）─────────────────
