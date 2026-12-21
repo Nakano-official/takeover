@@ -65,7 +65,7 @@ h.stub({
     },
   },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Roster.gs', 'StaffAdmin.gs',
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Input.gs', 'Profile.gs', 'Roster.gs', 'StaffAdmin.gs',
   'Setup.js', 'code.js', 'Timetable.gs', 'Identity.gs', 'AcademicCalendar.gs', 'SlotsCycle.gs']);
 const G = h.G;
 

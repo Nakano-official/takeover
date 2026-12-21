@@ -521,8 +521,9 @@ Git は `main`（本番）だけを長く置き、作業は issue ごとに `fea
 src/                  GAS スクリプト（.gs / .js）と画面（.html）※clasp で push
   code.js             エントリポイント（doGet・ルーティング・ロール判定・ヘッダー/ナビ/ヘルプ生成）
   Timetable.gs        シフト確認（home）の画面へ渡すデータ（getTimetable）
-  Vacancy.gs          欠員起票・先着自動確定・自分から代行に入る・募集の打ち切り・再オープン
+  Vacancy.gs          欠員起票・先着自動確定・自分から代行に入る・再オープン
   Candidates.gs       代行の候補を選ぶ（空き・業務・同じ時間の仕事・かたまり全体）
+  Deadline.gs         代行募集の締切の判定・締切に達した募集を閉じる（10分ごとのトリガー）
   Notify.gs           Google Chat 通知（学生へは Chat API の DM・職員スペースへは Webhook。fetchAll で一括送信）
   DmStatus.gs         DM を承認したかの確認・一括の案内の DM
   Sheets.gs           Spreadsheet 操作の共通処理・CAS・実行内キャッシュ
