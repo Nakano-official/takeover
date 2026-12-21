@@ -21,7 +21,7 @@ h.stub({
     },
   },
 });
-h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Absence.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Identity.gs', 'code.js', 'Timetable.gs']);
+h.load(['Constants.gs', 'Util.gs', 'Terms.gs', 'Vacancy.gs', 'Candidates.gs', 'Deadline.gs', 'Manage.gs', 'Absence.gs', 'Outside.gs', 'Access.gs', 'ClassCalendar.gs', 'Cancellation.gs', 'Identity.gs', 'code.js', 'Timetable.gs']);
 
 const PAGES = h.value('PAGES');
 const TOPICS = h.value('HELP_TOPICS');
