@@ -55,7 +55,8 @@ const N_EXTRA = CHECK ? 50 : Number(process.env.N_EXTRA || 50);
 
 /**
  * 主な操作の、シートの呼び出し回数の上限（--check・issue #114）。
- * 2026-12-12 の main の回数そのまま。**増えたら失敗**して、遅くなる変更に PR の時点で気づけるようにする。
+ * 2026-12-12 の main の回数から始め、#144（periods・terms のキャッシュ）で減った分を 2026-12-22 に実際の回数まで下げた。
+ * **増えたら失敗**して、遅くなる変更に PR の時点で気づけるようにする。
  *   - 減らす変更を入れたら、ここも新しい回数に下げる（下げないと、あとで元に戻っても気づけない）
  *   - どうしても増やすときは、増やす理由を PR に書いてから上げる
  * 操作の名前（表の右の列）の頭で引く。名前を変えたらここも直す（見つからない上限も失敗にする）
@@ -64,14 +65,14 @@ const BUDGET = [
   ['画面を開く（doGet・本人確認キャッシュあり）', 0],
   ['画面を開く（doGet・本人確認キャッシュなし）', 6],
   ['シフト確認の中身（getTimetable）', 15],
-  ['欠勤連絡を出す（submitAbsence', 23],
-  ['回答の画面の中身（getVacancyForRespond）', 11],
-  ['承諾する（respondToVacancy', 25],
-  ['欠員一覧（getOpenVacancies）', 9],
-  ['欠員補充管理の中身（getVacanciesForManage）', 16],
-  ['締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', 7],   // 1日 144 回まわるので、1回増えると 144 回増える
-  ['マイページの中身（getMyProfile）', 8],
-  ['スタッフ名簿の中身（getStaffRoster）', 10],
+  ['欠勤連絡を出す（submitAbsence', 21],
+  ['回答の画面の中身（getVacancyForRespond）', 9],
+  ['承諾する（respondToVacancy', 22],
+  ['欠員一覧（getOpenVacancies）', 7],
+  ['欠員補充管理の中身（getVacanciesForManage）', 12],
+  ['締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', 5],   // 1日 144 回まわるので、1回増えると 144 回増える
+  ['マイページの中身（getMyProfile）', 6],
+  ['スタッフ名簿の中身（getStaffRoster）', 8],
 ];
 
 // ── 数える ──
