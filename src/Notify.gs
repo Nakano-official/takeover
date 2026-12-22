@@ -350,6 +350,20 @@ function appLink_(page) {
 }
 
 /**
+ * appLink_ を、初めて使うときに1回だけ作る関数を返す（issue #114）。
+ * appLink_ はリンクを作るたびにスクリプトプロパティ（覚えてある /exec の URL）を読むので、
+ * 候補の人数分の DM を組み立てるループの中で呼ぶと、人数分だけ読んでしまう（承諾で 50 回を超えていた）。
+ * 送る相手が0人のときは読まない（前と同じ）
+ */
+function appLinkOnce_(page) {
+  var url = null;
+  return function () {
+    if (url === null) url = appLink_(page);
+    return url;
+  };
+}
+
+/**
  * 職員スペースへの通知が無い場面で DM が送れなかったとき、職員スペースへ短く知らせる（D65）。
  * 欠員補充管理へのリンクを添える（電話番号もそこで見られる・issue #70）。
  * @return {string} 知らせられなかったときの理由（知らせた・送る必要が無かったときは空）
@@ -429,6 +443,7 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
     ? dayText + ' の次のコマの休講を取り消しました。いつも通り実施します。'
     : dayText + ' の次のコマは休講です。この日は勤務がありません。';
   const people = [];
+  const homeUrl = appLinkOnce_('home');
   // 1. 担当・代行の人へ DM
   const dm = sendDms_(order.map(function (id) {
     const mine = byPerson[id].length ? byPerson[id] : courses;
@@ -437,7 +452,7 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
     return {
       key: id,
       text: name + ' さん\n' + head + '\n' + mine.map(line).join('\n') + (undo ? '' : '\n理由: ' + reason) +
-        '\nシフト確認: ' + appLink_('home'),
+        '\nシフト確認: ' + homeUrl(),
     };
   }));
   people.forEach(function (p) {
@@ -462,7 +477,7 @@ function notifyCancellation_(courses, dateStr, reason, undo, extraStaffIds, byNa
         courses.map(function (c) { return line(c) + who(c); }).join('\n') +
         (undo ? '' : '\n理由: ' + reason) + '\n' +
         '操作: ' + (byName || '職員') + '\n' +
-        'シフト確認: ' + appLink_('home') +
+        'シフト確認: ' + homeUrl() +
         dmFailureText_(dm, nameById),
     }]);
     staffSent = !!(sent[STAFF_SPACE_KEY_] && sent[STAFF_SPACE_KEY_].sent);
@@ -596,6 +611,7 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
       'シフト確認: ' + appLink_('home'),
   }];
   const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
+  const vacanciesUrl = appLinkOnce_('vacancies');
   candidates.forEach(function (cand) {
     const sid = String(cand.staff_id).trim();
     if (sid === subId) return; // 確定本人は除外（キーの衝突も起きない）
@@ -607,7 +623,7 @@ function notifyVacancyFilled_(vacancyId, substituteStaffId) {
         '先ほどの代行募集は他の方で補充が決まりました。ご確認ありがとうございました。\n' +
         '日付: ' + dateText + '\n' +
         'コマ: ' + slot + '\n' +
-        'ほかの欠員: ' + appLink_('vacancies'),
+        'ほかの欠員: ' + vacanciesUrl(),
     });
   });
   const dm = sendDms_(targets);
@@ -672,6 +688,7 @@ function notifyVacancyClosed_(vacancyId, resultLabel) {
 
   const result = { others: [], errors: [] };
   const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
+  const vacanciesUrl = appLinkOnce_('vacancies');
   const dm = sendDms_(candidates.map(function (cand) {
     result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
     return {
@@ -681,7 +698,7 @@ function notifyVacancyClosed_(vacancyId, resultLabel) {
         '先ほどの代行募集は「' + resultLabel + '」で締め切られました。ご確認ありがとうございました。\n' +
         '日付: ' + dateText + '\n' +
         'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
-        'ほかの欠員: ' + appLink_('vacancies'),
+        'ほかの欠員: ' + vacanciesUrl(),
     };
   }));
   result.others.forEach(function (entry) {
@@ -790,6 +807,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion, byName) {
   var dm = {};
   if (reason === RECRUIT_CLOSE_REASON.DEADLINE_REACHED) {
     const candidates = requestRecipientsOf_(vacancy, course);   // 候補＋個別に依頼を送った人（issue #79）
+    const vacanciesUrl = appLinkOnce_('vacancies');
     dm = sendDms_(candidates.map(function (cand) {
       result.others.push({ staff_id: cand.staff_id, name: cand.name, sent: false, reason: '' });
       return {
@@ -799,7 +817,7 @@ function notifyRecruitClosed_(vacancyId, reason, suggestion, byName) {
           '先ほどの代行募集は、授業が終わったため締め切りました。ご確認ありがとうございました。\n' +
           '日付: ' + dateText + '\n' +
           'コマ: ' + slot + (timeText ? '（' + timeText + '）' : '') + '\n' +
-          'ほかの欠員: ' + appLink_('vacancies'),
+          'ほかの欠員: ' + vacanciesUrl(),
       };
     }));
     result.others.forEach(function (entry) {
