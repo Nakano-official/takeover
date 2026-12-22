@@ -205,6 +205,7 @@ function sendSlotsNotice_(semester, terms, today, remindOnly, done) {
     targets.push({ id: id, name: name });
   });
   const startText = jpDateWithDay_(semester.start_date);
+  const slotsUrl = appLinkOnce_('slots');
   const result = sendDms_(targets.map(function (p) {
     return {
       key: p.id,
@@ -215,7 +216,7 @@ function sendSlotsNotice_(semester, terms, today, remindOnly, done) {
         (cleared ? '前の学期の空きコマは消してあるので、登録するまで代行のお願いは届きません。'
                  : '前の学期のままだと、空いていないコマに代行のお願いが届きます。') +
         '履修が変わったら、あとから直せます。\n' +
-        appLink_('slots'),
+        slotsUrl(),
     };
   }));
   const failed = Object.keys(result).filter(function (k) { return !result[k].sent; });
