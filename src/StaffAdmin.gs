@@ -155,25 +155,33 @@ function registerScreened_(normalized) {
   });
   if (errors.length) return { ok: false, errors: errors };
 
-  const registered = [];
-  entries.forEach(function (e) {
-    // staffs を先に作り、その staff_id で contacts を作る（承認と同じ順・2つのスプレッドシートをまたぐ）
-    const staffId = appendRowWithId_(SHEET.STAFFS, 'staff_id', 'S', {
+  // 新しい人を、staffs と contacts にそれぞれ1回でまとめて書く（1人ずつ書くと、1人につきシートを6回呼び、
+  // 名簿をまるごと貼ると GAS の6分の制限に近づくため）。staffs を先に作り、その staff_id で contacts を作る
+  // （承認と同じ順・2つのスプレッドシートをまたぐ）。行の中身と振る staff_id は1人ずつ書いたときと同じ
+  const staffIds = appendRowsWithIds_(SHEET.STAFFS, 'staff_id', 'S', entries.map(function (e) {
+    return {
       name: e.name, role: '学生', skills: e.skills,   // 職員は増えない（上の「登録するのは学生スタッフだけ」）
       available_slots: '', assist_slots: '', personal_code: '',
       slots_updated_at: '',   // 空きコマは本人がマイページで出す（名簿では「未提出」）
-    });
-    const contact = { staff_id: staffId, name: e.name, phone: e.phone };
+    };
+  }));
+  const contacts = entries.map(function (e, i) {
+    const contact = { staff_id: staffIds[i], name: e.name, phone: e.phone };
     contact[ACCOUNT_COL] = e.account;
     contact[CONFIRMED_COL] = '';   // 本人の確認がまだ
-    try {
-      appendRow_(SHEET.CONTACTS, contact);
-    } catch (err) {
-      throw new Error((registered.length ? registered.length + ' 人を登録したところで止まりました。' : '') +
-        '名簿（staffs）に ' + staffId + '（' + e.name + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +
-        '　連絡先DBに手で行を足すか、staffs の ' + staffId + ' を消してください。');
-    }
-    registered.push({ line: e.line, staff_id: staffId, name: e.name, account: e.account });
+    return contact;
+  });
+  try {
+    appendRows_(SHEET.CONTACTS, contacts);
+  } catch (err) {
+    // contacts はまとめて1回で書くので、失敗したら誰の連絡先もできていない（staffs の行だけが残る）
+    const ids = staffIds.length === 1 ? staffIds[0] : staffIds[0] + '〜' + staffIds[staffIds.length - 1];
+    const who = staffIds.length === 1 ? entries[0].name : staffIds.length + ' 人';
+    throw new Error('名簿（staffs）に ' + ids + '（' + who + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +
+      '　連絡先DBに手で行を足すか、staffs の ' + ids + ' を消してください。');
+  }
+  const registered = entries.map(function (e, i) {
+    return { line: e.line, staff_id: staffIds[i], name: e.name, account: e.account };
   });
   if (registered.length) advanceIdentityGen_();   // 新しい人がログインしたときに、名簿に無い扱いのキャッシュが残らないように
   return { ok: true, registered: registered, skipped: skipped };

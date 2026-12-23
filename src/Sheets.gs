@@ -197,19 +197,43 @@ function appendRowValues_(sheet, sheetName, row) {
   // 実害は出ていなかったが、型がぶれる経路を残す理由がない。
   // setValues はセルの表示形式に従うので、テキスト固定の列へ入れた文字列は文字列のまま残る
   // （ダミーデータを書く writeTable_ が setValues で、そちらは全て文字列で入っていた）。
+  return appendRowsValues_(sheet, [row]);
+}
+
+/** 何行もまとめて追記する（行数を調べる・書くが1回ずつ）。書き方の理由は appendRowValues_ と同じ。最初の行番号を返す */
+function appendRowsValues_(sheet, rows) {
   const rowNumber = sheet.getLastRow() + 1;
-  sheet.getRange(rowNumber, 1, 1, row.length).setValues([row]);
+  sheet.getRange(rowNumber, 1, rows.length, rows[0].length).setValues(rows);
   return rowNumber;
+}
+
+/** rowObject（ヘッダー名 → 値）を、ヘッダーの並びの1行にする。ヘッダーに無いキーは無視し、足りないキーは空文字で埋める */
+function rowFromObject_(headers, rowObject) {
+  return headers.map(function (h) {
+    return rowObject[h] !== undefined && rowObject[h] !== null ? rowObject[h] : '';
+  });
 }
 
 function appendRow_(sheetName, rowObject) {
   return withLock_(function () {
     const sheet = getSheet_(sheetName);
     const headers = getHeaders_(sheetName);
-    const row = headers.map(function (h) {
-      return rowObject[h] !== undefined && rowObject[h] !== null ? rowObject[h] : '';
-    });
-    appendRowValues_(sheet, sheetName, row);
+    appendRowValues_(sheet, sheetName, rowFromObject_(headers, rowObject));
+    invalidateSheetCache_(sheetName);
+    return true;
+  });
+}
+
+/**
+ * 何行もまとめて追記する（appendRow_ の何行分か版）。1回の書き込みで済むので、人数が多いときに速い
+ * （1行ずつ appendRow_ を呼ぶと、そのたびにシートを読み直し、行数を調べて書く）。
+ * 空の配列なら何もしない。
+ */
+function appendRows_(sheetName, rowObjects) {
+  if (!rowObjects.length) return true;
+  return withLock_(function () {
+    const headers = getHeaders_(sheetName);
+    appendRowsValues_(getSheet_(sheetName), rowObjects.map(function (o) { return rowFromObject_(headers, o); }));
     invalidateSheetCache_(sheetName);
     return true;
   });
@@ -334,12 +358,33 @@ function appendRowWithId_(sheetName, idColumn, prefix, rowObject) {
     const obj = {};
     for (var k in rowObject) obj[k] = rowObject[k];
     obj[idColumn] = id;
-    const row = headers.map(function (h) {
-      return obj[h] !== undefined && obj[h] !== null ? obj[h] : '';
-    });
-    appendRowValues_(sheet, sheetName, row);
+    appendRowValues_(sheet, sheetName, rowFromObject_(headers, obj));
     invalidateSheetCache_(sheetName);
     return id;
+  });
+}
+
+/**
+ * 連番IDを振りながら何行もまとめて追記する（appendRowWithId_ の何行分か版）。振るIDは
+ * appendRowWithId_ を1行ずつ呼んだときと同じ（最大の番号＋1 から順に）。振ったIDを行の順に返す。空の配列なら何もしない。
+ */
+function appendRowsWithIds_(sheetName, idColumn, prefix, rowObjects) {
+  if (!rowObjects.length) return [];
+  return withLock_(function () {
+    const first = parseInt(nextId_(sheetName, idColumn, prefix).slice(prefix.length), 10);
+    const headers = getHeaders_(sheetName);
+    const ids = [];
+    const rows = rowObjects.map(function (rowObject, i) {
+      const id = prefix + String(first + i).padStart(3, '0');
+      const obj = {};
+      for (var k in rowObject) obj[k] = rowObject[k];
+      obj[idColumn] = id;
+      ids.push(id);
+      return rowFromObject_(headers, obj);
+    });
+    appendRowsValues_(getSheet_(sheetName), rows);
+    invalidateSheetCache_(sheetName);
+    return ids;
   });
 }
 

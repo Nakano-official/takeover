@@ -967,4 +967,77 @@ h.section('17) ロック：入れ子にしても、一番外側でだけ取っ�
   h.check(ev.join('→') === '取る→外す→取る→外す', '中で失敗しても、深さが戻り、次の呼び出しはまたロックを取る');
 }
 
+h.section('22) まとめて追記（Sheets.gs の appendRows_・appendRowsWithIds_）：1行ずつ足したときと同じ行・同じ ID を、1回の書き込みで');
+{
+  const vm = require('vm');
+  const fs = require('fs');
+  const path = require('path');
+  // 行列のまま持つ偽のシート。書き込み（setValues）と行数を調べた回数を数える
+  function fakeSheets() {
+    const data = {
+      staffs: [['staff_id', 'name', 'role'], ['S001', '既存 一郎', '学生'], ['S007', '既存 七子', '学生'], ['X100', '別の番号', '学生']],
+    };
+    const n = { write: 0, lastRow: 0 };
+    const sheet = (name) => ({
+      getDataRange: () => ({ getValues: () => data[name].map((r) => r.slice()) }),
+      getLastRow: () => { n.lastRow++; return data[name].length; },
+      getRange: (r, c, nr, nc) => ({
+        setValues: (v) => {
+          n.write++;
+          if (v.length !== nr || v.some((row) => row.length !== nc)) throw new Error('範囲と値の大きさが違う');
+          v.forEach((row, i) => { data[name][r - 1 + i] = row.slice(); });
+        },
+      }),
+    });
+    const ctx = vm.createContext({
+      LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+      PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'id' }) },
+      SpreadsheetApp: { openById: () => ({ getSheetByName: (nm) => (data[nm] ? sheet(nm) : null) }), flush() {} },
+      CacheService: { getScriptCache: () => ({ get: () => null, put() {}, remove() {} }) },
+      console: console,
+    });
+    ['Sheets.gs', 'MasterCache.gs'].forEach(function (f) {
+      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), ctx, { filename: f });
+    });
+    return { data: data, n: n, ctx: ctx };
+  }
+
+  const one = fakeSheets();
+  ['新人 一', '新人 二', '新人 三'].forEach((nm) => { one.ctx.appendRowWithId_('staffs', 'staff_id', 'S', { name: nm, role: '学生', extra: 'x' }); });
+  const many = fakeSheets();
+  const ids = many.ctx.appendRowsWithIds_('staffs', 'staff_id', 'S', ['新人 一', '新人 二', '新人 三'].map((nm) => ({ name: nm, role: '学生', extra: 'x' })));
+  h.check(JSON.stringify(Array.from(ids)) === JSON.stringify(['S008', 'S009', 'S010']), 'ID は今の最大の番号＋1 から順に振る（別の接頭辞の番号は数えない）：' + Array.from(ids).join(','));
+  h.check(JSON.stringify(many.data.staffs) === JSON.stringify(one.data.staffs), '★書いた行は、1行ずつ appendRowWithId_ で足したときとまったく同じ（ヘッダーに無い列は書かない）');
+  h.check(many.n.write === 1 && many.n.lastRow === 1 && one.n.write === 3,
+    '★書き込みと行数を調べるのは1回ずつ（1行ずつだと人数分）：まとめて ' + many.n.write + ' 回・1行ずつ ' + one.n.write + ' 回');
+  h.check(many.ctx.readRows_('staffs').length === 6, '書いたあとに読むと、新しい行が見える（実行内のキャッシュを捨てている）');
+
+  const plain = fakeSheets();
+  plain.ctx.appendRows_('staffs', [{ staff_id: 'A1', name: 'あ' }, { name: 'い', role: '職員' }]);
+  h.check(JSON.stringify(plain.data.staffs.slice(4)) === JSON.stringify([['A1', 'あ', ''], ['', 'い', '職員']]) && plain.n.write === 1,
+    'appendRows_ も1回で書き、足りない列は空文字で埋める');
+
+  const empty = fakeSheets();
+  const none = empty.ctx.appendRowsWithIds_('staffs', 'staff_id', 'S', []);
+  empty.ctx.appendRows_('staffs', []);
+  h.check(Array.from(none).length === 0 && empty.n.write === 0 && empty.n.lastRow === 0 && empty.data.staffs.length === 4,
+    '空の配列なら何もしない（シートに触らない）');
+}
+
+// 連絡先DBに書けなかったとき：staffs の行だけが残るので、どの行を消せばよいかを伝える
+{
+  setup(); asStaff();
+  const realAppend = h.context.appendRows_;
+  h.context.appendRows_ = function (s, rows) { if (s === 'contacts') throw new Error('書けない'); return realAppend(s, rows); };
+  const two = [ONE, { account: 'Y250002', family_name: '新人', given_name: '次郎' }];
+  const msg2 = errOf(() => G.registerStaff(two));
+  setup(); asStaff();
+  const msg1 = errOf(() => G.registerStaff([ONE]));
+  h.context.appendRows_ = realAppend;
+  h.check(/staffs）に S002〜S003（2 人）を作りましたが、連絡先の作成に失敗しました：書けない/.test(msg2) && /staffs の S002〜S003 を消してください/.test(msg2),
+    '連絡先DBに書けなければ、作った staffs の行の範囲と人数を伝える：' + msg2);
+  h.check(/staffs）に S002（新人 太郎）を作りましたが/.test(msg1) && /staffs の S002 を消してください/.test(msg1),
+    '1人のときは今まで通り ID と氏名で伝える：' + msg1);
+}
+
 process.exitCode = h.report();

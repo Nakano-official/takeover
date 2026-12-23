@@ -454,6 +454,11 @@ class Harness {
         DB()[s].push(o);
         return id;
       },
+      // 何行もまとめて追記する（本番の appendRows_・appendRowsWithIds_ と同じ：1行ずつ足したときと同じ行と ID になる）
+      appendRows_: function (s, rows) { rows.forEach((row) => self.add(s, row)); return true; },
+      appendRowsWithIds_: function (s, idCol, prefix, rows) {
+        return rows.map((row) => self.context.appendRowWithId_(s, idCol, prefix, row));
+      },
       upsertRow_: function (s, matchObj, row) {
         const hit = DB()[s].filter((x) => Object.keys(matchObj).every(
           (k) => String(x[k]).trim() === String(matchObj[k]).trim()))[0];
