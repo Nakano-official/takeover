@@ -211,11 +211,17 @@ function undoUnfinishedRegistration_(entries, staffIds, skipped, err) {
       if (removed !== orphan.length) throw new Error('取り消せた行の数が合いません');
     }
   } catch (undoErr) {
-    const left = orphan || staffIds;   // 連絡先DBも読めなければ、今回の全員を残った候補として伝える
-    const ids = left.length === 1 ? left[0] : left[0] + '〜' + left[left.length - 1];
-    const who = left.length === 1 ? entries[staffIds.indexOf(left[0])].name : left.length + ' 人';
-    throw new Error('名簿（staffs）に ' + ids + '（' + who + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +
-      '　連絡先DBに手で行を足すか、staffs の ' + ids + ' を消してください。');
+    // 取り消せなかった。消してよいと確かめられた行（連絡先の無い人）だけを伝える。連絡先のある人の行を消すとログインできなくなる
+    const made = idsText_(staffIds) + '（' + (staffIds.length === 1 ? entries[0].name : staffIds.length + ' 人') + '）';
+    if (!orphan) {
+      throw new Error('名簿（staffs）に ' + made + 'を作りましたが、連絡先の作成に失敗しました：' + err.message +
+        '　連絡先DBも読めなかったので、どこまで登録できたか分かりません。連絡先DBにある staff_id と見比べて、' +
+        '連絡先の無い staffs の行だけを消してください（連絡先のある人は登録できています）。');
+    }
+    const who = orphan.length === 1 ? entries[staffIds.indexOf(orphan[0])].name : orphan.length + ' 人';
+    throw new Error('名簿（staffs）に ' + made + 'を作りましたが、連絡先の作成に失敗しました：' + err.message +
+      '　連絡先が無いのは ' + idsText_(orphan) + '（' + who + '）です。連絡先DBに手で行を足すか、staffs の ' +
+      idsText_(orphan) + ' を消してください（残っていれば）。');
   }
   const registered = [];
   entries.forEach(function (e, i) {
@@ -230,6 +236,20 @@ function undoUnfinishedRegistration_(entries, staffIds, skipped, err) {
       '登録していません（作りかけの名簿の行は取り消しました）。少し待ってから同じ名簿をもう一度貼ると、' +
       (registered.length ? '残りの人だけが' : '') + '登録されます。',
   };
+}
+
+/** staff_id の並びを、続いた番号はまとめて書く（S002〜S005・S007）。飛び飛びの ID を1つの範囲にしないため */
+function idsText_(ids) {
+  const parts = [];
+  var i = 0;
+  while (i < ids.length) {
+    var j = i;
+    const num = function (k) { return parseInt(String(ids[k]).replace(/^\D+/, ''), 10); };
+    while (j + 1 < ids.length && num(j + 1) === num(j) + 1) j++;
+    parts.push(j > i ? ids[i] + '〜' + ids[j] : ids[i]);
+    i = j + 1;
+  }
+  return parts.join('・');
 }
 
 /**

@@ -1099,6 +1099,34 @@ h.section('22) まとめて追記（Sheets.gs の appendRows_・appendRowsWithId
     '取り消せなかったときは、残った staffs の行の範囲と人数を伝える：' + msg2);
   h.check(/staffs）に S002（新人 太郎）を作りましたが/.test(msg1) && /staffs の S002 を消してください/.test(msg1),
     '1人のときは今まで通り ID と氏名で伝える：' + msg1);
+
+  // 一部の連絡先だけできていて、取り消しにも失敗したとき：消してよい行（連絡先の無い人）だけを伝える（#156 のレビュー）
+  setup(); asStaff();
+  h.context.appendRows_ = function (s, rows) {
+    if (s !== 'contacts') return realAppend(s, rows);
+    realAppend(s, rows.slice(1, 2));   // 2人目（S003）の連絡先だけ書けた
+    h.context.flushSheets_ = function () { h.context.flushSheets_ = realFlush; throw new Error('反映できない'); };
+    return true;
+  };
+  h.context.deleteRowsByKeys_ = function () { throw new Error('消せない'); };
+  const three = two.concat([{ account: 'Y250003', family_name: '新人', given_name: '三郎' }]);
+  const msg3 = errOf(() => G.registerStaff(three));
+  h.check(/連絡先が無いのは S002・S004（2 人）です/.test(msg3) && /staffs の S002・S004 を消してください/.test(msg3) && !/S002〜S004 を消して/.test(msg3),
+    '★取り消せなかったときは、連絡先の無い行だけを伝える（連絡先のある S003 を消す案内にしない）：' + msg3);
+
+  // 連絡先DBも読めなかったとき：どこまでできたか分からないので、見比べてもらう
+  setup(); asStaff();
+  const realRead = h.context.readRows_;
+  h.context.appendRows_ = function (s, rows) { if (s === 'contacts') throw new Error('書けない'); return realAppend(s, rows); };
+  h.context.readRows_ = function (s) { if (s === 'contacts' && h.db.staffs.length > 2) throw new Error('読めない'); return realRead(s); };
+  const msg4 = errOf(() => G.registerStaff(two));
+  h.context.readRows_ = realRead;
+  h.context.appendRows_ = realAppend;
+  h.context.deleteRowsByKeys_ = realDelete;
+  h.check(/分かりません/.test(msg4) && /連絡先の無い staffs の行だけを消してください/.test(msg4) && !/staffs の S0/.test(msg4),
+    '連絡先DBも読めなければ、消す行を決めつけず、連絡先DBと見比べてもらう：' + msg4);
+  h.check(G.idsText_(['S002', 'S003', 'S004', 'S007', 'S009', 'S010']) === 'S002〜S004・S007・S009〜S010' && G.idsText_(['S005']) === 'S005',
+    'ID の並びは、続いた番号だけをまとめて書く');
 }
 
 process.exitCode = h.report();
