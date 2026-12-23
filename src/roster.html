@@ -869,6 +869,14 @@
           }).join('<br>'));
           return;
         }
+        if (res && res.failed) {
+          // 連絡先DBに書けず、作りかけの行は取り消した（誰も、または一部しか登録していない）。貼り直せば残りの人だけ登録される
+          setRegResult('err', escapeHtml(res.failed));
+          viewCacheClear();
+          load();
+          loadKnown();
+          return;
+        }
         var reg = (res && res.registered) || [];
         var skipped = (res && res.skipped) || [];
         if (mode === 'one' && !reg.length && skipped.length) {

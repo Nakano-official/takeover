@@ -454,6 +454,11 @@ class Harness {
         DB()[s].push(o);
         return id;
       },
+      // 何行もまとめて追記する（本番の appendRows_・appendRowsWithIds_ と同じ：1行ずつ足したときと同じ行と ID になる）
+      appendRows_: function (s, rows) { rows.forEach((row) => self.add(s, row)); return true; },
+      appendRowsWithIds_: function (s, idCol, prefix, rows) {
+        return rows.map((row) => self.context.appendRowWithId_(s, idCol, prefix, row));
+      },
       upsertRow_: function (s, matchObj, row) {
         const hit = DB()[s].filter((x) => Object.keys(matchObj).every(
           (k) => String(x[k]).trim() === String(matchObj[k]).trim()))[0];
@@ -472,6 +477,12 @@ class Harness {
         self.db[s] = DB()[s].filter((x) => String(x[col]).trim() !== String(val).trim());
         return before - self.db[s].length;
       },
+      deleteRowsByKeys_: function (s, col, vals) {
+        const keys = vals.map((v) => String(v).trim());
+        const before = DB()[s].length;
+        self.db[s] = DB()[s].filter((x) => keys.indexOf(String(x[col]).trim()) === -1);
+        return before - self.db[s].length;
+      },
       replaceInColumns_: function (s, cols, from, to) {
         var n = 0;
         DB()[s].forEach((x) => cols.forEach((c) => {
@@ -480,6 +491,7 @@ class Harness {
         return n;
       },
       invalidateSheetCache_: function () {},
+      flushSheets_: function () {},   // メモリ上のシートは書いた時点で反映済み
       withLock_: function (fn) { return fn(); },
       // シートそのもの。表示形式の設定（列をテキスト固定にする）だけを受け付ける。値の読み書きは上の関数を通す
       getSheet_: function (s) {
