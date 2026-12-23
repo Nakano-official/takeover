@@ -87,6 +87,7 @@ function normalizeStaffEntry_(raw, opts) {
  *
  * @param {Array<Object>|Object} items normalizeStaffEntry_ の入力（account・family_name・given_name・phone・skills）
  * @return {{ok:true, registered:Array<{line,staff_id,name,account}>, skipped:Array<{line,account,name,current,nameDiffers,reason}>}
+ *        （連絡先DBに書けず、作りかけの行を取り消したときだけ failed:string が付く。画面はその案内を出す）
  *        |{ok:false, errors:Array<{line,account,message}>}}  line は items の何番目か（1から）
  */
 function registerStaff(items) {
@@ -154,11 +155,12 @@ function registerScreened_(normalized) {
     }
   });
   if (errors.length) return { ok: false, errors: errors };
+  if (!entries.length) return { ok: true, registered: [], skipped: skipped };   // 新しい人がいなければシートに書かない
 
   // 新しい人を、staffs と contacts にそれぞれ1回でまとめて書く（1人ずつ書くと、1人につきシートを6回呼び、
   // 名簿をまるごと貼ると GAS の6分の制限に近づくため）。staffs を先に作り、その staff_id で contacts を作る
   // （承認と同じ順・2つのスプレッドシートをまたぐ）。行の中身と振る staff_id は1人ずつ書いたときと同じ。
-  // contacts に書けなければ、今回の staffs の行を取り消す（全員登録するか、誰も登録しないか）
+  // contacts に書けなければ、連絡先ができなかった人の staffs の行を取り消す（undoUnfinishedRegistration_）
   const staffIds = appendRowsWithIds_(SHEET.STAFFS, 'staff_id', 'S', entries.map(function (e) {
     return {
       name: e.name, role: '学生', skills: e.skills,   // 職員は増えない（上の「登録するのは学生スタッフだけ」）
@@ -174,26 +176,60 @@ function registerScreened_(normalized) {
   });
   try {
     appendRows_(SHEET.CONTACTS, contacts);
+    // 反映（flush）もここで行う。ロックの最後の反映で失敗すると、下の取り消しを通らずに staffs の行だけが残るため（#156 のレビュー）
+    flushSheets_();
   } catch (err) {
-    // contacts はまとめて1回で書くので、失敗したら誰の連絡先もできていない。今回作った staffs の行を取り消して、
-    // 誰も登録していない状態に戻す（残すと、登録済みかは contacts で見るので、貼り直したときに別の ID でもう一度作られる）
-    var undone = 0;
-    try { undone = deleteRowsByKeys_(SHEET.STAFFS, 'staff_id', staffIds); } catch (undoErr) { undone = 0; }
-    if (undone === staffIds.length) {
-      throw new Error('連絡先の作成に失敗したので、誰も登録していません（作りかけの名簿の行は取り消しました）：' + err.message +
-        '　しばらくしてから、もう一度登録してください。');
-    }
-    // 取り消せなかったときは、残った行を手で直してもらう
-    const ids = staffIds.length === 1 ? staffIds[0] : staffIds[0] + '〜' + staffIds[staffIds.length - 1];
-    const who = staffIds.length === 1 ? entries[0].name : staffIds.length + ' 人';
-    throw new Error('名簿（staffs）に ' + ids + '（' + who + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +
-      '　連絡先DBに手で行を足すか、staffs の ' + ids + ' を消してください。');
+    return undoUnfinishedRegistration_(entries, staffIds, skipped, err);
   }
   const registered = entries.map(function (e, i) {
     return { line: e.line, staff_id: staffIds[i], name: e.name, account: e.account };
   });
   if (registered.length) advanceIdentityGen_();   // 新しい人がログインしたときに、名簿に無い扱いのキャッシュが残らないように
   return { ok: true, registered: registered, skipped: skipped };
+}
+
+/**
+ * registerScreened_ で contacts に書けなかったときの後始末（withLock_ の中で呼ぶ）。
+ * 登録済みかは contacts の学籍番号で見るので、staffs の行だけ残すと、貼り直したときに別の ID でもう一度作られる。
+ * そこで連絡先DBに**実際にある**行を読み直し（反映で失敗したときは、書けたかどうかが分からないため）、
+ * 連絡先ができなかった人の staffs の行を取り消す。
+ *
+ * - 取り消せたら `{ok:true, registered, skipped, failed}` を返す。registered は連絡先までできた人（ふつうは0人）、
+ *   failed は画面にそのまま出す案内。同じ名簿を貼り直せば、残りの人だけが登録される
+ * - 連絡先DBを読めない・取り消せないときは、残った staffs の行を手で直してもらう案内で失敗させる
+ */
+function undoUnfinishedRegistration_(entries, staffIds, skipped, err) {
+  var orphan = null;   // 連絡先ができなかった人の staff_id
+  try {
+    invalidateSheetCache_(SHEET.CONTACTS);
+    const written = {};
+    readRows_(SHEET.CONTACTS).forEach(function (c) { written[String(c.staff_id).trim()] = true; });
+    orphan = staffIds.filter(function (id) { return !written[id]; });
+    if (orphan.length) {
+      const removed = deleteRowsByKeys_(SHEET.STAFFS, 'staff_id', orphan);
+      flushSheets_();
+      if (removed !== orphan.length) throw new Error('取り消せた行の数が合いません');
+    }
+  } catch (undoErr) {
+    const left = orphan || staffIds;   // 連絡先DBも読めなければ、今回の全員を残った候補として伝える
+    const ids = left.length === 1 ? left[0] : left[0] + '〜' + left[left.length - 1];
+    const who = left.length === 1 ? entries[staffIds.indexOf(left[0])].name : left.length + ' 人';
+    throw new Error('名簿（staffs）に ' + ids + '（' + who + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +
+      '　連絡先DBに手で行を足すか、staffs の ' + ids + ' を消してください。');
+  }
+  const registered = [];
+  entries.forEach(function (e, i) {
+    if (orphan.indexOf(staffIds[i]) === -1) registered.push({ line: e.line, staff_id: staffIds[i], name: e.name, account: e.account });
+  });
+  if (registered.length) advanceIdentityGen_();
+  if (!orphan.length) return { ok: true, registered: registered, skipped: skipped };   // 反映の失敗でも、全員の連絡先ができていた
+  return {
+    ok: true, registered: registered, skipped: skipped,
+    failed: '連絡先の作成に失敗しました（' + err.message + '）。' +
+      (registered.length ? registered.length + ' 人は登録できましたが、残りの ' + orphan.length + ' 人は' : '') +
+      '登録していません（作りかけの名簿の行は取り消しました）。少し待ってから同じ名簿をもう一度貼ると、' +
+      (registered.length ? '残りの人だけが' : '') + '登録されます。',
+  };
 }
 
 /**

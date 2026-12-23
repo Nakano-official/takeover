@@ -1036,22 +1036,55 @@ h.section('22) まとめて追記（Sheets.gs の appendRows_・appendRowsWithId
     '離れた行は、かたまりごとに下から消す（上の行の番号がずれない）・無い値は飛ばす');
 }
 
-// 連絡先DBに書けなかったとき：今回作った staffs の行を取り消して、誰も登録していない状態に戻す（自動レビュー #156）
+// 連絡先DBに書けなかったとき：連絡先ができなかった人の staffs の行を取り消す（自動レビュー #156）
 {
   setup(); asStaff();
   const staffsBefore = JSON.stringify(h.db.staffs);
   const realAppend = h.context.appendRows_;
   const realDelete = h.context.deleteRowsByKeys_;
+  const realFlush = h.context.flushSheets_;
   h.context.appendRows_ = function (s, rows) { if (s === 'contacts') throw new Error('書けない'); return realAppend(s, rows); };
   const two = [ONE, { account: 'Y250002', family_name: '新人', given_name: '次郎' }];
-  const msg = errOf(() => G.registerStaff(two));
-  h.check(/誰も登録していません/.test(msg) && /書けない/.test(msg) && JSON.stringify(h.db.staffs) === staffsBefore,
-    '★連絡先DBに書けなければ、作った staffs の行を取り消し、誰も登録していないと伝える：' + msg);
+  let res = G.registerStaff(two);
+  h.check(res.ok && res.registered.length === 0 && /登録していません/.test(res.failed) && /書けない/.test(res.failed) &&
+    JSON.stringify(h.db.staffs) === staffsBefore,
+    '★連絡先DBに書けなければ、作った staffs の行を取り消し、誰も登録していないと伝える：' + res.failed);
   h.context.appendRows_ = realAppend;
   const again = G.registerStaff(two);
-  h.check(again.ok && again.registered.length === 2 && again.registered[0].staff_id === 'S002' &&
+  h.check(again.ok && !again.failed && again.registered.length === 2 && again.registered[0].staff_id === 'S002' &&
     h.db.staffs.length === 4 && h.db.contacts.length === 4,
     '★直ったあとに同じ名簿を貼り直すと、同じ ID で2人だけ登録される（staffs が二重にならない）');
+
+  // 反映（flush）で失敗したとき：連絡先DBに実際にある行を見て決める
+  setup(); asStaff();
+  h.context.flushSheets_ = function () { h.context.flushSheets_ = realFlush; throw new Error('反映できない'); };
+  res = G.registerStaff(two);
+  h.check(res.ok && !res.failed && res.registered.length === 2 && h.db.staffs.length === 4 && h.db.contacts.length === 4,
+    '反映で失敗しても、全員の連絡先ができていれば、そのまま登録できたことにする（取り消さない）');
+
+  setup(); asStaff();
+  h.context.appendRows_ = function (s, rows) {
+    if (s !== 'contacts') return realAppend(s, rows);
+    realAppend(s, rows.slice(0, 1));   // 1人目の連絡先だけ書けた
+    h.context.flushSheets_ = function () { h.context.flushSheets_ = realFlush; throw new Error('反映できない'); };
+    return true;
+  };
+  res = G.registerStaff(two);
+  h.context.appendRows_ = realAppend;
+  h.check(res.ok && res.registered.length === 1 && res.registered[0].name === '新人 太郎' &&
+    /1 人は登録できましたが、残りの 1 人は登録していません/.test(res.failed) &&
+    h.db.staffs.length === 3 && h.db.contacts.length === 3,
+    '★一部の連絡先だけできていたら、できなかった人の staffs の行だけを取り消す：' + res.failed);
+  const rest = G.registerStaff(two);
+  h.check(rest.ok && rest.registered.length === 1 && rest.registered[0].name === '新人 次郎' && rest.skipped.length === 1 &&
+    h.db.staffs.length === 4 && h.db.contacts.length === 4, '貼り直すと、残りの人だけが登録される');
+
+  // 画面：取り消せたときは、サーバーの案内だけを出す（「もう一度登録しないでください」は出さない）
+  const roster = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'roster.html'), 'utf8');
+  const doneAt = roster.indexOf('var done = function (res)');
+  const doneBody = roster.slice(doneAt, roster.indexOf('.withFailureHandler(', doneAt));
+  h.check(/if \(res && res\.failed\) \{[\s\S]*?setRegResult\('err', escapeHtml\(res\.failed\)\);[\s\S]*?return;/.test(doneBody),
+    '登録の画面は failed のとき、その案内だけを出して一覧を読み直す');
 
   // 取り消しにも失敗したときは、残った行を伝えて手で直してもらう
   setup(); asStaff();

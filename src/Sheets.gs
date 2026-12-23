@@ -474,6 +474,14 @@ function deleteRowByKey_(sheetName, keyColumn, keyValue) {
 }
 
 /**
+ * ここまでの書き込みをシートに反映する（SpreadsheetApp.flush）。ふつうは withLock_ が外すときに反映するが、
+ * 反映の失敗を自分で受け止めて後始末したいとき（registerStaff の取り消し）は、ロックの中でこれを呼ぶ。
+ */
+function flushSheets_() {
+  SpreadsheetApp.flush();
+}
+
+/**
  * keyColumn が keyValues のどれかと一致する行をすべて消す（deleteRowByKey_ の何件分か版）。
  * 並んだ行はまとめて1回で消す（appendRowsWithIds_ で足した行を取り消すときは、下に並んだ1かたまりなので1回で済む）。
  * @return {number} 消した行数

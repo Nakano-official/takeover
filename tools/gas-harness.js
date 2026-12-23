@@ -491,6 +491,7 @@ class Harness {
         return n;
       },
       invalidateSheetCache_: function () {},
+      flushSheets_: function () {},   // メモリ上のシートは書いた時点で反映済み
       withLock_: function (fn) { return fn(); },
       // シートそのもの。表示形式の設定（列をテキスト固定にする）だけを受け付ける。値の読み書きは上の関数を通す
       getSheet_: function (s) {
