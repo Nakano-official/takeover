@@ -157,7 +157,8 @@ function registerScreened_(normalized) {
 
   // 新しい人を、staffs と contacts にそれぞれ1回でまとめて書く（1人ずつ書くと、1人につきシートを6回呼び、
   // 名簿をまるごと貼ると GAS の6分の制限に近づくため）。staffs を先に作り、その staff_id で contacts を作る
-  // （承認と同じ順・2つのスプレッドシートをまたぐ）。行の中身と振る staff_id は1人ずつ書いたときと同じ
+  // （承認と同じ順・2つのスプレッドシートをまたぐ）。行の中身と振る staff_id は1人ずつ書いたときと同じ。
+  // contacts に書けなければ、今回の staffs の行を取り消す（全員登録するか、誰も登録しないか）
   const staffIds = appendRowsWithIds_(SHEET.STAFFS, 'staff_id', 'S', entries.map(function (e) {
     return {
       name: e.name, role: '学生', skills: e.skills,   // 職員は増えない（上の「登録するのは学生スタッフだけ」）
@@ -174,7 +175,15 @@ function registerScreened_(normalized) {
   try {
     appendRows_(SHEET.CONTACTS, contacts);
   } catch (err) {
-    // contacts はまとめて1回で書くので、失敗したら誰の連絡先もできていない（staffs の行だけが残る）
+    // contacts はまとめて1回で書くので、失敗したら誰の連絡先もできていない。今回作った staffs の行を取り消して、
+    // 誰も登録していない状態に戻す（残すと、登録済みかは contacts で見るので、貼り直したときに別の ID でもう一度作られる）
+    var undone = 0;
+    try { undone = deleteRowsByKeys_(SHEET.STAFFS, 'staff_id', staffIds); } catch (undoErr) { undone = 0; }
+    if (undone === staffIds.length) {
+      throw new Error('連絡先の作成に失敗したので、誰も登録していません（作りかけの名簿の行は取り消しました）：' + err.message +
+        '　しばらくしてから、もう一度登録してください。');
+    }
+    // 取り消せなかったときは、残った行を手で直してもらう
     const ids = staffIds.length === 1 ? staffIds[0] : staffIds[0] + '〜' + staffIds[staffIds.length - 1];
     const who = staffIds.length === 1 ? entries[0].name : staffIds.length + ' 人';
     throw new Error('名簿（staffs）に ' + ids + '（' + who + '）を作りましたが、連絡先の作成に失敗しました：' + err.message +

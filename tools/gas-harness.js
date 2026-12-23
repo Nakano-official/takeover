@@ -477,6 +477,12 @@ class Harness {
         self.db[s] = DB()[s].filter((x) => String(x[col]).trim() !== String(val).trim());
         return before - self.db[s].length;
       },
+      deleteRowsByKeys_: function (s, col, vals) {
+        const keys = vals.map((v) => String(v).trim());
+        const before = DB()[s].length;
+        self.db[s] = DB()[s].filter((x) => keys.indexOf(String(x[col]).trim()) === -1);
+        return before - self.db[s].length;
+      },
       replaceInColumns_: function (s, cols, from, to) {
         var n = 0;
         DB()[s].forEach((x) => cols.forEach((c) => {

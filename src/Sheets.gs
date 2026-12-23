@@ -474,6 +474,37 @@ function deleteRowByKey_(sheetName, keyColumn, keyValue) {
 }
 
 /**
+ * keyColumn が keyValues のどれかと一致する行をすべて消す（deleteRowByKey_ の何件分か版）。
+ * 並んだ行はまとめて1回で消す（appendRowsWithIds_ で足した行を取り消すときは、下に並んだ1かたまりなので1回で済む）。
+ * @return {number} 消した行数
+ */
+function deleteRowsByKeys_(sheetName, keyColumn, keyValues) {
+  if (!keyValues.length) return 0;
+  return withLock_(function () {
+    const sheet = getSheet_(sheetName);
+    const data = readSheetData_(sheetName); // ロック取得時にキャッシュは捨てられているので実データ
+    const values = data.values;
+    const keyIdx = data.headers.indexOf(keyColumn);
+    if (keyIdx === -1) throw new Error('キー列が存在しません：' + keyColumn);
+    const keys = {};
+    keyValues.forEach(function (v) { keys[String(v).trim()] = true; });
+    var deleted = 0;
+    // 下から見て、並んだ行のかたまりごとに消す（下から消すので、上の行の番号はずれない）
+    var r = values.length - 1;
+    while (r >= 1) {
+      if (!keys[String(values[r][keyIdx]).trim()]) { r--; continue; }
+      var top = r;
+      while (top - 1 >= 1 && keys[String(values[top - 1][keyIdx]).trim()]) top--;
+      sheet.deleteRows(top + 1, r - top + 1);
+      deleted += r - top + 1;
+      r = top - 1;
+    }
+    if (deleted) invalidateSheetCache_(sheetName);
+    return deleted;
+  });
+}
+
+/**
  * 1行のうち updates（ヘッダー名 → 値）に含まれる列だけを書き換える。
  * 連続した列はまとめて setValues するので、列ごと setValue の往復が減る（backlog 10-10）。
  * 更新対象**以外**のセルには一切触れないため、他列の書式・数式を巻き込まない。

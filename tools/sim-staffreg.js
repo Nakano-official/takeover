@@ -981,6 +981,7 @@ h.section('22) まとめて追記（Sheets.gs の appendRows_・appendRowsWithId
     const sheet = (name) => ({
       getDataRange: () => ({ getValues: () => data[name].map((r) => r.slice()) }),
       getLastRow: () => { n.lastRow++; return data[name].length; },
+      deleteRows: (r, k) => { n.del = (n.del || 0) + 1; data[name].splice(r - 1, k); },
       getRange: (r, c, nr, nc) => ({
         setValues: (v) => {
           n.write++;
@@ -1022,20 +1023,47 @@ h.section('22) まとめて追記（Sheets.gs の appendRows_・appendRowsWithId
   empty.ctx.appendRows_('staffs', []);
   h.check(Array.from(none).length === 0 && empty.n.write === 0 && empty.n.lastRow === 0 && empty.data.staffs.length === 4,
     '空の配列なら何もしない（シートに触らない）');
+
+  const undo = fakeSheets();
+  const added = undo.ctx.appendRowsWithIds_('staffs', 'staff_id', 'S', [{ name: 'あ' }, { name: 'い' }, { name: 'う' }]);
+  const gone = undo.ctx.deleteRowsByKeys_('staffs', 'staff_id', Array.from(added));
+  h.check(gone === 3 && undo.n.del === 1 && JSON.stringify(undo.data.staffs) === JSON.stringify(fakeSheets().data.staffs) &&
+    undo.ctx.readRows_('staffs').length === 3,
+    '★deleteRowsByKeys_：まとめて足した行は、下に並んだ1かたまりなので1回で消せ、元どおりになる');
+  const gaps = fakeSheets();
+  const gone2 = gaps.ctx.deleteRowsByKeys_('staffs', 'staff_id', ['S001', 'X100', 'なし']);
+  h.check(gone2 === 2 && gaps.n.del === 2 && JSON.stringify(gaps.data.staffs.map((r) => r[0])) === JSON.stringify(['staff_id', 'S007']),
+    '離れた行は、かたまりごとに下から消す（上の行の番号がずれない）・無い値は飛ばす');
 }
 
-// 連絡先DBに書けなかったとき：staffs の行だけが残るので、どの行を消せばよいかを伝える
+// 連絡先DBに書けなかったとき：今回作った staffs の行を取り消して、誰も登録していない状態に戻す（自動レビュー #156）
 {
   setup(); asStaff();
+  const staffsBefore = JSON.stringify(h.db.staffs);
   const realAppend = h.context.appendRows_;
+  const realDelete = h.context.deleteRowsByKeys_;
   h.context.appendRows_ = function (s, rows) { if (s === 'contacts') throw new Error('書けない'); return realAppend(s, rows); };
   const two = [ONE, { account: 'Y250002', family_name: '新人', given_name: '次郎' }];
+  const msg = errOf(() => G.registerStaff(two));
+  h.check(/誰も登録していません/.test(msg) && /書けない/.test(msg) && JSON.stringify(h.db.staffs) === staffsBefore,
+    '★連絡先DBに書けなければ、作った staffs の行を取り消し、誰も登録していないと伝える：' + msg);
+  h.context.appendRows_ = realAppend;
+  const again = G.registerStaff(two);
+  h.check(again.ok && again.registered.length === 2 && again.registered[0].staff_id === 'S002' &&
+    h.db.staffs.length === 4 && h.db.contacts.length === 4,
+    '★直ったあとに同じ名簿を貼り直すと、同じ ID で2人だけ登録される（staffs が二重にならない）');
+
+  // 取り消しにも失敗したときは、残った行を伝えて手で直してもらう
+  setup(); asStaff();
+  h.context.appendRows_ = function (s, rows) { if (s === 'contacts') throw new Error('書けない'); return realAppend(s, rows); };
+  h.context.deleteRowsByKeys_ = function () { throw new Error('消せない'); };
   const msg2 = errOf(() => G.registerStaff(two));
   setup(); asStaff();
   const msg1 = errOf(() => G.registerStaff([ONE]));
   h.context.appendRows_ = realAppend;
+  h.context.deleteRowsByKeys_ = realDelete;
   h.check(/staffs）に S002〜S003（2 人）を作りましたが、連絡先の作成に失敗しました：書けない/.test(msg2) && /staffs の S002〜S003 を消してください/.test(msg2),
-    '連絡先DBに書けなければ、作った staffs の行の範囲と人数を伝える：' + msg2);
+    '取り消せなかったときは、残った staffs の行の範囲と人数を伝える：' + msg2);
   h.check(/staffs）に S002（新人 太郎）を作りましたが/.test(msg1) && /staffs の S002 を消してください/.test(msg1),
     '1人のときは今まで通り ID と氏名で伝える：' + msg1);
 }
