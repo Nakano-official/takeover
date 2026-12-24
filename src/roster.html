@@ -299,14 +299,6 @@
       unconfirmed: { label: '本人の確認がまだ',    why: 'まだ一度も開いていないか、「あなたは〇〇さんですか？」に答えていません。確かめるまで通知は届きません。「違う」と答えた場合は、学籍番号を確かめてください。' }
     };
 
-    function escapeHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-    function escapeAttr(s) {
-      return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;');
-    }
     function mark(ok, yesText, noText) {
       return ok ? '<span class="yes">' + yesText + '</span>'
                 : '<span class="no">' + noText + '</span>';

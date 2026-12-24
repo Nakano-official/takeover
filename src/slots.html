@@ -52,11 +52,6 @@
   <script>
     var P = null;   // getMyProfile の戻り（業務と空きコマの入力部品が使う）
 
-    function escapeHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
     if (!document.getElementById('term').textContent.trim()) document.getElementById('term').hidden = true;
 
     function load() {

@@ -1,0 +1,18 @@
+<!--
+  画面で文字を HTML に入れるときのエスケープ（issue #114）
+
+    escapeHtml(s)  & < > " ' をエスケープする。null / undefined は空文字。属性の値にもそのまま使える
+    escapeAttr(s)  escapeHtml と同じ。属性に入れる箇所が分かるように残してある名前
+
+  以前は10画面がそれぞれ同じ関数を写して持っていた。写すと1か所だけ直し忘れるので、ここに1つだけ置く。
+  code.js の renderChrome_ が全画面に付ける（各画面で include しない・書き足さない）。
+  ヘッダー（chrome）は各画面のスクリプトより前に入るので、画面のスクリプトからいつでも呼べる。
+-->
+<script>
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function escapeAttr(s) { return escapeHtml(s); }
+</script>

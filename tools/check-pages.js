@@ -148,7 +148,7 @@ function serverCalls(code) {
  */
 // ヘッダー（<?!= chrome ?>）として code.js の renderChrome_ が全画面に付ける部品。
 // ここに置いた関数（askConfirm など）は、どの画面からも呼べる
-const CHROME_PARTS = ['shared-chrome', 'shared-dialog', 'shared-ask', 'shared-help'];
+const CHROME_PARTS = ['shared-chrome', 'shared-escape', 'shared-dialog', 'shared-ask', 'shared-help'];
 
 function expandIncludes(html) {
   const noComments = (s) => s.replace(/<!--[\s\S]*?-->/g, '');
@@ -182,6 +182,40 @@ fs.readdirSync(SRC_DIR)
 const pages = fs.readdirSync(SRC_DIR).filter((f) => f.endsWith('.html')).sort();
 let problems = 0;
 
+// CHROME_PARTS が code.js の renderChrome_ / renderHelp_ の include と同じか。ずれると、本番には無い部品の関数を
+// 「定義済み」と扱って見逃す（または逆に誤検知する）
+(function checkChromeParts() {
+  const code = fs.readFileSync(path.join(SRC_DIR, 'code.js'), 'utf8');
+  const body = (name) => {
+    const start = code.indexOf('function ' + name + '(');
+    if (start === -1) return '';
+    const next = code.indexOf('\nfunction ', start + 1);
+    return code.slice(start, next === -1 ? undefined : next);
+  };
+  const used = new Set();
+  for (const m of (body('renderChrome_') + body('renderHelp_')).matchAll(/include\(\s*'([\w-]+)'\s*\)/g)) used.add(m[1]);
+  const listed = new Set(CHROME_PARTS);
+  const diff = [...used].filter((n) => !listed.has(n)).map((n) => n + ' が CHROME_PARTS に無い')
+    .concat(CHROME_PARTS.filter((n) => !used.has(n)).map((n) => n + ' を renderChrome_ が付けていない'));
+  if (diff.length) {
+    problems += diff.length;
+    console.log('\n❌ tools/check-pages.js の CHROME_PARTS と code.js の renderChrome_ がずれています');
+    diff.forEach((d) => console.log('   - ' + d));
+  }
+})();
+
+// ヘッダーの部品（renderChrome_ が全画面に付ける）にある関数。画面で同じ名前の関数を書くと、部品の方を上書きして
+// 1か所だけ違う動きになる（escapeHtml を10画面が写していた・issue #114）。画面には写さない
+const chromeFunctions = new Map();
+CHROME_PARTS.forEach((name) => {
+  const file = path.join(SRC_DIR, name + '.html');
+  if (!fs.existsSync(file)) return;
+  const html = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  for (const s of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    for (const m of stripLiterals(s[1]).matchAll(/function\s+([A-Za-z_$][\w$]*)/g)) chromeFunctions.set(m[1], name);
+  }
+});
+
 console.log('===== 画面の呼び出し先チェック（' + pages.length + '件）=====');
 
 pages.forEach((file) => {
@@ -192,6 +226,17 @@ pages.forEach((file) => {
   const code = stripLiterals(raw);
   const declared = declaredNames(code);
   const found = [];
+
+  // 画面そのもの（include を展開する前）の関数で、ヘッダーの部品と同じ名前のもの
+  if (CHROME_PARTS.indexOf(file.replace(/\.html$/, '')) === -1) {
+    let own = '';
+    for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) own += m[1] + '\n';
+    for (const m of stripLiterals(own.replace(/<\?[\s\S]*?\?>/g, '0')).matchAll(/function\s+([A-Za-z_$][\w$]*)/g)) {
+      if (chromeFunctions.has(m[1])) {
+        found.push(m[1] + '() は ' + chromeFunctions.get(m[1]) + ' にあります（全画面に付くので、画面に写さない）');
+      }
+    }
+  }
 
   calledNames(code).forEach((name) => {
     const INSTEAD = { confirm: 'askConfirm', alert: 'showNotice', prompt: 'askText' };

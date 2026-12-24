@@ -303,6 +303,8 @@ function renderChrome_(config, pageKey, user) {
         '<div class="appnav-brand">支援室シフト管理</div>' + links + '</nav>' : '') +
     '</div>' +
     include('shared-chrome') +
+    // 文字を HTML に入れるときのエスケープ（escapeHtml / escapeAttr）。どの画面のスクリプトからも呼ぶので、ほかの部品より先に置く
+    include('shared-escape') +
     // 窓のキーボード操作（shared-dialog）と、画面の中の確認・お知らせ（shared-ask）。ブラウザの confirm / alert は使わない
     include('shared-dialog') + include('shared-ask') +
     help.body;

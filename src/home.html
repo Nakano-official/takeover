@@ -408,12 +408,6 @@
       return c.open.filter(function (x) { return x.claimable; })[0] || null;
     }
 
-    function escapeHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
     // 今の日本時間（'yyyy-MM-dd' と 'HH:mm'）。端末のタイムゾーンが日本でなくても、日本時間で比べる（PR #86 のレビュー）
     function jstNow() {
       var d = new Date(Date.now() + 9 * 3600 * 1000);   // UTC に9時間足して、UTC の読み方で日本時間を読む
@@ -569,10 +563,6 @@
         txt = escapeHtml(c.status) + '（' + escapeHtml(who) + '）';
       }
       return '<span class="st ' + cls + '">' + txt + '</span>';
-    }
-
-    function escapeAttr(s) {
-      return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;');
     }
 
     // ===== 詳細モーダル =====

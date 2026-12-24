@@ -59,12 +59,6 @@
     var DATA = null;
     var WEEKDAY = ['日', '月', '火', '水', '木', '金', '土'];
 
-    function escapeHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
     // 'yyyy-MM-dd' → '10月30日（金）'。曜日は日付から出す（端末のタイムゾーンに依存しない）
     function dateLabel(iso) {
       var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
