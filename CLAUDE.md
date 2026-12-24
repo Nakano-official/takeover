@@ -222,6 +222,8 @@ GAS は src/ 一式（.gs と .html を同居）を clasp で push する。html
   より**前**に置くこと（後に書いたものが勝つため、画面固有で上書きできる順序にする）。
   色・余白・角丸は `:root` のCSS変数を使い、生の色コードを新たに書かない。
   本文幅は各画面が `:root { --main-max: 760px; }` のように指定する。
+- **文字を HTML に入れるときの `escapeHtml` / `escapeAttr`** は `shared-escape` にある。`renderChrome_` が全画面に付けるので、
+  画面で include しない・画面に写さない（以前は10画面が同じ関数を写していた・issue #114）
 - 共通パーツは `.card` / `.btn`（`primary`/`ok`/`danger`/`block`/`sm`）/ `.notice`（`ok`/`warn`/`err`/`info`）/
   `.state` / `.hint`。画面固有の見た目だけを各HTMLの `<style>` に書く。
 - **ヘルプ**（D51）は全画面のヘッダーに「？ ヘルプ」が出て、**どの画面からも同じ一覧**を開ける（職員向けは職員にだけ）。

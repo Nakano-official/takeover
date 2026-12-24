@@ -50,9 +50,9 @@ function loadPage(file, opts) {
   const include = opts.include || [];
   let html = fs.readFileSync(path.join(SRC, file + '.html'), 'utf8');
   // ヘッダー（<?!= chrome ?>）として code.js の renderChrome_ が付ける部品のうち、画面の関数が使うもの
-  // （窓のキーボード操作・画面の中の確認とお知らせ）。本番と同じく、どの画面にも付ける
+  // （エスケープ・窓のキーボード操作・画面の中の確認とお知らせ）。本番と同じく、どの画面にも付ける
   html = html.replace(/<\?!=\s*chrome\s*\?>/, function () {
-    return ['shared-dialog', 'shared-ask'].map(function (n) {
+    return ['shared-escape', 'shared-dialog', 'shared-ask'].map(function (n) {
       return fs.readFileSync(path.join(SRC, n + '.html'), 'utf8');
     }).join('\n');
   });

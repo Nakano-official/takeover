@@ -219,14 +219,6 @@
     var DATA = null;
     var EDIT_ID = null;  // 編集の窓で直しているコマID（null＝窓は閉じている）
 
-    function escapeHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-    function escapeAttr(s) {
-      return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;');
-    }
     function val(id) { return document.getElementById(id).value; }
 
     // 学期はカードごとに選ぶ（D52）。画面全体の学期の選択は無い。
