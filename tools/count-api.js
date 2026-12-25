@@ -55,7 +55,9 @@ const N_EXTRA = CHECK ? 50 : Number(process.env.N_EXTRA || 50);
 
 /**
  * 主な操作の、シートの呼び出し回数の上限（--check・issue #114）。
- * 2026-12-12 の main の回数そのまま。**増えたら失敗**して、遅くなる変更に PR の時点で気づけるようにする。
+ * 2026-12-12 の main の回数から始め、#144（periods・terms のキャッシュ）で減った分を 2026-12-22 に実際の回数まで下げた。
+ * シフト確認は 2026-12-26 に、ふだん（キャッシュあり）とキャッシュが切れたときの2行に分けた。
+ * **増えたら失敗**して、遅くなる変更に PR の時点で気づけるようにする。
  *   - 減らす変更を入れたら、ここも新しい回数に下げる（下げないと、あとで元に戻っても気づけない）
  *   - どうしても増やすときは、増やす理由を PR に書いてから上げる
  * 操作の名前（表の右の列）の頭で引く。名前を変えたらここも直す（見つからない上限も失敗にする）
@@ -63,15 +65,16 @@ const N_EXTRA = CHECK ? 50 : Number(process.env.N_EXTRA || 50);
 const BUDGET = [
   ['画面を開く（doGet・本人確認キャッシュあり）', 0],
   ['画面を開く（doGet・本人確認キャッシュなし）', 6],
-  ['シフト確認の中身（getTimetable）', 15],
-  ['欠勤連絡を出す（submitAbsence', 23],
-  ['回答の画面の中身（getVacancyForRespond）', 11],
-  ['承諾する（respondToVacancy', 25],
-  ['欠員一覧（getOpenVacancies）', 9],
-  ['欠員補充管理の中身（getVacanciesForManage）', 16],
-  ['締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', 7],   // 1日 144 回まわるので、1回増えると 144 回増える
-  ['マイページの中身（getMyProfile）', 8],
-  ['スタッフ名簿の中身（getStaffRoster）', 10],
+  ['シフト確認の中身（getTimetable）', 7],   // ふだん。名前の頭で引くので、下の「キャッシュが切れたとき」とは別の行
+  ['シフト確認の中身（getTimetable・キャッシュが切れたとき）', 15],
+  ['欠勤連絡を出す（submitAbsence', 21],
+  ['回答の画面の中身（getVacancyForRespond）', 9],
+  ['承諾する（respondToVacancy', 22],
+  ['欠員一覧（getOpenVacancies）', 7],
+  ['欠員補充管理の中身（getVacanciesForManage）', 12],
+  ['締切の確認（closeExpiredRecruits・ふだん＝10分ごと）', 5],   // 1日 144 回まわるので、1回増えると 144 回増える
+  ['マイページの中身（getMyProfile）', 6],
+  ['スタッフ名簿の中身（getStaffRoster）', 8],
 ];
 
 // ── 数える ──
@@ -226,8 +229,12 @@ function run(label, who, fn, opts) {
   opts = opts || {};
   if (!who) { results.push({ label: label, counts: {}, sheets: [], err: opts.skip || '測れる人がいません' }); return null; }
   as(who);
-  if (opts.cold) { h.cache.clear(); G.keepIdentityCacheAlive(); }   // その人の本人確認がキャッシュに無い
-  else { resetExec(); try { G.getCurrentUser_(); } catch (e) { /* キャッシュに載せる */ } }
+  // cold：その人の本人確認がキャッシュに無い。emptyCache：本人確認だけ載っていて、ほかのキャッシュ
+  // （periods・terms の MasterCache、授業の無い日の計算結果 D53 など）が空＝世代が切れた・シートを直した直後
+  if (opts.cold || opts.emptyCache) { h.cache.clear(); G.keepIdentityCacheAlive(); }
+  if (!opts.cold) { resetExec(); try { G.getCurrentUser_(); } catch (e) { /* キャッシュに載せる */ } }
+  // warm：同じ操作を数えずに1回先に済ませ、キャッシュが載ったふだんの状態で数える。読むだけの操作にしか使わない
+  if (opts.warm) { resetExec(); try { fn(); } catch (e) { /* 数えるほうで同じ例外が出る */ } }
   if (opts.editor) h.deployerEmail = h.email;   // GAS エディタから実行（requireEditorRun_）
   resetExec();
   C = {};
@@ -260,7 +267,10 @@ const DM_MAX = h.value('DM_STATES_MAX');   // 名簿の「DM の承認を確か�
 const openedHome = (r) => (r && r.templateFile === 'home' ? '' : 'シフト確認の画面が返りませんでした：' + (r && r.templateFile));
 run('画面を開く（doGet・本人確認キャッシュあり）', STU, () => G.doGet({ parameter: { page: 'home' } }), { ok: openedHome });
 run('画面を開く（doGet・本人確認キャッシュなし）', STU, () => G.doGet({ parameter: { page: 'home' } }), { cold: true, ok: openedHome });
-run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null));
+// シフト確認はいちばんよく開く画面なので、ふだん（キャッシュが載っている）と、キャッシュが切れたときの両方を数える。
+// 以前は直前の「本人確認キャッシュなし」がキャッシュを空にしたまま数えていて、ふだんより 8 回多い 15 回を上限にしていた
+run('シフト確認の中身（getTimetable）', STU, () => G.getTimetable(null), { warm: true });
+run('シフト確認の中身（getTimetable・キャッシュが切れたとき）', STU, () => G.getTimetable(null), { emptyCache: true });
 run('DM の帯の確認（getMyDmStatus・承認済み）', STU, () => G.getMyDmStatus(),
   { ok: (r) => (r && r.state === 'joined' ? '' : 'DM の状態が承認済みになりません：' + JSON.stringify(r)) });
 // 欠勤連絡の結果（欠員 ID・候補）を、続く回答・承諾に使う
